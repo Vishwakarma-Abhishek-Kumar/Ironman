@@ -1,0 +1,53 @@
+# SKYFORGE
+
+An original browser flight-combat game built with Three.js and Vite: walk and fly an armoured suit through a city.
+
+## Run locally
+
+Requires Node 20.19+ or 22.12+.
+
+    npm install
+    npm run dev
+
+Open the address Vite prints (normally http://localhost:5173).
+
+## Build and deploy
+
+    npm run build
+    npm run preview
+
+`dist/` is a static site: upload it to any static host. `netlify.toml` is included for Netlify; Vercel detects Vite automatically.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| W A S D | Walk / fly, relative to the camera |
+| Mouse | Look and aim |
+| Shift | Sprint on foot, boost in the air |
+| Space | Take off / climb |
+| C or Ctrl | Descend / land |
+| Left mouse, J | Fire |
+| Right mouse, F | Homing missile |
+| Q / E | Barrel roll |
+| P or Esc | Pause |
+| H | Controls screen |
+
+Touch devices get an on-screen stick and buttons.
+
+## Modes
+
+Free Flight, Ring Rush, Drone Siege, Street Patrol. Three suits are free; the other seven are bought in the Hangar with earned XP. Progress is saved in the browser.
+
+## Layout
+
+    src/core    input, audio, storage, helpers
+    src/game    player, combat, modes, effects
+    src/world   city, sky, props (cars, people, trees), asset loading
+    src/suits   suit definitions and models
+    src/ui      HUD and hangar
+    public/assets  sky images and surface textures
+
+## Credits
+
+Sky images, textures and street furniture models: [Poly Haven](https://polyhaven.com), CC0. All other models, audio and code are generated in this project.

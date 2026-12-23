@@ -1,0 +1,275 @@
+import * as THREE from 'three';
+import { fmtTime } from '../core/util.js';
+import { MODES } from '../game/modes.js';
+
+const $ = (id) => document.getElementById(id);
+const _p = new THREE.Vector3();
+const _d = new THREE.Vector3();
+
+export class Hud {
+  constructor() {
+    this.el = {
+      mode: $('hudMode'), obj: $('hudObj'), score: $('hudScore'), combo: $('hudCombo'), timer: $('hudTimer'), sub: $('hudSub'),
+      suit: $('hudSuit'), hpFill: $('hpFill'), hpText: $('hpText'), enFill: $('enFill'), enText: $('enText'),
+      speed: $('hudSpeed'), alt: $('hudAlt'), boost: $('wpnBoost'), missile: $('wpnMissile'),
+      banner: $('banner'), vignette: $('vignette'), fps: $('fps'), lockHint: $('lockHint'),
+    };
+    this.hpBar = this.el.hpFill.closest('.bar');
+    this.overlay = $('overlay');
+    this.ctx = this.overlay.getContext('2d');
+    this.mini = $('minimap');
+    this.mctx = this.mini.getContext('2d');
+    this.cache = {};
+    this.bannerT = 0;
+    this.hitT = 0;
+    this.killT = 0;
+    this.pops = [];
+    this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0;
+    this.resize();
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = dpr;
+    this.overlay.width = innerWidth * dpr;
+    this.overlay.height = innerHeight * dpr;
+  }
+
+  set(key, el, val) { if (this.cache[key] !== val) { this.cache[key] = val; el.textContent = val; } }
+  setW(key, el, pct) { const v = `${pct.toFixed(1)}%`; if (this.cache[key] !== v) { this.cache[key] = v; el.style.width = v; } }
+
+  reset(game) {
+    this.cache = {};
+    const m = MODES.find((x) => x.id === game.modeId);
+    this.set('mode', this.el.mode, m.name + (m.hasDifficulty ? ` · ${game.diff.label}` : ''));
+    this.set('suit', this.el.suit, game.player.def.name);
+    this.el.timer.classList.remove('warn');
+    this.el.banner.classList.remove('show');
+    this.el.vignette.style.opacity = 0;
+    this.pops = [];
+  }
+
+  banner(title, sub) {
+    this.el.banner.innerHTML = `${title}${sub ? `<small>${sub}</small>` : ''}`;
+    this.el.banner.classList.add('show');
+    this.bannerT = 2.2;
+  }
+  flash(text) { this.banner('', text); this.bannerT = 1.1; }
+  popScore(pts, label) { this.pops.push({ text: `+${pts}${label ? '  ' + label : ''}`, t: 1.4 }); }
+  damageFlash() { this.hurtPulse = 1; }
+  hitMarker(kill) { if (kill) this.killT = 0.35; else this.hitT = 0.15; }
+
+  update(game, dt) {
+    const P = game.player;
+    const S = P.stats;
+    const info = game.mode.hud();
+    this.set('obj', this.el.obj, info.objective || '');
+    this.set('score', this.el.score, game.score.toLocaleString());
+    this.set('combo', this.el.combo, game.mult > 1 ? `×${game.mult} COMBO` : '');
+    if (info.timer != null) this.set('timer', this.el.timer, fmtTime(info.timer));
+    this.set('sub', this.el.sub, info.sub || '');
+    const warn = !!info.warn;
+    if (this.cache.warn !== warn) { this.cache.warn = warn; this.el.timer.classList.toggle('warn', warn); }
+
+    const hpPct = (P.hp / S.maxHp) * 100;
+    this.setW('hp', this.el.hpFill, hpPct);
+    this.set('hpT', this.el.hpText, String(Math.ceil(P.hp)));
+    const low = hpPct < 30;
+    if (this.cache.low !== low) { this.cache.low = low; this.hpBar.classList.toggle('low', low); }
+    this.setW('en', this.el.enFill, (P.energy / S.maxEnergy) * 100);
+    this.set('enT', this.el.enText, String(Math.floor(P.energy)));
+    this.set('spd', this.el.speed, String(Math.round(P.speed * 3.6)));
+    this.set('alt', this.el.alt, String(Math.round(P.pos.y)));
+    const bOn = P.boosting;
+    if (this.cache.b !== bOn) { this.cache.b = bOn; this.el.boost.classList.toggle('on', bOn); }
+    const mReady = game.missileCd <= 0 && P.energy >= 14;
+    if (this.cache.m !== mReady) { this.cache.m = mReady; this.el.missile.classList.toggle('ready', mReady); }
+
+    this.hurtPulse = Math.max(0, (this.hurtPulse || 0) - dt * 2.5);
+    const vig = Math.max(this.hurtPulse * 0.9, low ? 0.35 + Math.sin(game.clock * 6) * 0.15 : 0, P.alive ? 0 : 0.8);
+    this.el.vignette.style.opacity = vig.toFixed(2);
+
+    if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.el.banner.classList.remove('show'); }
+    this.hitT -= dt; this.killT -= dt;
+
+    // FPS
+    this.fpsT += dt; this.fpsN++;
+    if (this.fpsT > 0.5) { if (game.settings.showFps) this.el.fps.textContent = `${Math.round(this.fpsN / this.fpsT)} FPS`; else this.el.fps.textContent = ''; this.fpsT = 0; this.fpsN = 0; }
+
+    const inp = game.input;
+    let hint = '';
+    if (!inp.isTouch && !inp.locked) hint = inp.lockFailed ? 'MOVE THE CURSOR AWAY FROM CENTER TO STEER' : 'STEER WITH THE CURSOR · CLICK FOR MOUSE LOOK';
+    if (game.clock > 8) hint = '';
+    if (this.cache.lh !== hint) { this.cache.lh = hint; this.el.lockHint.textContent = hint; this.el.lockHint.classList.toggle('show', !!hint); }
+
+    this.drawOverlay(game, dt);
+    this.drawMinimap(game);
+  }
+
+  drawOverlay(game, dt) {
+    const c = this.ctx, dpr = this.dpr;
+    const W = this.overlay.width, H = this.overlay.height;
+    c.clearRect(0, 0, W, H);
+    c.save();
+    c.scale(dpr, dpr);
+    const w = innerWidth, h = innerHeight;
+    const cx = w / 2, cy = h / 2;
+    const cam = game.camera;
+    const glow = '#' + new THREE.Color(game.player.def.colors.glow).getHexString();
+
+    // markers
+    const markers = game.mode.markers ? game.mode.markers() : [];
+    cam.getWorldDirection(_d);
+    for (const m of markers) {
+      _p.copy(m.pos);
+      const dist = _p.distanceTo(cam.position);
+      const behind = _p.clone().sub(cam.position).dot(_d) < 0;
+      _p.project(cam);
+      let x = (_p.x * 0.5 + 0.5) * w, y = (-_p.y * 0.5 + 0.5) * h;
+      const color = m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
+      const onScreen = !behind && x > 20 && x < w - 20 && y > 20 && y < h - 20;
+      if (m.kind === 'shard' && !onScreen) continue;
+      if (m.kind === 'shard' && dist > 600) continue;
+      if (onScreen) {
+        c.strokeStyle = color; c.fillStyle = color; c.lineWidth = 1.5;
+        const s = m.kind === 'boss' ? 16 : m.kind === 'ring' ? 12 : m.kind === 'shard' ? 5 : 8;
+        c.beginPath(); c.moveTo(x, y - s); c.lineTo(x + s, y); c.lineTo(x, y + s); c.lineTo(x - s, y); c.closePath(); c.stroke();
+        if (m.kind !== 'shard') {
+          c.font = '600 11px "Chakra Petch", sans-serif'; c.textAlign = 'center';
+          c.fillText(`${Math.round(dist)}m`, x, y + s + 14);
+        }
+        if (m.e && m.e.hp < m.e.maxHp) {
+          const bw = m.kind === 'boss' ? 60 : 28;
+          c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(x - bw / 2, y - s - 9, bw, 4);
+          c.fillStyle = color; c.fillRect(x - bw / 2, y - s - 9, bw * Math.max(0, m.e.hp / m.e.maxHp), 4);
+        }
+      } else if (m.kind !== 'shard') {
+        // edge arrow
+        let dx = x - cx, dy = y - cy;
+        if (behind) { dx = -dx; dy = -dy; if (Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1; }
+        const ang = Math.atan2(dy, dx);
+        const rx = w / 2 - 40, ry = h / 2 - 40;
+        const t = Math.min(rx / Math.abs(Math.cos(ang) || 1e-3), ry / Math.abs(Math.sin(ang) || 1e-3));
+        const ax = cx + Math.cos(ang) * t, ay = cy + Math.sin(ang) * t;
+        c.save(); c.translate(ax, ay); c.rotate(ang);
+        c.fillStyle = color; c.globalAlpha = 0.85;
+        c.beginPath(); c.moveTo(12, 0); c.lineTo(-6, -8); c.lineTo(-2, 0); c.lineTo(-6, 8); c.closePath(); c.fill();
+        c.restore();
+      }
+    }
+
+    // missile lock
+    if (game.lock && game.lock.alive) {
+      _p.copy(game.lock.pos).project(cam);
+      if (_p.z < 1) {
+        const x = (_p.x * 0.5 + 0.5) * w, y = (-_p.y * 0.5 + 0.5) * h;
+        const ready = game.missileCd <= 0;
+        const s = 22 + Math.sin(game.clock * 10) * 2;
+        c.strokeStyle = ready ? '#ffb347' : 'rgba(255,179,71,.4)'; c.lineWidth = 2;
+        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          c.beginPath(); c.moveTo(x + sx * s, y + sy * (s - 8)); c.lineTo(x + sx * s, y + sy * s); c.lineTo(x + sx * (s - 8), y + sy * s); c.stroke();
+        }
+        if (ready) { c.fillStyle = '#ffb347'; c.font = '700 10px "Chakra Petch", sans-serif'; c.textAlign = 'center'; c.fillText('LOCK', x, y - s - 6); }
+      }
+    }
+
+    // crosshair
+    if (game.player.alive) {
+      c.strokeStyle = glow; c.lineWidth = 1.5; c.globalAlpha = 0.9;
+      const g = 6, l = 9;
+      c.beginPath();
+      c.moveTo(cx - g - l, cy); c.lineTo(cx - g, cy);
+      c.moveTo(cx + g, cy); c.lineTo(cx + g + l, cy);
+      c.moveTo(cx, cy + g); c.lineTo(cx, cy + g + l);
+      c.stroke();
+      c.beginPath(); c.arc(cx, cy, 1.5, 0, Math.PI * 2); c.fillStyle = glow; c.fill();
+      // energy arc
+      const P = game.player;
+      c.globalAlpha = 0.5;
+      c.beginPath(); c.arc(cx, cy, 26, Math.PI * 0.65, Math.PI * 0.65 + Math.PI * 0.7 * (P.energy / P.stats.maxEnergy)); c.stroke();
+      c.globalAlpha = 1;
+      if (this.killT > 0 || this.hitT > 0) {
+        c.strokeStyle = this.killT > 0 ? '#ffb347' : '#ffffff'; c.lineWidth = 2;
+        const k = 10, o = 16;
+        c.beginPath();
+        c.moveTo(cx - o, cy - o); c.lineTo(cx - o + k, cy - o + k);
+        c.moveTo(cx + o, cy - o); c.lineTo(cx + o - k, cy - o + k);
+        c.moveTo(cx - o, cy + o); c.lineTo(cx - o + k, cy + o - k);
+        c.moveTo(cx + o, cy + o); c.lineTo(cx + o - k, cy + o - k);
+        c.stroke();
+      }
+    }
+
+    // cursor-steer indicator
+    if (game.input.cursorSteer && game.player.alive) {
+      const mx = (game.input.mouseNX * 0.5 + 0.5) * w, my = (game.input.mouseNY * 0.5 + 0.5) * h;
+      c.strokeStyle = glow; c.globalAlpha = 0.35; c.lineWidth = 1;
+      c.beginPath(); c.arc(cx, cy, Math.min(w, h) * 0.035, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 0.8;
+      c.beginPath(); c.arc(mx, my, 5, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 0.3; c.setLineDash([4, 6]);
+      c.beginPath(); c.moveTo(cx, cy); c.lineTo(mx, my); c.stroke(); c.setLineDash([]);
+      c.globalAlpha = 1;
+    }
+
+    // score pops
+    c.textAlign = 'center';
+    let yy = cy - 60;
+    for (const p of this.pops) {
+      p.t -= dt;
+      c.globalAlpha = Math.max(0, Math.min(1, p.t));
+      c.fillStyle = '#ffb347';
+      c.font = '700 15px "Chakra Petch", sans-serif';
+      c.fillText(p.text, cx + 90, yy - (1.4 - p.t) * 30);
+      yy -= 20;
+    }
+    this.pops = this.pops.filter((p) => p.t > 0);
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
+  drawMinimap(game) {
+    const c = this.mctx, S = this.mini.width;
+    const city = game.city, P = game.player;
+    const R = 340; // world units radius shown
+    const k = S / 2 / R;
+    c.save();
+    c.clearRect(0, 0, S, S);
+    c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); c.clip();
+    c.fillStyle = '#081018'; c.fillRect(0, 0, S, S);
+    c.translate(S / 2, S / 2);
+    c.rotate(P.yaw);
+    const ms = city.mapScale;
+    const img = city.mapImage;
+    // world -> map px: (v - origin) * ms
+    const scale = k / ms;
+    c.save();
+    c.scale(scale, scale);
+    c.translate(-(P.pos.x - city.mapOrigin) * ms, -(P.pos.z - city.mapOrigin) * ms);
+    c.globalAlpha = 0.9;
+    c.drawImage(img, 0, 0);
+    c.restore();
+    const toMap = (x, z) => [(x - P.pos.x) * k, (z - P.pos.z) * k];
+    const markers = game.mode.markers ? game.mode.markers() : [];
+    for (const m of markers) {
+      let [x, y] = toMap(m.pos.x, m.pos.z);
+      const d = Math.hypot(x, y), lim = S / 2 - 6;
+      if (d > lim) { x *= lim / d; y *= lim / d; }
+      c.fillStyle = m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : '#ff4d5e';
+      const r = m.kind === 'boss' ? 6 : m.kind === 'shard' ? 2 : 3.5;
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    }
+    if (city.spire) { const [x, y] = toMap(city.spire.x, city.spire.z); c.fillStyle = '#3fe0ff'; c.fillRect(x - 3, y - 3, 6, 6); }
+    c.restore();
+    // player arrow (always up)
+    c.save();
+    c.translate(S / 2, S / 2);
+    c.fillStyle = '#ffffff';
+    c.beginPath(); c.moveTo(0, -9); c.lineTo(6, 7); c.lineTo(0, 3); c.lineTo(-6, 7); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(63,224,255,.35)'; c.lineWidth = 1;
+    c.beginPath(); c.arc(0, 0, S / 4, 0, Math.PI * 2); c.stroke();
+    c.restore();
+  }
+
+  clearOverlay() { this.ctx.clearRect(0, 0, this.overlay.width, this.overlay.height); }
+}

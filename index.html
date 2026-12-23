@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#060b14" />
+  <title>SKYFORGE</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+  <canvas id="overlay"></canvas>
+
+  <!-- LOADING -->
+  <section id="loading" class="screen show">
+    <div class="load-box">
+      <div class="logo-mark big"><svg viewBox="0 0 40 40"><path d="M20 3 L36 12 L36 28 L20 37 L4 28 L4 12 Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M20 10 L28 15 L20 30 L12 15 Z" fill="currentColor"/></svg></div>
+      <h1 class="wordmark">SKY<span>FORGE</span></h1>
+      <div class="load-bar"><i id="loadFill"></i></div>
+      <p id="loadText" class="mono">INITIALIZING FORGE</p>
+    </div>
+  </section>
+
+  <!-- MAIN MENU -->
+  <section id="menu" class="screen">
+    <header class="topbar">
+      <div class="brand"><span class="logo-mark"><svg viewBox="0 0 40 40"><path d="M20 3 L36 12 L36 28 L20 37 L4 28 L4 12 Z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M20 10 L28 15 L20 30 L12 15 Z" fill="currentColor"/></svg></span>SKYFORGE</div>
+      <div class="top-actions">
+        <button class="chip" data-open="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg><span>Records</span></button>
+        <button class="chip" data-open="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
+        <button class="chip icon" id="btnSound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+        <button class="chip icon" id="btnFull" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      </div>
+    </header>
+
+    <aside class="side">
+      <div class="title-block">
+        <p class="eyebrow">Aerial Response Program</p>
+        <h1 class="wordmark xl">SKY<span>FORGE</span></h1>
+        <p class="tagline">Suit up. Hold the skyline.</p>
+      </div>
+      <nav class="modes" id="modeList"></nav>
+      <button class="mode-card hangar-card" id="btnHangar">
+        <span class="mc-icon"><svg viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12"/><path d="M8 21v-7h8v7"/></svg></span>
+        <span class="mc-text"><b>HANGAR</b><small>Choose and inspect your suit</small></span>
+        <span class="mc-badge" id="hangarCount">10</span>
+      </button>
+    </aside>
+
+    <div class="suit-nameplate">
+      <button class="arrow" id="menuPrev" aria-label="Previous suit">‹</button>
+      <div class="np-text">
+        <span class="np-index mono" id="npIndex">01 / 10</span>
+        <span class="np-name" id="npName">VANGUARD</span>
+        <span class="np-class" id="npClass">BALANCED</span>
+      </div>
+      <button class="arrow" id="menuNext" aria-label="Next suit">›</button>
+    </div>
+
+    <footer class="menu-foot">
+      <button class="chip" data-open="controls"><kbd>H</kbd><span>Controls</span></button>
+      <div class="pilot">
+        <div class="pilot-row"><span>PILOT LV <b id="pilotLevel">1</b></span><span class="mono" id="pilotXp">0 XP</span></div>
+        <div class="xpbar"><i id="xpFill"></i></div>
+      </div>
+    </footer>
+  </section>
+
+  <!-- HANGAR -->
+  <section id="hangar" class="screen">
+    <header class="topbar">
+      <button class="chip" id="hangarBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
+      <div class="hangar-title">HANGAR</div>
+      <div class="top-actions"><span class="mono dim" id="hangarXp">0 XP</span></div>
+    </header>
+    <div class="suit-grid" id="suitGrid"></div>
+    <div class="suit-info">
+      <p class="eyebrow" id="hClass">BALANCED</p>
+      <h2 id="hName">VANGUARD</h2>
+      <p class="desc" id="hDesc"></p>
+      <div class="statlist" id="hStats"></div>
+      <div class="hangar-actions">
+        <button class="arrow" id="hPrev">‹</button>
+        <button class="btn primary" id="hSelect">SELECT SUIT</button>
+        <button class="arrow" id="hNext">›</button>
+      </div>
+      <p class="lock-note" id="hLock"></p>
+    </div>
+    <p class="drag-hint mono">DRAG TO ROTATE</p>
+  </section>
+
+  <!-- HUD -->
+  <section id="hud" class="screen">
+    <div class="hud-tl">
+      <div class="hud-mode" id="hudMode">FREE FLIGHT</div>
+      <div class="hud-obj" id="hudObj">Explore the city</div>
+      <div class="hud-score"><span class="mono" id="hudScore">0</span><em id="hudCombo"></em></div>
+    </div>
+    <div class="hud-tc">
+      <div class="hud-timer mono" id="hudTimer"></div>
+      <div class="hud-sub" id="hudSub"></div>
+    </div>
+    <div class="hud-tr">
+      <canvas id="minimap" width="200" height="200"></canvas>
+      <button class="chip icon pause-btn" id="btnPause" title="Pause (P)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+    </div>
+    <div class="hud-bl">
+      <div class="hud-suit" id="hudSuit">VANGUARD</div>
+      <div class="bar hp"><label>ARMOR</label><div class="track"><i id="hpFill"></i></div><span class="mono" id="hpText">100</span></div>
+      <div class="bar en"><label>ENERGY</label><div class="track"><i id="enFill"></i></div><span class="mono" id="enText">100</span></div>
+    </div>
+    <div class="hud-br">
+      <div class="spd"><span class="mono" id="hudSpeed">0</span><small>KM/H</small></div>
+      <div class="alt mono">ALT <b id="hudAlt">0</b> M</div>
+      <div class="weapons">
+        <div class="wpn" id="wpnBoost">BOOST</div>
+        <div class="wpn" id="wpnMissile">MISSILE</div>
+      </div>
+    </div>
+    <div class="banner" id="banner"></div>
+    <div class="vignette" id="vignette"></div>
+    <div class="lockhint mono" id="lockHint">CLICK TO ENGAGE MOUSE LOOK</div>
+    <div class="fps mono" id="fps"></div>
+  </section>
+
+  <!-- TOUCH CONTROLS -->
+  <div id="touch">
+    <div class="look-zone" id="lookZone"></div>
+    <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
+    <div class="tbtns">
+      <button class="tb up" data-t="up">▲</button>
+      <button class="tb down" data-t="down">▼</button>
+      <button class="tb boost" data-t="boost">BOOST</button>
+      <button class="tb missile" data-t="missile">MSL</button>
+      <button class="tb roll" data-t="roll">ROLL</button>
+      <button class="tb fire" data-t="fire">FIRE</button>
+    </div>
+  </div>
+
+  <!-- MODALS -->
+  <div id="modalRoot">
+    <div class="modal" id="briefing">
+      <div class="panel">
+        <p class="eyebrow" id="bEyebrow">MISSION</p>
+        <h2 id="bTitle">MODE</h2>
+        <p class="desc" id="bDesc"></p>
+        <ul class="objectives" id="bObj"></ul>
+        <p class="label">DIFFICULTY</p>
+        <div class="seg" id="bDiff">
+          <button data-d="rookie">ROOKIE</button><button data-d="veteran">VETERAN</button><button data-d="ace">ACE</button>
+        </div>
+        <p class="record mono" id="bRecord"></p>
+        <div class="row">
+          <button class="btn ghost" data-close>CANCEL</button>
+          <button class="btn primary" id="bLaunch">LAUNCH</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="pause">
+      <div class="panel narrow">
+        <p class="eyebrow">SYSTEMS HOLD</p>
+        <h2>PAUSED</h2>
+        <div class="stack">
+          <button class="btn primary" id="pResume">RESUME</button>
+          <button class="btn" id="pRestart">RESTART</button>
+          <button class="btn" data-open="settings">SETTINGS</button>
+          <button class="btn" data-open="controls">CONTROLS</button>
+          <button class="btn ghost" id="pQuit">END MISSION</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="results">
+      <div class="panel">
+        <p class="eyebrow" id="rEyebrow">MISSION REPORT</p>
+        <h2 id="rTitle">COMPLETE</h2>
+        <p class="desc" id="rSub"></p>
+        <div class="rgrid" id="rGrid"></div>
+        <div class="xpgain"><span>XP EARNED</span><b class="mono" id="rXp">+0</b></div>
+        <p class="unlock" id="rUnlock"></p>
+        <div class="row">
+          <button class="btn ghost" id="rMenu">MAIN MENU</button>
+          <button class="btn primary" id="rRetry">FLY AGAIN</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="settings">
+      <div class="panel">
+        <p class="eyebrow">CONFIGURATION</p>
+        <h2>SETTINGS</h2>
+        <div class="form">
+          <label>Graphics<select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label>Time of day<select id="sTime"><option value="dusk">Dusk</option><option value="night">Night</option><option value="day">Day</option></select></label>
+          <label>Weather<select id="sWeather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label>
+          <label>Look sensitivity<input type="range" id="sSens" min="0.3" max="2.5" step="0.05" /></label>
+          <label>Music volume<input type="range" id="sMusic" min="0" max="1" step="0.05" /></label>
+          <label>Effects volume<input type="range" id="sSfx" min="0" max="1" step="0.05" /></label>
+          <label class="check"><input type="checkbox" id="sInvert" /> Invert vertical look</label>
+          <label class="check"><input type="checkbox" id="sFps" /> Show FPS counter</label>
+        </div>
+        <div class="row"><button class="btn ghost" id="sReset">RESET PROGRESS</button><button class="btn primary" data-close>DONE</button></div>
+      </div>
+    </div>
+
+    <div class="modal" id="controls">
+      <div class="panel">
+        <p class="eyebrow">FLIGHT MANUAL</p>
+        <h2>CONTROLS &amp; TRICKS</h2>
+        <div class="ctrl-grid">
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Walk / fly, relative to the camera</span></div>
+          <div><kbd>Mouse</kbd><span>Look and aim (or steer with the cursor)</span></div>
+          <div><kbd>Shift</kbd><span>Sprint on foot · Boost in the air</span></div>
+          <div><kbd>Space</kbd><span>Take off · Ascend</span></div>
+          <div><kbd>C</kbd><kbd>Ctrl</kbd><span>Descend · Land</span></div>
+          <div><kbd>LMB</kbd><kbd>J</kbd><span>Repulsor bolts</span></div>
+          <div><kbd>RMB</kbd><kbd>F</kbd><span>Homing missile (locks near crosshair)</span></div>
+          <div><kbd>Q</kbd><kbd>E</kbd><span>Barrel roll dodge (in the air)</span></div>
+          <div><kbd>P</kbd><kbd>Esc</kbd><span>Pause</span></div>
+          <div><kbd>H</kbd><span>This screen</span></div>
+        </div>
+        <p class="label">TRICKS</p>
+        <ul class="tips">
+          <li>You start on foot. Press Space to lift off, hold C near the ground to land anywhere, even on rooftops.</li>
+          <li>Hovering, W moves you level. Past ~90 km/h the suit tips into full flight and follows the camera.</li>
+          <li>Barrel rolls make you briefly harder to hit. Time them against incoming fire.</li>
+          <li>Back-to-back kills build a combo multiplier, up to ×5.</li>
+          <li>Destroyed enemies sometimes drop green repair cells.</li>
+          <li>Hitting buildings at speed damages your armor. Brake before tight turns.</li>
+          <li>Touch: left stick moves, drag on the right half to look.</li>
+        </ul>
+        <div class="row"><button class="btn primary" data-close>GOT IT</button></div>
+      </div>
+    </div>
+
+    <div class="modal" id="stats">
+      <div class="panel">
+        <p class="eyebrow">SERVICE RECORD</p>
+        <h2>RECORDS</h2>
+        <div class="rgrid" id="statGrid"></div>
+        <p class="label">PERSONAL BESTS</p>
+        <div class="rgrid bests" id="bestGrid"></div>
+        <div class="row"><button class="btn primary" data-close>CLOSE</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

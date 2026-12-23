@@ -1,0 +1,371 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { City, HALF } from '../world/city.js';
+import { loadHDR, SKY_FILES } from '../world/assets.js';
+import { Sky, Rain, TIME_PRESETS } from '../world/sky.js';
+import { FX } from './fx.js';
+import { Player } from './player.js';
+import { Projectiles, Enemies } from './combat.js';
+import { Pickups, RingCourse, createMode, MODES, DIFFICULTY } from './modes.js';
+import { damp, clamp, rand, lerp } from '../core/util.js';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _f = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _camDir = new THREE.Vector3();
+const _r = new THREE.Vector3();
+const _c = new THREE.Color();
+
+export class Game {
+  constructor(renderer, audio, input, settings) {
+    this.renderer = renderer;
+    this.audio = audio;
+    this.input = input;
+    this.settings = settings;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.4, 6000);
+    this.clock = 0;
+    this.running = false;
+    this.paused = false;
+    this.score = 0;
+    this.hud = null;
+    this.onFinish = null;
+    this.timeScale = 1;
+  }
+
+  async init(progress) {
+    const s = this.scene;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    s.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 0.8);
+    s.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, 2);
+    this.sun.castShadow = true;
+    const sc = this.sun.shadow.camera;
+    sc.left = -160; sc.right = 160; sc.top = 160; sc.bottom = -160; sc.near = 10; sc.far = 1400;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.6;
+    s.add(this.sun, this.sun.target);
+
+    this.sky = new Sky(s);
+    this.rain = new Rain(s);
+    this.fog = new THREE.Fog(0x334455, 200, 1800);
+    s.fog = this.fog;
+
+    this.city = new City(s, 1337);
+    await this.city.build(progress);
+
+    this.fx = new FX(s);
+    this.proj = new Projectiles(s, this.fx, this.audio);
+    this.enemies = new Enemies(s, this.fx, this.audio);
+    this.pickups = new Pickups(s);
+    this.rings = new RingCourse(s);
+    this.player = new Player(s, this.fx, this.audio);
+
+    this.enemies.onKill = (e) => this.handleKill(e);
+    this.proj.onPlayerHit = () => { if (this.hud) this.hud.damageFlash(); };
+
+    await loadHDR(this.renderer, SKY_FILES[this.settings.time] || SKY_FILES.dusk);
+    this.applyEnvironment();
+  }
+
+  applyEnvironment() {
+    const st = this.settings;
+    const p = TIME_PRESETS[st.time] || TIME_PRESETS.dusk;
+    this.sky.apply(p);
+    this.hemi.color.set(p.hemiSky); this.hemi.groundColor.set(p.hemiGround); this.hemi.intensity = p.hemiI;
+    this.sun.color.set(p.sun); this.sun.intensity = p.sunI;
+    this.sunDir = new THREE.Vector3(...p.sunDir).normalize();
+    this.scene.environmentIntensity = p.env;
+    this.city.setNight(p.night);
+    this.city.water.material.color.set(p.water);
+    let fogColor = new THREE.Color(p.fog);
+    let near = 220, far = 2000;
+    if (st.weather === 'fog') { near = 30; far = 520; }
+    if (st.weather === 'rain') { near = 90; far = 1100; fogColor.multiplyScalar(0.75); }
+    this.fog.color.copy(fogColor); this.fog.near = near; this.fog.far = far;
+    this.rain.lines.visible = st.weather === 'rain';
+    this.city.lampMat.color.set(0xffc985).multiplyScalar(p.night > 0.3 ? 2.4 : 0.9);
+    const time = SKY_FILES[st.time] ? st.time : 'dusk';
+    loadHDR(this.renderer, SKY_FILES[time]).then((sky) => { if (sky && this.settings.time === st.time) this.applyPhotoSky(sky, time); });
+  }
+
+  /** Swaps the procedural sky for the photographed one and matches sun + haze to it. */
+  applyPhotoSky(sky, time) {
+    const st = this.settings;
+    const s = this.scene;
+    const L = { dusk: { bg: 0.9, env: 1.0, hemi: 0.25, sun: 2.4 }, day: { bg: 0.95, env: 1.25, hemi: 0.7, sun: 3.0 }, night: { bg: 0.6, env: 0.7, hemi: 0.6, sun: 0.5 } }[time];
+    const p = TIME_PRESETS[time];
+    this.sky.mesh.visible = false;
+    s.background = sky.background;
+    s.environment = sky.env;
+    const dull = st.weather === 'clear' ? 1 : 0.55;
+    s.backgroundIntensity = L.bg * dull;
+    s.backgroundBlurriness = st.weather === 'fog' ? 0.4 : 0;
+    s.environmentIntensity = L.env * (st.weather === 'clear' ? 1 : 0.7);
+    this.hemi.intensity = L.hemi;
+    this.sun.intensity = L.sun * dull;
+    if (sky.peak > 8) {
+      this.sunDir.copy(sky.sunDir);
+      this.sunDir.y = Math.max(0.16, this.sunDir.y);
+      this.sunDir.normalize();
+    }
+    this.fog.color.copy(sky.horizon).multiplyScalar(dull * (time === 'night' ? 0.6 : 0.85));
+    if (time === 'night') this.fog.color.set(p.fog);
+  }
+
+  applyQuality() {
+    const q = this.settings.quality;
+    this.sun.castShadow = q !== 'low';
+    if (this.city && this.city.street) this.city.street.setEnabled(q !== 'low');
+    this.sun.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+  }
+
+  // ------------------------------------------------------------
+  start(modeId, diffKey, suitDef) {
+    this.clearWorld();
+    if (!this.player.def || this.player.def.id !== suitDef.id) this.player.setSuit(suitDef);
+    const plaza = this.city.plaza || { x: 0, z: 0 };
+    this.player.reset(new THREE.Vector3(plaza.x, 1.5 * suitDef.build.scale, plaza.z + 10), Math.PI * 0.25);
+    this.player.model.setFlamesVisible(true);
+    this.modeId = modeId;
+    this.diffKey = diffKey;
+    this.diff = DIFFICULTY[diffKey] || DIFFICULTY.veteran;
+    this.score = 0; this.combo = 0; this.comboT = 0; this.mult = 1;
+    this.stats = { kills: 0, rings: 0, shards: 0, shots: 0, hits: 0 };
+    this.fireCd = 0; this.missileCd = 0; this.hand = 0;
+    this.lock = null; this.deathT = 0; this.ended = false; this.freezePlayer = false;
+    this.timeScale = 1;
+    this.running = true; this.paused = false;
+    this.mode = createMode(modeId, this, diffKey);
+    this.snapCamera = true;
+    if (this.hud) this.hud.reset(this);
+    this.mode.start();
+    this.audio.playMusic(MODES.find((m) => m.id === modeId).music);
+  }
+
+  clearWorld() {
+    this.enemies.clear();
+    this.proj.clear();
+    this.pickups.clear();
+    this.rings.clear();
+    this.fx.clear();
+  }
+
+  stop() {
+    this.running = false;
+    this.clearWorld();
+    this.audio.engine(0, 0, false, false);
+  }
+
+  banner(title, sub) { if (this.hud) this.hud.banner(title, sub); }
+  flashSub(text) { if (this.hud) this.hud.flash(text); }
+
+  addScore(base, label) {
+    const pts = Math.round(base);
+    this.score += pts;
+    if (this.hud) this.hud.popScore(pts, label);
+  }
+
+  handleKill(e) {
+    this.stats.kills++;
+    this.combo = this.comboT > 0 ? this.combo + 1 : 1;
+    this.comboT = 3.2;
+    this.mult = Math.min(5, 1 + Math.floor((this.combo - 1) / 2));
+    this.addScore(e.score * this.mult);
+    if (this.mode.onKill) this.mode.onKill(e);
+    const chance = this.player.hp < this.player.stats.maxHp * 0.5 ? 0.3 : 0.12;
+    if (Math.random() < chance) this.pickups.add('repair', e.pos.clone().setY(Math.max(e.pos.y, 6)));
+    if (this.hud) this.hud.hitMarker(true);
+  }
+
+  finish(win, reason) {
+    if (this.ended) return;
+    this.ended = true;
+    this.running = false;
+    const res = this.mode.results(win);
+    if (!win && reason) res.title = reason;
+    res.score = this.score;
+    res.modeId = this.modeId;
+    res.diffKey = this.diffKey;
+    res.stats.unshift(['SCORE', this.score.toLocaleString()]);
+    res.stats.push(['DISTANCE', `${(this.player.distance / 1000).toFixed(2)} KM`]);
+    res.stats.push(['TOP SPEED', `${Math.round(this.player.topSpeed * 3.6)} KM/H`]);
+    if (this.stats.shots) res.stats.push(['ACCURACY', `${Math.round((this.stats.hits / this.stats.shots) * 100)}%`]);
+    res.raw = { ...this.stats, distance: this.player.distance, time: this.player.time };
+    if (win) this.audio.win(); else this.audio.lose();
+    this.audio.engine(0, 0, false, false);
+    setTimeout(() => this.onFinish && this.onFinish(res), win ? 900 : 300);
+  }
+
+  // ------------------------------------------------------------
+  update(rawDt) {
+    if (!this.running || this.paused) return;
+    const dt = Math.min(rawDt, 0.05) * this.timeScale;
+    this.clock += dt;
+    const P = this.player;
+
+    if (this.freezePlayer) {
+      P.vel.set(0, 0, 0);
+      const fwd = this.input.forward; // allow look only
+      P.update(dt, { ...stubInput, takeLook: () => this.input.takeLook() }, this.city, this.settings);
+    } else {
+      P.update(dt, this.input, this.city, this.settings);
+    }
+
+    this.updateCamera(dt);
+    if (!this.freezePlayer) this.updateWeapons(dt);
+
+    this.enemies.update(dt, { player: P, proj: this.proj, city: this.city, diff: this.diff, time: this.clock });
+    this.proj.update(dt, P, this.enemies, this.city);
+    this.pickups.update(dt, P, (p) => {
+      if (p.type === 'repair') { P.heal(P.stats.maxHp * 0.35); this.audio.pickup(); this.banner('', 'ARMOR REPAIRED'); }
+      else { this.stats.shards++; this.audio.chime(); }
+      if (this.mode.onPickup) this.mode.onPickup(p);
+    });
+    this.mode.update(dt);
+
+    this.comboT -= dt;
+    if (this.comboT <= 0) { this.combo = 0; this.mult = 1; }
+
+    if (!P.alive && !this.ended) {
+      this.deathT += rawDt;
+      this.timeScale = 0.4;
+      if (this.deathT > 1.6) { this.timeScale = 1; this.finish(false, 'SUIT OFFLINE'); }
+    }
+
+    this.city.update(dt, this.clock, this.player.pos);
+    this.fx.update(dt);
+    this.rain.update(dt, this.camera);
+    this.sky.follow(this.camera);
+    // keep the shadow frustum on the player
+    this.sun.position.copy(P.pos).addScaledVector(this.sunDir, 600);
+    this.sun.target.position.copy(P.pos);
+
+    this.audio.engine(P.alive ? P.thrust : 0, P.speed, P.boosting, P.alive);
+    if (this.hud) this.hud.update(this, dt);
+  }
+
+  updateCamera(dt) {
+    const P = this.player;
+    const sc = P.def.build.scale;
+    P.lookDir(_f);
+    const speed = P.speed;
+    const g = P.groundAmt || 0;
+    const dist = lerp((3.6 + Math.min(speed, 260) * 0.014) * Math.max(1, sc * 0.9), 3.3 * Math.max(1, sc * 0.85), g);
+    const target = _v.copy(P.pos).addScaledVector(UP, lerp(0.55, 0.75, g) * sc);
+    // over-the-shoulder offset on foot
+    const side = _r.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).multiplyScalar(0.55 * sc * g);
+    target.add(side);
+    const desired = _w.copy(target).addScaledVector(_f, -dist).addScaledVector(UP, lerp(0.75, 0.35, g) * sc * (1 - Math.abs(_f.y) * 0.4));
+    // camera collision
+    const steps = 10;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const qx = target.x + (desired.x - target.x) * t, qy = target.y + (desired.y - target.y) * t, qz = target.z + (desired.z - target.z) * t;
+      if (this.city.pointInside({ x: qx, y: qy, z: qz })) {
+        const k = Math.max(0.12, t - 0.12);
+        desired.set(target.x + (desired.x - target.x) * k, target.y + (desired.y - target.y) * k, target.z + (desired.z - target.z) * k);
+        break;
+      }
+    }
+    if (desired.y < 0.8) desired.y = 0.8;
+    if (this.snapCamera) { this.camera.position.copy(desired); this.snapCamera = false; }
+    else this.camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
+    const look = target.addScaledVector(_f, 40);
+    this.camera.lookAt(look);
+    if (P.shake > 0) {
+      const s = P.shake * 0.25;
+      this.camera.position.x += rand(-s, s); this.camera.position.y += rand(-s, s); this.camera.position.z += rand(-s, s);
+    }
+    const fovT = 70 + (P.boosting ? 14 : 0) + Math.min(10, speed * 0.04);
+    this.camera.fov = damp(this.camera.fov, fovT, 4, dt);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Point the crosshair is aimed at, with light aim-assist toward enemies near the reticle. */
+  computeAim() {
+    const cam = this.camera;
+    cam.getWorldDirection(_camDir);
+    let best = null, bestDot = Math.cos(THREE.MathUtils.degToRad(4.5));
+    let lock = null, lockDot = Math.cos(THREE.MathUtils.degToRad(15));
+    for (const e of this.enemies.list) {
+      if (!e.alive) continue;
+      _v.subVectors(e.pos, cam.position);
+      const d = _v.length();
+      if (d > 480) continue;
+      _v.divideScalar(d);
+      const dot = _v.dot(_camDir);
+      if (dot > bestDot) { bestDot = dot; best = e; }
+      if (dot > lockDot && d < 450) { lockDot = dot; lock = e; }
+    }
+    if (lock !== this.lock) { if (lock) this.audio.lock(); this.lock = lock; }
+    if (best) {
+      // lead the target so bolts arrive where it will be
+      const t = best.pos.distanceTo(this.player.pos) / 330;
+      const point = best.pos.clone();
+      if (best.vel) point.addScaledVector(best.vel, t);
+      return { point, target: best };
+    }
+    // ray-march for buildings so close-range shots converge correctly
+    const p = cam.position.clone();
+    for (let t = 8; t < 500; t += 6) {
+      p.copy(cam.position).addScaledVector(_camDir, t);
+      if (this.city.pointInside(p)) return { point: p, target: null };
+    }
+    return { point: cam.position.clone().addScaledVector(_camDir, 500), target: null };
+  }
+
+  updateWeapons(dt) {
+    const P = this.player;
+    const inp = this.input;
+    this.fireCd -= dt;
+    this.missileCd -= dt;
+    const aim = this.computeAim();
+    this.aim = aim;
+    if (!P.alive) return;
+    P.model.root.updateMatrixWorld(true);
+    if (inp.fire && this.fireCd <= 0 && P.energy >= 1.2) {
+      this.fireCd = P.stats.fireRate;
+      P.energy -= 1.1;
+      P.regenDelay = Math.max(P.regenDelay || 0, 0.25);
+      this.hand ^= 1;
+      const origin = P.model.palms[this.hand].getWorldPosition(new THREE.Vector3());
+      const dir = aim.point.clone().sub(origin).normalize();
+      this.proj.spawn({ owner: 'player', pos: origin, dir, speed: 330, damage: P.stats.boltDamage, color: P.def.colors.glow, life: 1.7 });
+      this.stats.shots++;
+      if (aim.target) this.stats.hits++;
+      _c.set(P.def.colors.glow).multiplyScalar(2.5);
+      this.fx.emit(origin.x, origin.y, origin.z, dir.x * 10, dir.y * 10, dir.z * 10, _c, 0.12, 1.4, 4);
+      this.audio.zap();
+    }
+    if (inp.missile && this.missileCd <= 0 && P.energy >= 14) {
+      this.missileCd = 2.4;
+      P.energy -= 14;
+      const origin = P.pos.clone().addScaledVector(UP, 1.0 * P.def.build.scale);
+      this.camera.getWorldDirection(_camDir);
+      this.proj.spawn({ owner: 'player', kind: 'missile', pos: origin, dir: _camDir.clone().add(new THREE.Vector3(0, 0.15, 0)), speed: 70, damage: P.stats.missileDamage, splash: 14, target: this.lock, color: 0xffb347, life: 5 });
+      this.audio.missile();
+    }
+  }
+
+  render(composer) {
+    if (composer) composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  resize(w, h) {
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    if (this.fx) this.fx.setScale(h);
+  }
+}
+
+const stubInput = {
+  forward: 0, strafe: 0, vertical: 0, boost: false, fire: false, missile: false, rollLeft: false, rollRight: false,
+  takeLook: () => [0, 0],
+};

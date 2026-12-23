@@ -1,0 +1,495 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Input } from './core/input.js';
+import { AudioSys } from './core/audio.js';
+import { Game } from './game/game.js';
+import { MODES, DIFFICULTY } from './game/modes.js';
+import { SUITS, suitById } from './suits/suits.js';
+import { HangarScene } from './ui/hangar.js';
+import { Hud } from './ui/hud.js';
+import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
+import { fmtTime } from './core/util.js';
+import { tick } from './world/city.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+
+// ---------------- Renderer ----------------
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const settings = loadSettings();
+let profile = loadProfile();
+const audio = new AudioSys();
+audio.setVolumes(settings.music, settings.sfx);
+audio.setMuted(settings.muted);
+const input = new Input(canvas, $('touch'));
+const hud = new Hud();
+const hangar = new HangarScene(renderer);
+const game = new Game(renderer, audio, input, settings);
+game.hud = hud;
+if (import.meta.env.DEV) // Debug hook, development builds only.
+if (import.meta.env.DEV) {
+window.__sf = {
+  renderer, game, hangar, input, get state() { return state; },
+  // render one frame and save it (with the DOM UI omitted) to .shots/<name>.jpg
+  async shot(name = 'shot') {
+    const inGame = state === 'playing' || state === 'paused' || state === 'results';
+    if (renderPass) { renderPass.scene = inGame ? game.scene : hangar.scene; renderPass.camera = inGame ? game.camera : hangar.camera; }
+    if (composer) { composer.render(); } else renderer.render(inGame ? game.scene : hangar.scene, inGame ? game.camera : hangar.camera);
+    const url = renderer.domElement.toDataURL('image/jpeg', 0.85);
+    await fetch('/__shot', { method: 'POST', headers: { 'x-name': name }, body: url });
+    return 'saved';
+  },
+};
+}
+
+let composer = null, bloom = null, renderPass = null;
+function setupComposer() {
+  const q = settings.quality;
+  const dprCap = q === 'high' ? 2 : q === 'medium' ? 1.5 : 1;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+  renderer.setSize(innerWidth, innerHeight, false);
+  if (q === 'low') { composer = null; return; }
+  if (!composer) {
+    // multisampled target: without it post-processing loses anti-aliasing and every edge is jagged
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    renderPass = new RenderPass(hangar.scene, hangar.camera);
+    bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.25, 1.6);
+    composer.addPass(renderPass);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(innerWidth, innerHeight);
+  bloom.strength = q === "high" ? 0.45 : 0.35;
+}
+
+// ---------------- State ----------------
+let state = 'loading';  // loading | menu | hangar | playing | paused | results
+let currentSuit = suitById(profile.suit);
+if (!isUnlocked(currentSuit)) currentSuit = SUITS[0];
+let hangarIndex = SUITS.indexOf(currentSuit);
+let selectedMode = MODES[0];
+let selectedDiff = profile.lastDiff || 'veteran';
+
+function isUnlocked(def) { return def.unlock === 0 || profile.owned.includes(def.id); }
+function xpBalance() { return Math.max(0, profile.xp - profile.spent); }
+
+function showScreen(id) {
+  for (const s of ['loading', 'menu', 'hangar', 'hud']) $(s).classList.toggle('show', s === id);
+  $('touch').classList.toggle('show', id === 'hud' && input.isTouch);
+}
+
+const modalStack = [];
+function openModal(id) {
+  const m = $(id);
+  if (!m.classList.contains('show')) { m.classList.add('show'); modalStack.push(id); }
+  if (id === 'settings') syncSettingsForm();
+  if (id === 'stats') renderStats();
+  audio.click();
+}
+function closeModal(id) {
+  $(id).classList.remove('show');
+  const i = modalStack.lastIndexOf(id); if (i >= 0) modalStack.splice(i, 1);
+}
+function closeTopModal() { const id = modalStack[modalStack.length - 1]; if (id && id !== 'pause' && id !== 'results') closeModal(id); return !!id; }
+
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.classList.add('show');
+  clearTimeout(toast.to); toast.to = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ---------------- Menu ----------------
+function bestText(mode) {
+  if (mode.id === 'free') return profile.stats.shards ? `${profile.stats.shards} SHARDS LOGGED` : '';
+  const vals = Object.entries(profile.best).filter(([k]) => k.startsWith(mode.id + '_'));
+  if (!vals.length) return '';
+  if (mode.id === 'race') { const b = Math.min(...vals.map(([, v]) => v)); return `BEST ${fmtTime(b)}`; }
+  const b = Math.max(...vals.map(([, v]) => v)); return `BEST ${b.toLocaleString()}`;
+}
+
+function renderModeList() {
+  const list = $('modeList');
+  list.innerHTML = '';
+  MODES.forEach((m, i) => {
+    const b = document.createElement('button');
+    b.className = 'mode-card' + (i === 0 ? ' active' : '');
+    const best = bestText(m);
+    b.innerHTML = `<span class="mc-icon">${m.icon}</span><span class="mc-text"><b>${m.name}</b><small>${m.short}</small>${best ? `<span class="mc-best">${best}</span>` : ''}</span><span class="mc-go">›</span>`;
+    b.addEventListener('mouseenter', () => { list.querySelectorAll('.mode-card').forEach((x) => x.classList.remove('active')); b.classList.add('active'); audio.hover(); });
+    b.addEventListener('click', () => openBriefing(m));
+    list.appendChild(b);
+  });
+}
+
+function renderPilot() {
+  const lv = pilotLevel(profile.xp);
+  $('pilotLevel').textContent = lv.level;
+  $('pilotXp').textContent = `${profile.xp.toLocaleString()} XP`;
+  $('xpFill').style.width = `${(lv.progress * 100).toFixed(1)}%`;
+  $('hangarXp').textContent = `${xpBalance().toLocaleString()} XP TO SPEND`;
+  $('hangarCount').textContent = `${SUITS.filter(isUnlocked).length}/${SUITS.length}`;
+}
+
+function renderNameplate() {
+  const i = SUITS.indexOf(currentSuit);
+  $('npIndex').textContent = `${String(i + 1).padStart(2, '0')} / ${String(SUITS.length).padStart(2, '0')}`;
+  $('npName').textContent = currentSuit.name;
+  $('npClass').textContent = currentSuit.cls.toUpperCase();
+}
+
+function cycleMenuSuit(dir) {
+  const unlocked = SUITS.filter(isUnlocked);
+  let i = unlocked.indexOf(currentSuit);
+  i = (i + dir + unlocked.length) % unlocked.length;
+  equipSuit(unlocked[i]);
+  hangar.setSuit(currentSuit);
+  renderNameplate();
+  audio.click();
+}
+
+function equipSuit(def) {
+  currentSuit = def;
+  profile.suit = def.id;
+  saveProfile(profile);
+}
+
+function goMenu() {
+  state = 'menu';
+  game.stop();
+  input.enabled = false;
+  input.exitLock();
+  hud.clearOverlay();
+  hangar.setLayout('menu');
+  hangar.dragEnabled = false;
+  if (!hangar.def || hangar.def.id !== currentSuit.id) hangar.setSuit(currentSuit);
+  renderModeList(); renderPilot(); renderNameplate();
+  showScreen('menu');
+  audio.playMusic('menu');
+}
+
+// ---------------- Hangar ----------------
+function renderHangar() {
+  const grid = $('suitGrid');
+  grid.innerHTML = '';
+  SUITS.forEach((s, i) => {
+    const t = document.createElement('button');
+    const locked = !isUnlocked(s);
+    t.className = 'suit-tile' + (i === hangarIndex ? ' active' : '') + (locked ? ' locked' : '') + (s.id === currentSuit.id ? ' equipped' : '');
+    const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+    t.innerHTML = `<span class="sw"><i style="background:${hex(s.colors.primary)}"></i><i style="background:${hex(s.colors.secondary)}"></i><i style="background:${hex(s.colors.glow)}"></i></span><b>${s.name}</b><small>${locked ? `${s.unlock.toLocaleString()} XP` : s.cls.toUpperCase()}</small>`;
+    t.addEventListener('click', () => { hangarIndex = i; showHangarSuit(); audio.click(); });
+    grid.appendChild(t);
+  });
+  const s = SUITS[hangarIndex];
+  $('hClass').textContent = s.cls.toUpperCase();
+  $('hName').textContent = s.name;
+  $('hDesc').textContent = s.desc;
+  $('hStats').innerHTML = ['speed', 'armor', 'power', 'energy'].map((k) => {
+    const v = s.stats[k];
+    return `<div class="stat"><span>${k.toUpperCase()}</span><div class="segs">${Array.from({ length: 10 }, (_, j) => `<i class="${j < v ? 'on' : ''}"></i>`).join('')}</div><b>${v}</b></div>`;
+  }).join('');
+  const locked = !isUnlocked(s);
+  const btn = $('hSelect');
+  const have = xpBalance();
+  btn.disabled = locked ? have < s.unlock : s.id === currentSuit.id;
+  btn.textContent = locked ? `UNLOCK · ${s.unlock.toLocaleString()} XP` : s.id === currentSuit.id ? 'EQUIPPED' : 'SELECT SUIT';
+  $('hLock').textContent = !locked ? '' : have < s.unlock
+    ? `You need ${(s.unlock - have).toLocaleString()} more XP · You have ${have.toLocaleString()}`
+    : `You have ${have.toLocaleString()} XP to spend`;
+}
+function showHangarSuit() {
+  const s = SUITS[hangarIndex];
+  if (!hangar.def || hangar.def.id !== s.id) hangar.setSuit(s);
+  renderHangar();
+}
+function goHangar() {
+  state = 'hangar';
+  hangarIndex = SUITS.indexOf(currentSuit);
+  hangar.setLayout('hangar');
+  hangar.dragEnabled = true;
+  showHangarSuit();
+  renderPilot();
+  showScreen('hangar');
+  audio.click();
+}
+
+// ---------------- Briefing ----------------
+function openBriefing(m) {
+  selectedMode = m;
+  $('bEyebrow').textContent = m.hasDifficulty ? 'MISSION BRIEFING' : 'OPEN AIRSPACE';
+  $('bTitle').textContent = m.name;
+  $('bDesc').textContent = m.desc;
+  $('bObj').innerHTML = m.objectives.map((o) => `<li>${o}</li>`).join('');
+  const seg = $('bDiff');
+  seg.style.display = m.hasDifficulty ? '' : 'none';
+  seg.previousElementSibling.style.display = m.hasDifficulty ? '' : 'none';
+  updateDiff();
+  openModal('briefing');
+}
+function updateDiff() {
+  $('bDiff').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.d === selectedDiff));
+  const key = `${selectedMode.id}_${selectedDiff}`;
+  const v = profile.best[key];
+  let txt = '';
+  if (selectedMode.hasDifficulty && v != null) txt = selectedMode.id === 'race' ? `PERSONAL BEST · ${fmtTime(v)}` : `HIGH SCORE · ${v.toLocaleString()}`;
+  $('bRecord').textContent = txt + (selectedMode.hasDifficulty ? `${txt ? '   ' : ''}XP ×${DIFFICULTY[selectedDiff].xp}` : '');
+}
+
+// ---------------- Play ----------------
+function launch() {
+  closeModal('briefing');
+  profile.lastDiff = selectedDiff; saveProfile(profile);
+  audio.init();
+  state = 'playing';
+  input.reset();
+  input.enabled = true;
+  showScreen('hud');
+  game.start(selectedMode.id, selectedMode.hasDifficulty ? selectedDiff : 'veteran', currentSuit);
+  input.requestLock();
+}
+
+function pause() {
+  if (state !== 'playing') return;
+  state = 'paused';
+  game.paused = true;
+  input.reset();
+  input.exitLock();
+  audio.engine(0, 0, false, false);
+  openModal('pause');
+}
+function resume() {
+  if (state !== 'paused') return;
+  closeModal('pause');
+  for (const id of ['settings', 'controls']) closeModal(id);
+  state = 'playing';
+  game.paused = false;
+  input.reset();
+  input.requestLock();
+}
+
+function endMission() {
+  closeModal('pause');
+  game.paused = false;
+  game.finish(game.modeId === 'free');
+}
+
+game.onFinish = (res) => {
+  state = 'results';
+  input.enabled = false;
+  input.exitLock();
+  $('touch').classList.remove('show');
+  // XP + records
+  const diff = DIFFICULTY[res.diffKey] || DIFFICULTY.veteran;
+  const xp = Math.round((res.score * 0.5 + (res.win ? 400 : 60)) * (res.modeId === 'free' ? 1 : diff.xp));
+  profile.xp += xp;
+  const st = profile.stats;
+  st.flights++; st.kills += res.raw.kills; st.rings += res.raw.rings; st.shards += res.raw.shards;
+  st.distance += res.raw.distance; st.time += res.raw.time; if (res.win && res.modeId !== 'free') st.wins++;
+  let newBest = false;
+  if (res.best) {
+    const cur = profile.best[res.best.key];
+    if (cur == null || (res.best.lower ? res.best.value < cur : res.best.value > cur)) { profile.best[res.best.key] = res.best.value; newBest = true; }
+  }
+  const balance = xpBalance();
+  const affordable = SUITS.filter((s) => !isUnlocked(s) && s.unlock > balance - xp && s.unlock <= balance);
+  saveProfile(profile);
+
+  $('rEyebrow').textContent = newBest ? 'NEW PERSONAL BEST' : 'MISSION REPORT';
+  $('rTitle').textContent = res.title;
+  $('rTitle').style.color = res.win ? '' : 'var(--danger)';
+  $('rSub').textContent = res.sub;
+  $('rGrid').innerHTML = res.stats.map(([k, v]) => `<div><small>${k}</small><b class="mono">${v}</b></div>`).join('');
+  $('rXp').textContent = `+${xp.toLocaleString()}`;
+  $('rUnlock').textContent = affordable.length ? `YOU CAN NOW UNLOCK IN THE HANGAR: ${affordable.map((s) => s.name).join(', ')}` : '';
+  openModal('results');
+};
+
+// ---------------- Stats ----------------
+function renderStats() {
+  const s = profile.stats;
+  const lv = pilotLevel(profile.xp);
+  const items = [
+    ['PILOT LEVEL', lv.level], ['TOTAL XP', profile.xp.toLocaleString()], ['SORTIES', s.flights], ['MISSIONS WON', s.wins],
+    ['HOSTILES DOWN', s.kills], ['RINGS CLEARED', s.rings], ['SHARDS', s.shards],
+    ['DISTANCE', `${(s.distance / 1000).toFixed(1)} KM`], ['FLIGHT TIME', fmtTime(s.time).slice(0, 5)], ['SUITS', `${SUITS.filter(isUnlocked).length}/${SUITS.length}`],
+  ];
+  $('statGrid').innerHTML = items.map(([k, v]) => `<div><small>${k}</small><b class="mono">${v}</b></div>`).join('');
+  const bests = [];
+  for (const m of MODES.filter((x) => x.hasDifficulty)) for (const d of Object.keys(DIFFICULTY)) {
+    const v = profile.best[`${m.id}_${d}`];
+    bests.push([`${m.name} · ${DIFFICULTY[d].label}`, v == null ? '—' : m.id === 'race' ? fmtTime(v) : v.toLocaleString()]);
+  }
+  $('bestGrid').innerHTML = bests.map(([k, v]) => `<div><small>${k}</small><b class="mono">${v}</b></div>`).join('');
+}
+
+// ---------------- Settings ----------------
+function syncSettingsForm() {
+  $('sQuality').value = settings.quality; $('sTime').value = settings.time; $('sWeather').value = settings.weather;
+  $('sSens').value = settings.sens; $('sMusic').value = settings.music; $('sSfx').value = settings.sfx;
+  $('sInvert').checked = settings.invert; $('sFps').checked = settings.showFps;
+}
+function bindSettings() {
+  const on = (id, ev, fn) => $(id).addEventListener(ev, fn);
+  on('sQuality', 'change', (e) => { settings.quality = e.target.value; saveSettings(settings); setupComposer(); game.applyQuality(); });
+  on('sTime', 'change', (e) => { settings.time = e.target.value; saveSettings(settings); game.applyEnvironment(); });
+  on('sWeather', 'change', (e) => { settings.weather = e.target.value; saveSettings(settings); game.applyEnvironment(); });
+  on('sSens', 'input', (e) => { settings.sens = +e.target.value; saveSettings(settings); });
+  on('sMusic', 'input', (e) => { settings.music = +e.target.value; audio.setVolumes(settings.music, settings.sfx); saveSettings(settings); });
+  on('sSfx', 'input', (e) => { settings.sfx = +e.target.value; audio.setVolumes(settings.music, settings.sfx); saveSettings(settings); });
+  on('sInvert', 'change', (e) => { settings.invert = e.target.checked; saveSettings(settings); });
+  on('sFps', 'change', (e) => { settings.showFps = e.target.checked; saveSettings(settings); });
+  on('sReset', 'click', () => {
+    if (!confirm('Reset all XP, records and unlocked suits? This cannot be undone.')) return;
+    profile = resetProfile();
+    currentSuit = SUITS[0]; hangar.setSuit(currentSuit);
+    renderModeList(); renderPilot(); renderNameplate();
+    toast('PROGRESS RESET');
+  });
+}
+
+function updateSoundBtn() { $('btnSound').classList.toggle('muted', settings.muted); }
+
+// ---------------- Wiring ----------------
+function bindUI() {
+  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openModal(b.dataset.open)));
+  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { closeModal(b.closest('.modal').id); audio.click(); }));
+  document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'pause' && m.id !== 'results') closeModal(m.id); }));
+  $('btnHangar').addEventListener('click', goHangar);
+  $('hangarBack').addEventListener('click', () => { goMenu(); audio.click(); });
+  $('hPrev').addEventListener('click', () => { hangarIndex = (hangarIndex - 1 + SUITS.length) % SUITS.length; showHangarSuit(); audio.click(); });
+  $('hNext').addEventListener('click', () => { hangarIndex = (hangarIndex + 1) % SUITS.length; showHangarSuit(); audio.click(); });
+  $('hSelect').addEventListener('click', () => {
+    const s = SUITS[hangarIndex];
+    let bought = false;
+    if (!isUnlocked(s)) {
+      if (xpBalance() < s.unlock) return;
+      profile.spent += s.unlock;
+      profile.owned = [...profile.owned, s.id];
+      bought = true;
+    }
+    equipSuit(s); renderPilot(); renderHangar(); toast(`${s.name} ${bought ? 'UNLOCKED' : 'EQUIPPED'}`); audio.pickup();
+  });
+  $('menuPrev').addEventListener('click', () => cycleMenuSuit(-1));
+  $('menuNext').addEventListener('click', () => cycleMenuSuit(1));
+  $('bDiff').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { selectedDiff = b.dataset.d; updateDiff(); audio.click(); }));
+  $('bLaunch').addEventListener('click', launch);
+  $('pResume').addEventListener('click', resume);
+  $('pRestart').addEventListener('click', () => { closeModal('pause'); state = 'playing'; input.reset(); game.start(game.modeId, game.diffKey, currentSuit); input.requestLock(); });
+  $('pQuit').addEventListener('click', endMission);
+  $('btnPause').addEventListener('click', pause);
+  $('rRetry').addEventListener('click', () => {
+    closeModal('results');
+    selectedMode = MODES.find((m) => m.id === game.modeId);
+    selectedDiff = game.diffKey;
+    if (!isUnlocked(currentSuit)) currentSuit = SUITS[0];
+    launch();
+  });
+  $('rMenu').addEventListener('click', () => { closeModal('results'); goMenu(); });
+  $('btnSound').addEventListener('click', () => { audio.init(); settings.muted = !settings.muted; audio.setMuted(settings.muted); saveSettings(settings); updateSoundBtn(); });
+  $('btnFull').addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => toast('FULLSCREEN UNAVAILABLE'));
+  });
+  document.querySelectorAll('button').forEach((b) => b.addEventListener('pointerenter', () => { if (b.closest('#menu, #hangar, .modal')) audio.hover(); }));
+
+  // first interaction unlocks audio
+  const unlock = () => { audio.init(); if (state === 'menu' || state === 'hangar') audio.playMusic('menu'); };
+  window.addEventListener('pointerdown', unlock, { once: true });
+  window.addEventListener('keydown', unlock, { once: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyH' && !e.repeat) {
+      if ($('controls').classList.contains('show')) closeModal('controls');
+      else if (state !== 'loading') { if (state === 'playing') pause(); openModal('controls'); }
+    }
+    if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (state === 'playing') pause();
+      else if (state === 'paused') { if (modalStack[modalStack.length - 1] !== 'pause') closeTopModal(); else if (e.code === 'KeyP') resume(); }
+      else closeTopModal();
+    }
+    if (state === 'menu' && !modalStack.length) {
+      if (e.code === 'ArrowLeft') cycleMenuSuit(-1);
+      if (e.code === 'ArrowRight') cycleMenuSuit(1);
+    }
+  });
+  input.onLockChange = (locked) => {
+    // pressing Esc releases pointer lock without a keydown: treat it as pause
+    if (!locked && state === 'playing' && !game.ended) pause();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pause(); });
+
+  window.addEventListener('resize', onResize);
+  bindSettings();
+  updateSoundBtn();
+}
+
+function onResize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  if (composer) { composer.setSize(w, h); }
+  hangar.resize(w, h);
+  game.resize(w, h);
+  hud.resize();
+}
+
+// ---------------- Loop ----------------
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const inGame = state === 'playing' || state === 'paused' || (state === 'results' && game.player.model);
+  if (inGame) {
+    game.update(dt);
+    if (renderPass) { renderPass.scene = game.scene; renderPass.camera = game.camera; }
+    if (composer) { renderPass.scene = game.scene; renderPass.camera = game.camera; }
+    game.render(composer);
+  } else if (state !== 'loading') {
+    hangar.active = true;
+    hangar.update(dt);
+    if (renderPass) { renderPass.scene = hangar.scene; renderPass.camera = hangar.camera; }
+    if (composer) { renderPass.scene = hangar.scene; renderPass.camera = hangar.camera; composer.render(); } else renderer.render(hangar.scene, hangar.camera);
+  }
+  input.endFrame();
+}
+
+// ---------------- Boot ----------------
+async function boot() {
+  const fill = $('loadFill'), text = $('loadText');
+  const progress = (p, msg) => { fill.style.width = `${Math.round(p * 100)}%`; if (msg) text.textContent = msg; };
+  progress(0.05, 'STARTING SYSTEMS');
+  setupComposer();
+  onResize();
+  bindUI();
+  await tick();
+  try {
+    await game.init(progress);
+    game.applyQuality();
+    game.resize(innerWidth, innerHeight);
+    // pre-compile the city shaders so the first launch doesn't stutter
+    game.player.setSuit(currentSuit);
+    game.player.reset(new THREE.Vector3(0, 50, 0), 0);
+    game.camera.position.set(0, 80, 60); game.camera.lookAt(0, 40, 0);
+    renderer.compile(game.scene, game.camera);
+  } catch (err) {
+    console.error(err);
+    text.textContent = 'FAILED TO START: WEBGL REQUIRED';
+    return;
+  }
+  progress(1, 'READY');
+  hangar.setSuit(currentSuit);
+  await new Promise((r) => setTimeout(r, 250));
+  goMenu();
+  requestAnimationFrame(frame);
+}
+
+boot();

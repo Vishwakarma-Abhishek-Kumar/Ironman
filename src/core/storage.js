@@ -1,0 +1,57 @@
+const PKEY = 'skyforge.profile.v1';
+const SKEY = 'skyforge.settings.v1';
+
+const defaultProfile = () => ({
+  xp: 0,          // total earned: drives pilot level
+  spent: 0,       // XP used to unlock suits
+  owned: [],      // ids of suits bought with XP
+  suit: 'vanguard',
+  lastDiff: 'veteran',
+  best: {},
+  stats: { flights: 0, wins: 0, kills: 0, rings: 0, shards: 0, distance: 0, time: 0 },
+});
+
+const isMobile = () => window.matchMedia('(pointer: coarse)').matches;
+
+const defaultSettings = () => ({
+  quality: isMobile() ? 'low' : 'high',
+  time: 'day',
+  rev: 2,
+  weather: 'clear',
+  sens: 1,
+  music: 0.45,
+  sfx: 0.8,
+  invert: false,
+  showFps: false,
+  muted: false,
+});
+
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+function write(key, v) {
+  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable */ }
+}
+
+export function loadProfile() {
+  const d = defaultProfile();
+  const p = read(PKEY) || {};
+  return { ...d, ...p, best: { ...d.best, ...(p.best || {}) }, stats: { ...d.stats, ...(p.stats || {}) } };
+}
+export function saveProfile(p) { write(PKEY, p); }
+export function resetProfile() { const p = defaultProfile(); write(PKEY, p); return p; }
+
+export function loadSettings() {
+  const saved = read(SKEY) || {};
+  if (saved.time && !saved.rev) delete saved.time; // lighting was rebuilt; start existing players in daylight once
+  return { ...defaultSettings(), ...saved };
+}
+export function saveSettings(s) { write(SKEY, s); }
+
+/** Level curve: level n needs 250 * n^2 XP total. */
+export function pilotLevel(xp) {
+  const level = Math.floor(Math.sqrt(xp / 250)) + 1;
+  const cur = 250 * (level - 1) ** 2;
+  const next = 250 * level ** 2;
+  return { level, progress: (xp - cur) / (next - cur) };
+}
