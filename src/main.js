@@ -1,13 +1,9 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Input } from './core/input.js';
 import { AudioSys } from './core/audio.js';
 import { Game } from './game/game.js';
 import { MODES, DIFFICULTY } from './game/modes.js';
-import { SUITS, suitById } from './suits/suits.js';
+import { SUITS, suitById, deriveStats } from './suits/suits.js';
 import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
 import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
@@ -42,8 +38,7 @@ window.__sf = {
   // render one frame and save it (with the DOM UI omitted) to .shots/<name>.jpg
   async shot(name = 'shot') {
     const inGame = state === 'playing' || state === 'paused' || state === 'results';
-    if (renderPass) { renderPass.scene = inGame ? game.scene : hangar.scene; renderPass.camera = inGame ? game.camera : hangar.camera; }
-    if (composer) { composer.render(); } else renderer.render(inGame ? game.scene : hangar.scene, inGame ? game.camera : hangar.camera);
+    renderer.render(inGame ? game.scene : hangar.scene, inGame ? game.camera : hangar.camera);
     const url = renderer.domElement.toDataURL('image/jpeg', 0.85);
     await fetch('/__shot', { method: 'POST', headers: { 'x-name': name }, body: url });
     return 'saved';
@@ -51,29 +46,21 @@ window.__sf = {
 };
 }
 
-let composer = null, bloom = null, renderPass = null;
-function setupComposer() {
+// The scene is drawn straight to the screen at the display's own resolution: sharper than going
+// through a post-processing chain, and a good deal cheaper.
+function setupRenderer() {
   const q = settings.quality;
-  const dprCap = q === 'high' ? 2 : q === 'medium' ? 1.5 : 1;
+  const dprCap = q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
   renderer.setSize(innerWidth, innerHeight, false);
-  if (q === 'low') { composer = null; return; }
-  if (!composer) {
-    // multisampled target: without it post-processing loses anti-aliasing and every edge is jagged
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    renderPass = new RenderPass(hangar.scene, hangar.camera);
-    bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.25, 1.6);
-    composer.addPass(renderPass);
-    composer.addPass(bloom);
-    composer.addPass(new OutputPass());
-  }
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(innerWidth, innerHeight);
-  bloom.strength = q === "high" ? 0.45 : 0.35;
 }
 
 // ---------------- State ----------------
 let state = 'loading';  // loading | menu | hangar | playing | paused | results
+// Saves made with an earlier roster: give back the XP spent on suits that no longer exist.
+if (profile.owned.some((id) => !SUITS.some((s) => s.id === id))) {
+  profile.owned = []; profile.spent = 0; saveProfile(profile);
+}
 let currentSuit = suitById(profile.suit);
 if (!isUnlocked(currentSuit)) currentSuit = SUITS[0];
 let hangarIndex = SUITS.indexOf(currentSuit);
@@ -116,6 +103,11 @@ function bestText(mode) {
   const b = Math.max(...vals.map(([, v]) => v)); return `BEST ${b.toLocaleString()}`;
 }
 
+function showKeys() {
+  $('hudKeys').hidden = !settings.showKeys;
+  $('hudKeysOff').hidden = settings.showKeys;
+}
+
 function renderModeList() {
   const list = $('modeList');
   list.innerHTML = '';
@@ -144,6 +136,19 @@ function renderNameplate() {
   $('npIndex').textContent = `${String(i + 1).padStart(2, '0')} / ${String(SUITS.length).padStart(2, '0')}`;
   $('npName').textContent = currentSuit.name;
   $('npClass').textContent = currentSuit.cls.toUpperCase();
+  renderSpecs(currentSuit);
+}
+
+/** The workshop readouts either side of the suit on the menu. */
+function renderSpecs(def) {
+  const d = deriveStats(def);
+  const rows = (list) => list.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${v}</dd>`).join('');
+  $('spName').textContent = def.name;
+  $('spDesc').textContent = def.desc;
+  $('spFacts').innerHTML = rows([['Class', def.cls], ['Frame scale', `${def.build.scale.toFixed(2)}×`], ['Status', 'Ready']]);
+  $('spBars').innerHTML = [['Speed', 'speed'], ['Armor', 'armor'], ['Power', 'power'], ['Energy', 'energy']]
+    .map(([label, key]) => `<div class="spec-bar"><span>${label}</span><i style="--v:${Math.min(1, def.stats[key] / 10)}"></i><b class="mono">${def.stats[key]}</b></div>`).join('');
+  $('spNumbers').innerHTML = rows([['Top speed', `${Math.round(d.maxSpeed * 3.6)} km/h`], ['Armor points', d.maxHp], ['Energy cells', d.maxEnergy], ['Bolt damage', Math.round(d.boltDamage)]]);
 }
 
 function cycleMenuSuit(dir) {
@@ -168,6 +173,7 @@ function goMenu() {
   input.enabled = false;
   input.exitLock();
   hud.clearOverlay();
+  hangar.stopSuitUp();
   hangar.setLayout('menu');
   hangar.dragEnabled = false;
   if (!hangar.def || hangar.def.id !== currentSuit.id) hangar.setSuit(currentSuit);
@@ -193,6 +199,7 @@ function renderHangar() {
   $('hClass').textContent = s.cls.toUpperCase();
   $('hName').textContent = s.name;
   $('hDesc').textContent = s.desc;
+  $('hCredit').textContent = s.credit;
   $('hStats').innerHTML = ['speed', 'armor', 'power', 'energy'].map((k) => {
     const v = s.stats[k];
     return `<div class="stat"><span>${k.toUpperCase()}</span><div class="segs">${Array.from({ length: 10 }, (_, j) => `<i class="${j < v ? 'on' : ''}"></i>`).join('')}</div><b>${v}</b></div>`;
@@ -208,7 +215,7 @@ function renderHangar() {
 }
 function showHangarSuit() {
   const s = SUITS[hangarIndex];
-  if (!hangar.def || hangar.def.id !== s.id) hangar.setSuit(s);
+  if (!hangar.def || hangar.def.id !== s.id) { hangar.setSuit(s); hangar.playSuitUp(); }
   renderHangar();
 }
 function goHangar() {
@@ -217,6 +224,7 @@ function goHangar() {
   hangar.setLayout('hangar');
   hangar.dragEnabled = true;
   showHangarSuit();
+  if (!hangar.show) hangar.playSuitUp();
   renderPilot();
   showScreen('hangar');
   audio.click();
@@ -339,7 +347,7 @@ function syncSettingsForm() {
 }
 function bindSettings() {
   const on = (id, ev, fn) => $(id).addEventListener(ev, fn);
-  on('sQuality', 'change', (e) => { settings.quality = e.target.value; saveSettings(settings); setupComposer(); game.applyQuality(); });
+  on('sQuality', 'change', (e) => { settings.quality = e.target.value; saveSettings(settings); setupRenderer(); game.applyQuality(); });
   on('sTime', 'change', (e) => { settings.time = e.target.value; saveSettings(settings); game.applyEnvironment(); });
   on('sWeather', 'change', (e) => { settings.weather = e.target.value; saveSettings(settings); game.applyEnvironment(); });
   on('sSens', 'input', (e) => { settings.sens = +e.target.value; saveSettings(settings); });
@@ -366,6 +374,7 @@ function bindUI() {
   $('btnHangar').addEventListener('click', goHangar);
   $('hangarBack').addEventListener('click', () => { goMenu(); audio.click(); });
   $('hPrev').addEventListener('click', () => { hangarIndex = (hangarIndex - 1 + SUITS.length) % SUITS.length; showHangarSuit(); audio.click(); });
+  $('hSuitUp').addEventListener('click', () => { if (hangar.show) hangar.stopSuitUp(); else hangar.playSuitUp(); audio.click(); });
   $('hNext').addEventListener('click', () => { hangarIndex = (hangarIndex + 1) % SUITS.length; showHangarSuit(); audio.click(); });
   $('hSelect').addEventListener('click', () => {
     const s = SUITS[hangarIndex];
@@ -408,7 +417,9 @@ function bindUI() {
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyH' && !e.repeat) {
-      if ($('controls').classList.contains('show')) closeModal('controls');
+      // in play H shows or hides the list beside the view; elsewhere it opens the full controls screen
+      if (state === 'playing' && !modalStack.length) { settings.showKeys = !settings.showKeys; saveSettings(settings); showKeys(); }
+      else if ($('controls').classList.contains('show')) closeModal('controls');
       else if (state !== 'loading') { if (state === 'playing') pause(); openModal('controls'); }
     }
     if (e.code === 'KeyP' || e.code === 'Escape') {
@@ -435,7 +446,6 @@ function bindUI() {
 function onResize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
-  if (composer) { composer.setSize(w, h); }
   hangar.resize(w, h);
   game.resize(w, h);
   hud.resize();
@@ -450,14 +460,16 @@ function frame(now) {
   const inGame = state === 'playing' || state === 'paused' || (state === 'results' && game.player.model);
   if (inGame) {
     game.update(dt);
-    if (renderPass) { renderPass.scene = game.scene; renderPass.camera = game.camera; }
-    if (composer) { renderPass.scene = game.scene; renderPass.camera = game.camera; }
-    game.render(composer);
+    game.render(null);
   } else if (state !== 'loading') {
     hangar.active = true;
     hangar.update(dt);
-    if (renderPass) { renderPass.scene = hangar.scene; renderPass.camera = hangar.camera; }
-    if (composer) { renderPass.scene = hangar.scene; renderPass.camera = hangar.camera; composer.render(); } else renderer.render(hangar.scene, hangar.camera);
+    if (state === 'hangar') {
+      const label = hangar.show ? 'SKIP SUIT-UP' : 'REPLAY SUIT-UP', caption = hangar.show?.caption || 'DRAG TO ROTATE';
+      if ($('hSuitUp').textContent !== label) $('hSuitUp').textContent = label;
+      if ($('hHint').textContent !== caption) $('hHint').textContent = caption;
+    }
+    renderer.render(hangar.scene, hangar.camera);
   }
   input.endFrame();
 }
@@ -467,7 +479,7 @@ async function boot() {
   const fill = $('loadFill'), text = $('loadText');
   const progress = (p, msg) => { fill.style.width = `${Math.round(p * 100)}%`; if (msg) text.textContent = msg; };
   progress(0.05, 'STARTING SYSTEMS');
-  setupComposer();
+  setupRenderer();
   onResize();
   bindUI();
   await tick();
@@ -477,6 +489,7 @@ async function boot() {
     game.resize(innerWidth, innerHeight);
     // pre-compile the city shaders so the first launch doesn't stutter
     game.player.setSuit(currentSuit);
+    await game.player.model.ready;
     game.player.reset(new THREE.Vector3(0, 50, 0), 0);
     game.camera.position.set(0, 80, 60); game.camera.lookAt(0, 40, 0);
     renderer.compile(game.scene, game.camera);
@@ -488,6 +501,9 @@ async function boot() {
   progress(1, 'READY');
   hangar.setSuit(currentSuit);
   await new Promise((r) => setTimeout(r, 250));
+  // compile the city's shaders now rather than on the first frames of play
+  await renderer.compileAsync(game.scene, game.camera).catch(() => {});
+  showKeys();
   goMenu();
   requestAnimationFrame(frame);
 }

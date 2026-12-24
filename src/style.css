@@ -109,7 +109,7 @@ kbd { font-family: var(--font); font-size: 11px; font-weight: 700; min-width: 22
 /* ---------- Hangar ---------- */
 #hangar { background: linear-gradient(90deg, rgba(3,8,15,.8) 0%, rgba(3,8,15,0) 32%, rgba(3,8,15,0) 62%, rgba(3,8,15,.85) 100%); }
 .hangar-title { font-weight: 700; letter-spacing: 0.4em; font-size: 16px; }
-.suit-grid { position: absolute; left: 28px; top: 92px; bottom: 28px; width: 250px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; overflow-y: auto; padding-right: 4px; }
+.suit-grid { position: absolute; left: 28px; top: 92px; bottom: 28px; width: 250px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
 .suit-tile { position: relative; height: 64px; border: 1px solid var(--line); background: var(--panel); text-align: left; padding: 8px 10px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; transition: border-color .2s; }
 .suit-tile .sw { position: absolute; top: 8px; right: 8px; display: flex; gap: 3px; }
 .suit-tile .sw i { width: 10px; height: 10px; display: block; }
@@ -131,6 +131,8 @@ kbd { font-family: var(--font); font-size: 11px; font-weight: 700; min-width: 22
 .hangar-actions { display: flex; gap: 10px; align-items: center; }
 .hangar-actions .btn { flex: 1; }
 .lock-note { margin-top: 12px; font-size: 12px; color: var(--amber); letter-spacing: 0.1em; min-height: 16px; }
+#hSuitUp { margin-top: 10px; }
+#hCredit { color: var(--dim); letter-spacing: 0.04em; }
 .drag-hint { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--dim); letter-spacing: 0.3em; pointer-events: none !important; }
 
 /* ---------- HUD ---------- */
@@ -233,6 +235,56 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 
 /* ---------- Responsive ---------- */
+/* ---------- Main menu: slim text list beside a hero close-up ---------- */
+#menu { background: linear-gradient(90deg, rgba(2,5,10,.82) 0%, rgba(2,5,10,.4) 30%, rgba(2,5,10,0) 50%), linear-gradient(0deg, rgba(2,5,10,.85) 0%, rgba(2,5,10,0) 24%); }
+#menu .side { left: 48px; width: min(320px, 42vw); }
+#menu .modes { gap: 0; }
+#menu .mode-card { padding: 11px 0; border: 0; border-bottom: 1px solid var(--line); background: none; backdrop-filter: none; -webkit-backdrop-filter: none; clip-path: none; transform: none; transition: padding .2s, background .2s; }
+#menu .mode-card:hover, #menu .mode-card.active { padding-left: 14px; background: linear-gradient(90deg, rgba(63,224,255,.14), transparent); }
+#menu .mc-icon, #menu .mc-go, #menu .mc-text small, #menu .mc-best { display: none; }
+#menu .mode-card.active small, #menu .mode-card:hover small { display: block; }
+#menu .mode-card.active .mc-best, #menu .mode-card:hover .mc-best { display: block; }
+#menu .hangar-card { margin-top: 0; }
+#menu .menu-foot { justify-content: flex-start; align-items: center; gap: 22px; }
+@media (min-width: 1500px) and (min-height: 700px) {
+  #menu .side { width: 400px; }
+  #menu .wordmark.xl { font-size: 76px; }
+  #menu .mc-text b { font-size: 19px; }
+  #menu .mc-text small { font-size: 14px; }
+  #menu .mode-card { padding-top: 15px; padding-bottom: 15px; }
+}
+#menu .suit-nameplate { left: 58%; transform: translateX(-50%); bottom: 26px; }
+
+/* workshop readouts */
+.spec { display: none; }
+#menu .spec { display: block; position: absolute; pointer-events: none; padding: 16px 18px; background: linear-gradient(160deg, rgba(10,24,42,.62), rgba(6,14,26,.28)); border: 1px solid var(--line); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+#menu .spec::before { content: ''; position: absolute; left: 0; top: 0; width: 46px; height: 2px; background: var(--accent); }
+#menu .spec-stats { right: 40px; top: 50%; transform: translateY(-50%); width: 290px; }
+#menu .spec-info { display: none; left: 27%; top: 30%; width: 230px; }
+.spec-tag { font-size: 10px; letter-spacing: 0.32em; text-transform: uppercase; color: var(--accent); margin-bottom: 12px; }
+.spec h3 { font-size: 22px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 8px; }
+.spec-desc { font-family: var(--font-body); font-size: 13px; line-height: 1.55; color: var(--dim); }
+.spec dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.spec dt { color: var(--dim); }
+.spec dd { text-align: right; }
+.spec-bar { display: grid; grid-template-columns: 62px 1fr 22px; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.spec-bar i { height: 6px; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(6,11,20,1) calc(10% - 2px) 10%), linear-gradient(90deg, var(--accent) calc(var(--v) * 100%), rgba(255,255,255,.08) 0); }
+.spec-bar b { color: var(--text); text-align: right; }
+@media (min-width: 1400px) { #menu .spec-info { display: block; } }
+@media (max-width: 1100px) { #menu .spec-stats { right: 16px; width: 210px; padding: 12px; } }
+
+/* controls list down the left edge during play */
+.hud-keys, .hud-keys-off { position: absolute; left: 24px; top: 124px; pointer-events: none; font-size: 12px; letter-spacing: 0.06em; color: var(--text); }
+.hud-keys { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: rgba(6,14,26,.55); border: 1px solid var(--line); border-left: 2px solid var(--accent); }
+.hud-keys[hidden], .hud-keys-off[hidden] { display: none; }
+.hud-keys div { display: grid; grid-template-columns: 104px auto; align-items: center; gap: 10px; }
+.hk-keys { display: flex; gap: 3px; }
+.hud-keys p { margin-top: 4px; font-size: 10px; color: var(--dim); }
+.hud-keys kbd, .hud-keys-off kbd { font-size: 10px; }
+.hud-keys-off { padding: 6px 10px; background: rgba(6,14,26,.45); color: var(--dim); }
+/* no keyboard, or no room: the list would only be in the way */
+@media (max-width: 820px), (max-height: 560px), (pointer: coarse) { .hud-keys, .hud-keys-off { display: none; } }
+
 @media (max-width: 820px) {
   .topbar { padding: 12px 14px; }
   .chip span { display: none; }
@@ -249,6 +301,11 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
   .np-name { font-size: 22px; }
   .menu-foot { left: 14px; right: 14px; bottom: calc(12px + var(--safe-b)); }
   .pilot { width: 150px; }
+  #menu .side { left: 14px; width: min(300px, 58vw); }
+  #menu .spec { display: none; }
+  #menu .mode-card { padding: 8px 0; }
+  #menu .mode-card small { display: none !important; }
+  #menu .suit-nameplate { left: auto; right: 10px; transform: none; bottom: 70px; }
   .suit-grid { left: 10px; top: 64px; width: 150px; grid-template-columns: 1fr; bottom: 10px; }
   .suit-tile { height: 46px; }
   .suit-info { right: 12px; width: min(270px, 48vw); }
@@ -278,4 +335,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
   .modes { gap: 5px; }
   .mode-card { padding: 6px 10px; }
   .hangar-card { margin-top: 4px; }
+  #menu .mode-card { padding: 5px 0; }
+  #menu .spec { display: none; }
+  #menu .mode-card small { display: none !important; }
 }

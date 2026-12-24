@@ -25,6 +25,7 @@ export class Game {
     this.settings = settings;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.4, 6000);
+    this.camOffset = new THREE.Vector3();
     this.clock = 0;
     this.running = false;
     this.paused = false;
@@ -83,7 +84,7 @@ export class Game {
     this.city.setNight(p.night);
     this.city.water.material.color.set(p.water);
     let fogColor = new THREE.Color(p.fog);
-    let near = 220, far = 2000;
+    let near = 600, far = 2500;
     if (st.weather === 'fog') { near = 30; far = 520; }
     if (st.weather === 'rain') { near = 90; far = 1100; fogColor.multiplyScalar(0.75); }
     this.fog.color.copy(fogColor); this.fog.near = near; this.fog.far = far;
@@ -243,8 +244,14 @@ export class Game {
     this.rain.update(dt, this.camera);
     this.sky.follow(this.camera);
     // keep the shadow frustum on the player
-    this.sun.position.copy(P.pos).addScaledVector(this.sunDir, 600);
-    this.sun.target.position.copy(P.pos);
+    // moved in whole shadow-map texels, so that shadow edges hold still instead of shimmering
+    const texel = 320 / this.sun.shadow.mapSize.x;
+    const across = _r.crossVectors(this.sunDir, UP).normalize(), along = _w.crossVectors(across, this.sunDir);
+    const a = P.pos.dot(across), b = P.pos.dot(along);
+    _v.copy(P.pos).addScaledVector(across, Math.round(a / texel) * texel - a).addScaledVector(along, Math.round(b / texel) * texel - b);
+    this.sun.shadow.autoUpdate = P.pos.y < 180;
+    this.sun.position.copy(_v).addScaledVector(this.sunDir, 600);
+    this.sun.target.position.copy(_v);
 
     this.audio.engine(P.alive ? P.thrust : 0, P.speed, P.boosting, P.alive);
     if (this.hud) this.hud.update(this, dt);
@@ -274,8 +281,11 @@ export class Game {
       }
     }
     if (desired.y < 0.8) desired.y = 0.8;
-    if (this.snapCamera) { this.camera.position.copy(desired); this.snapCamera = false; }
-    else this.camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
+    // smoothing works on the offset from the suit, so the camera can never fall behind or overshoot at speed
+    desired.sub(P.pos);
+    if (this.snapCamera) { this.camOffset.copy(desired); this.snapCamera = false; }
+    else this.camOffset.lerp(desired, 1 - Math.exp(-16 * dt));
+    this.camera.position.copy(P.pos).add(this.camOffset);
     const look = target.addScaledVector(_f, 40);
     this.camera.lookAt(look);
     if (P.shake > 0) {
@@ -284,6 +294,9 @@ export class Game {
     }
     const fovT = 70 + (P.boosting ? 14 : 0) + Math.min(10, speed * 0.04);
     this.camera.fov = damp(this.camera.fov, fovT, 4, dt);
+    // depth precision is what stops distant surfaces flickering: push the near plane out as we climb
+    // ...but never so far that it slices into the suit
+    this.camera.near = Math.max(0.4, Math.min(this.camera.position.y / 100, 2.5, this.camOffset.length() * 0.35));
     this.camera.updateProjectionMatrix();
   }
 

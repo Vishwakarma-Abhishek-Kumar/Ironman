@@ -2,16 +2,36 @@ import * as THREE from 'three';
 import { mulberry32, glowColor } from '../core/util.js';
 import { loadTex, loadImage } from './assets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Traffic, Crowd, plantTrees } from './props.js';
+import { Traffic, plantTrees } from './props.js';
+import { Crowd } from './people.js';
 import { StreetProps } from './streetProps.js';
+import { Tiled } from './tiles.js';
+import { matrix, buildDressing, buildBridges, buildClockTower, buildStadium, buildHarbour, Boats } from './districts.js';
+import { Outskirts } from './outskirts.js';
+import { makeKit, Sink, building, house } from './buildings.js';
 
 export const PITCH = 104;      // block + road
 export const BLOCK = 80;
 export const ROAD = PITCH - BLOCK;
-export const N = 14;           // blocks per axis
+export const N = 28;           // blocks per axis
 export const HALF = (N * PITCH) / 2;
 export const SHORE = HALF + 150; // water begins east of this x
 export const CEILING = 720;
+export const CORE = 700;       // missions stay within this distance of the centre
+const RIVER_I = 8;             // this column of blocks is water
+export const RIVER_X = -HALF + PITCH / 2 + RIVER_I * PITCH;
+const RIVER_MIN = RIVER_X - BLOCK / 2, RIVER_MAX = RIVER_X + BLOCK / 2;
+
+export const isRiver = (x) => x > RIVER_MIN && x < RIVER_MAX;
+
+/** Which part of town a block belongs to. */
+export function districtAt(x, z) {
+  if (isRiver(x)) return 'river';
+  if (x < RIVER_X) return 'old';
+  if (z < -620) return 'park';
+  if (x > 720) return 'harbour';
+  return Math.hypot(x, z) < 560 ? 'downtown' : 'midtown';
+}
 
 const WINDOW_SHADER_VERT_HEAD = /* glsl */`
 varying vec3 vWPos;
@@ -189,9 +209,10 @@ export class City {
   key(i, j) { return (i + 500) * 1000 + (j + 500); }
   cellOf(v) { return Math.floor((v + HALF) / PITCH); }
 
-  addBox(minX, maxX, minZ, maxZ, minY, maxY) {
+  /** keep: list it in this.boxes, the permanent city that the minimap draws. */
+  addBox(minX, maxX, minZ, maxZ, minY, maxY, keep = true) {
     const b = { minX, maxX, minZ, maxZ, minY, maxY };
-    this.boxes.push(b);
+    if (keep) this.boxes.push(b);
     const i0 = this.cellOf(minX), i1 = this.cellOf(maxX), j0 = this.cellOf(minZ), j1 = this.cellOf(maxZ);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const k = this.key(i, j);
@@ -199,6 +220,14 @@ export class City {
       this.grid.get(k).push(b);
     }
     return b;
+  }
+
+  removeBox(b) {
+    for (let i = this.cellOf(b.minX); i <= this.cellOf(b.maxX); i++) for (let j = this.cellOf(b.minZ); j <= this.cellOf(b.maxZ); j++) {
+      const list = this.grid.get(this.key(i, j));
+      const at = list ? list.indexOf(b) : -1;
+      if (at >= 0) list.splice(at, 1);
+    }
   }
 
   boxesNear(x, z) { return this.grid.get(this.key(this.cellOf(x), this.cellOf(z))) || EMPTY; }
@@ -287,37 +316,52 @@ export class City {
     const rng = this.rng;
     const g = this.group;
 
-    // Ground
+    // Ground: road surface mapped by world position, so it lines up across the river and bridges
     const tex = roadTexture(await loadImage('asphalt_02_diff_1k'));
-    const groundRepeat = (N * PITCH + ROAD) / 6;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(N * PITCH + ROAD, N * PITCH + ROAD), new THREE.MeshStandardMaterial({
+    const detail = PITCH / 6;
+    const groundMat = new THREE.MeshStandardMaterial({
       map: tex, roughness: 1, metalness: 0,
-      normalMap: loadTex('asphalt_02_nor_gl_1k', { repeat: groundRepeat }), normalScale: new THREE.Vector2(0.7, 0.7),
-      roughnessMap: loadTex('asphalt_02_rough_1k', { repeat: groundRepeat }),
-    }));
-    this.groundMat = ground.material;
-    tex.offset.set(-ROAD / 2 / PITCH, -ROAD / 2 / PITCH);
-    tex.repeat.set(N + ROAD / PITCH, N + ROAD / PITCH);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    g.add(ground);
+      normalMap: loadTex('asphalt_02_nor_gl_1k', { repeat: detail }), normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: loadTex('asphalt_02_rough_1k', { repeat: detail }),
+    });
+    this.groundMat = groundMat;
+    const road = (x0, x1, z0, z1) => {
+      const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+      const p = geo.attributes.position, uv = geo.attributes.uv;
+      for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + HALF) / PITCH, (HALF - p.getZ(i)) / PITCH);
+      const mesh = new THREE.Mesh(geo, groundMat);
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    };
+    const edge = HALF; // the outskirts carry the streets on from here
+    road(-edge, RIVER_MIN, -edge, edge);
+    road(RIVER_MAX, edge, -edge, edge);
+    const lines = Array.from({ length: N + 1 }, (_, k) => this.roadLine(k));
+    for (const line of lines) road(RIVER_MIN, RIVER_MAX, line - ROAD / 2, line + ROAD / 2);
 
-    const outerW = SHORE + 3000;
-    const land = new THREE.Mesh(new THREE.PlaneGeometry(outerW, 6000), new THREE.MeshStandardMaterial({ color: 0x1b2420, roughness: 1 }));
-    land.rotation.x = -Math.PI / 2;
-    land.position.set(SHORE - outerW / 2, -0.06, 0);
-    land.receiveShadow = true;
-    g.add(land);
+    const landMat = new THREE.MeshStandardMaterial({ color: 0x1b2420, roughness: 1 });
+    const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    this.land = [0, 1].map(() => {
+      const land = new THREE.Mesh(flat, landMat);
+      land.position.y = -0.4; // far enough under the streets that the two never flicker
+      land.receiveShadow = true;
+      g.add(land);
+      return land;
+    });
 
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(4000, 6000, 1, 1), new THREE.MeshStandardMaterial({ color: 0x0b2236, roughness: 0.12, metalness: 0.6 }));
-    this.water.rotation.x = -Math.PI / 2;
-    this.water.position.set(SHORE + 2000, -1.2, 0);
+    this.water = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: 0x0b2236, roughness: 0.12, metalness: 0.6 }));
+    this.water.position.y = -1.2;
     g.add(this.water);
+    this.river = new THREE.Mesh(flat, this.water.material);
+    this.river.position.set(RIVER_X, -1.2, 0);
+    g.add(this.river);
+    this.follow({ x: 0, z: 0 });
 
     // sea wall + pier
     const concrete = new THREE.MeshStandardMaterial({ color: 0x4b4f55, roughness: 0.85 });
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 6000), concrete);
-    wall.position.set(SHORE, 0.3, 0); wall.receiveShadow = true; g.add(wall);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 1), concrete);
+    wall.position.set(SHORE, 0.3, 0); wall.receiveShadow = true; wall.scale.z = 9000; g.add(wall);
+    this.seaWall = wall;
     const pierLen = 340;
     const pier = new THREE.Mesh(new THREE.BoxGeometry(pierLen, 2, 28), new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.9 }));
     pier.position.set(SHORE + pierLen / 2, 1, 0); pier.castShadow = pier.receiveShadow = true; g.add(pier);
@@ -338,20 +382,15 @@ export class City {
     // Buildings
     const winMat = makeWindowMaterial(this.uniforms);
     this.winMat = winMat;
-    const unit = new THREE.BoxGeometry(1, 1, 1); unit.translate(0, 0.5, 0);
-    const MAXB = 2600;
-    const bMesh = new THREE.InstancedMesh(unit, winMat, MAXB);
-    bMesh.castShadow = true; bMesh.receiveShadow = true;
+    this.kit = makeKit(winMat);
+    const sink = new Sink((x, z, w, d, y0, y1) => this.addBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y0, y1));
     const palette = [0xa9a7a2, 0x8b8781, 0xc2b8a3, 0x6e7178, 0xb59a7f, 0x8f9aa3, 0x585c63, 0x9c6f5a, 0x7d8791, 0xd0ccc2].map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
-    let bi = 0;
     const antennas = [];
-    const place = (x, z, w, d, y0, h, col) => {
-      if (bi >= MAXB) return;
-      ps.set(x, y0, z); sc.set(w, h, d); m4.compose(ps, q, sc);
-      bMesh.setMatrixAt(bi, m4); bMesh.setColorAt(bi, col); bi++;
-      this.addBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y0, y0 + h);
-    };
+    const containers = [], helipads = [];
+    const brick = [0x9c5a44, 0xb77a55, 0x8a4a3a, 0xc9a577, 0xa8624a, 0xd3c2a0].map((c) => new THREE.Color(c));
+    const tiles = [0x8a3f2c, 0x6e3226, 0x9a5a35, 0x4d4a52].map((c) => new THREE.Color(c));
+    const shed = [0x77838d, 0x5f7387, 0x8d9296, 0x6d665c].map((c) => new THREE.Color(c));
 
     const treesPos = [];
     const centerI = N / 2 - 1, centerJ = N / 2 - 1;
@@ -361,14 +400,55 @@ export class City {
         const cz = -HALF + PITCH / 2 + j * PITCH;
         const dist = Math.hypot(cx, cz);
         const density = Math.exp(-Math.pow(dist / 520, 2));
+        const district = districtAt(cx, cz);
+        if (district === 'river') continue;
         if (i === centerI && j === centerJ) { this.buildSpire(cx, cz); continue; }
         if (i === centerI + 1 && j === centerJ) { this.parks.push({ x: cx, z: cz, plaza: true }); continue; }
-        if (rng() < 0.07 + (1 - density) * 0.05) {
+        if (i === CLOCK_I && j === CLOCK_J) { this.parks.push({ x: cx, z: cz, square: true }); buildClockTower(g, this, cx, cz); continue; }
+        const parkChance = district === 'park' ? 0.62 : 0.07 + (1 - density) * 0.05;
+        if (rng() < parkChance) {
           this.parks.push({ x: cx, z: cz });
-          for (let t = 0; t < 26; t++) treesPos.push([cx + (rng() - 0.5) * (BLOCK - 10), cz + (rng() - 0.5) * (BLOCK - 10), 0.7 + rng() * 0.8]);
+          const n = district === 'park' ? 34 : 26;
+          for (let t = 0; t < n; t++) treesPos.push([cx + (rng() - 0.5) * (BLOCK - 10), cz + (rng() - 0.5) * (BLOCK - 10), 0.7 + rng() * 0.8]);
           continue;
         }
         const inner = BLOCK - 8;
+        if (district === 'old') {
+          // tight rows of low brick houses with pitched roofs
+          const lot = inner / 3;
+          for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+            if (a === 1 && b === 1) continue; // inner courtyard
+            const lx = cx - inner / 2 + lot * (a + 0.5), lz = cz - inner / 2 + lot * (b + 0.5);
+            const w = lot * (0.82 + rng() * 0.14), d = lot * (0.82 + rng() * 0.14);
+            house(sink, rng, lx, lz, w, d, 9 + rng() * 14, brick[Math.floor(rng() * brick.length)], tiles[Math.floor(rng() * tiles.length)]);
+          }
+          continue;
+        }
+        if (district === 'harbour') {
+          if (rng() < 0.45) {
+            // container yard
+            for (let a = -2; a <= 2; a++) for (let b = -1; b <= 1; b++) {
+              const stack = Math.floor(rng() * 4);
+              for (let k = 0; k < stack; k++) containers.push({ x: cx + a * 13, y: k * 2.9, z: cz + b * 23, w: 6, h: 2.8, d: 18 });
+              if (stack) this.addBox(cx + a * 13 - 3, cx + a * 13 + 3, cz + b * 23 - 9, cz + b * 23 + 9, 0, stack * 2.9);
+            }
+          } else {
+            for (const s of [-1, 1]) {
+              // warehouse: long shed with a ridged roof, vents and loading doors
+              const h = 9 + rng() * 9, sz = cz + s * inner * 0.26, col = shed[Math.floor(rng() * shed.length)];
+              sink.add('body', cx, 0, sz, inner * 0.92, h, inner * 0.4, col);
+              sink.solid(cx, sz, inner * 0.92, inner * 0.4, 0, h);
+              sink.add('cap', cx, h - 0.2, sz, inner * 0.95, 0.7, inner * 0.43, col);
+              sink.add('crown', cx, h + 0.5, sz, inner * 0.92, 3.5, inner * 0.4, col);
+              for (let v = -2; v <= 2; v++) {
+                sink.add('plant', cx + v * 12, h + 0.5, sz + inner * 0.14, 2.2, 1.8, 2.2);
+                sink.add('door', cx + v * 13, 0, sz + s * (inner * 0.2 + 0.05), 5, 4.5, 0.2);
+              }
+              this.roofs.push({ x: cx, y: h + 3, z: sz, w: inner * 0.92, d: inner * 0.4 });
+            }
+          }
+          continue;
+        }
         const split = density > 0.55 ? (rng() < 0.4 ? 1 : 2) : (rng() < 0.5 ? 2 : 3);
         const lot = inner / split;
         for (let a = 0; a < split; a++) {
@@ -377,35 +457,23 @@ export class City {
             const lz = cz - inner / 2 + lot * (b + 0.5);
             const w = lot * (0.72 + rng() * 0.24);
             const d = lot * (0.72 + rng() * 0.24);
-            let h = 10 + Math.pow(rng(), 1.6) * (26 + 250 * density);
+            let h = 10 + Math.pow(rng(), 1.6) * ((district === 'park' ? 14 : 26) + 250 * density);
             if (rng() < 0.12) h *= 0.45;
             if (split === 1) h *= 1.25;
             const col = palette[Math.floor(rng() * palette.length)];
-            place(lx, lz, w, d, 0, h, col);
-            let top = h, tw = w, td = d;
-            if (h > 70 && rng() < 0.55) {
-              const h2 = h * (0.18 + rng() * 0.3);
-              tw = w * (0.55 + rng() * 0.2); td = d * (0.55 + rng() * 0.2);
-              place(lx, lz, tw, td, h, h2, col);
-              top = h + h2;
-              if (top > 150 && rng() < 0.5) {
-                const h3 = top * 0.12;
-                place(lx, lz, tw * 0.5, td * 0.5, top, h3, col);
-                top += h3;
-              }
-            }
-            if (top > 110 && rng() < 0.6) antennas.push([lx, top, lz, 8 + rng() * 22]);
-            this.roofs.push({ x: lx, y: top, z: lz, w: tw, d: td });
+            const roof = building(sink, rng, lx, lz, w, d, h, col);
+            this.roofs.push(roof);
+            if (roof.flat && roof.y > 60 && roof.y < 190 && roof.w > 16 && rng() < 0.14) helipads.push({ x: lx, y: roof.y + 4.2, z: lz, r: Math.min(roof.w, roof.d) * 0.4 });
+            else if (roof.flat && roof.y > 110 && rng() < 0.6) antennas.push([lx, roof.y, lz, 8 + rng() * 22]);
           }
         }
       }
     }
-    bMesh.count = bi;
-    bMesh.instanceMatrix.needsUpdate = true;
-    if (bMesh.instanceColor) bMesh.instanceColor.needsUpdate = true;
-    bMesh.computeBoundingSphere();
-    g.add(bMesh);
-    this.buildingMesh = bMesh;
+    // each kind of part is tiled, so what is behind the camera or too far to see costs nothing
+    this.architecture = Object.entries(sink.parts).map(([kind, items]) => {
+      const part = this.kit[kind];
+      return new Tiled(g, items, [{ geometry: part.geometry, material: part.material, shadow: part.shadow, to: part.to }], 832);
+    });
 
     progress(0.45, 'RAISING SKYLINE');
     await tick();
@@ -422,23 +490,32 @@ export class City {
     g.add(antMesh, beacons);
 
     // Parks
-    const grass = new THREE.MeshStandardMaterial({ color: 0x24432b, roughness: 1 });
-    const plazaMat = new THREE.MeshStandardMaterial({
-      color: 0xd6d0c4, roughness: 0.95, metalness: 0,
+    const slab = new THREE.PlaneGeometry(BLOCK - 8, BLOCK - 8).rotateX(-Math.PI / 2);
+    const above = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
+    const grass = new THREE.MeshStandardMaterial({ color: 0x24432b, roughness: 1, ...above });
+    const paving = new THREE.MeshStandardMaterial({
+      color: 0xd6d0c4, roughness: 0.95, metalness: 0, ...above,
       map: loadTex('asphalt_02_diff_1k', { srgb: true, repeat: 14 }),
       normalMap: loadTex('asphalt_02_nor_gl_1k', { repeat: 14 }), normalScale: new THREE.Vector2(0.4, 0.4),
     });
-    for (const p of this.parks) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(BLOCK - 8, BLOCK - 8), p.plaza ? plazaMat : grass);
-      m.rotation.x = -Math.PI / 2; m.position.set(p.x, 0.04, p.z); m.receiveShadow = true; g.add(m);
-      if (p.plaza) {
-        // flat inlay, so feet are never buried in it
-        const ring = new THREE.Mesh(new THREE.RingGeometry(15.75, 16.25, 96), new THREE.MeshBasicMaterial({ color: glowColor(0x3fe0ff, 1.1) }));
-        ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.07, p.z); g.add(ring);
-        this.plaza = p;
-      }
+    for (const [material, list] of [[grass, this.parks.filter((p) => !p.plaza && !p.square)], [paving, this.parks.filter((p) => p.plaza || p.square)]]) {
+      const mesh = new THREE.InstancedMesh(slab, material, list.length);
+      list.forEach((p, i) => mesh.setMatrixAt(i, matrix(p.x, 0.04, p.z)));
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      g.add(mesh);
     }
-    plantTrees(g, treesPos);
+    this.plaza = this.parks.find((p) => p.plaza);
+    // flat inlay, so feet are never buried in it
+    const ring = new THREE.Mesh(new THREE.RingGeometry(15.75, 16.25, 96), new THREE.MeshBasicMaterial({ color: glowColor(0x3fe0ff, 1.1) }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(this.plaza.x, 0.07, this.plaza.z); g.add(ring);
+    this.trees = plantTrees(g, treesPos);
+
+    buildDressing(g, { containers, helipads });
+    buildBridges(g, this, { minX: RIVER_MIN, maxX: RIVER_MAX, lines, road: ROAD });
+    buildStadium(g, this, 120, -HALF - 210);
+    buildHarbour(g, this, { shore: SHORE, half: HALF });
+    this.boats = new Boats(g, { shore: SHORE, riverX: RIVER_X, half: HALF });
 
     progress(0.6, 'WIRING STREETLIGHTS');
     await tick();
@@ -448,31 +525,33 @@ export class City {
     for (let k = 0; k <= N; k++) {
       const line = this.roadLine(k);
       for (let a = -HALF + 20; a < HALF; a += 34) {
-        const side = ((a / 34) | 0) % 2 === 0 ? 1 : -1;
+        const side = Math.abs(Math.floor(a / 34)) % 2 === 0 ? 1 : -1;
         poles.push([a, line + side * (ROAD / 2 - 1.5)]);
-        poles.push([line + side * (ROAD / 2 - 1.5), a + 17]);
+        if (!isRiver(line + side * (ROAD / 2 - 1.5))) poles.push([line + side * (ROAD / 2 - 1.5), a + 17]);
       }
     }
-    const poleMesh = new THREE.InstancedMesh(mergeGeometries([
-      new THREE.CylinderGeometry(0.08, 0.14, 7, 8).translate(0, 3.5, 0),
-      new THREE.CylinderGeometry(0.22, 0.24, 0.5, 8).translate(0, 0.25, 0),
-      new THREE.CylinderGeometry(0.24, 0.12, 0.3, 8).translate(0, 7, 0),
-    ]), new THREE.MeshStandardMaterial({ color: 0x30343a, metalness: 0.5, roughness: 0.6 }), poles.length);
+    const poleGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.08, 0.14, 7, 6).translate(0, 3.5, 0),
+      new THREE.CylinderGeometry(0.22, 0.24, 0.5, 6).translate(0, 0.25, 0),
+      new THREE.CylinderGeometry(0.24, 0.12, 0.3, 6).translate(0, 7, 0),
+    ]);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x30343a, metalness: 0.5, roughness: 0.6 });
     this.lampMat = new THREE.MeshBasicMaterial({ color: glowColor(0xffc985, 2.4) });
-    const lampMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8).scale(1, 0.7, 1), this.lampMat, poles.length);
-    poles.forEach(([x, z], k) => {
-      m4.compose(ps.set(x, 0, z), q, sc.set(1, 1, 1)); poleMesh.setMatrixAt(k, m4);
-      m4.compose(ps.set(x, 7.1, z), q, sc.set(1, 1, 1)); lampMesh.setMatrixAt(k, m4);
-    });
-    g.add(poleMesh, lampMesh);
-    this.plainLamps = [poleMesh, lampMesh]; // swapped for scanned lanterns on medium/high quality
+    const poleMesh = new Tiled(g, poles.map(([x, z]) => ({ x, z, matrix: matrix(x, 0, z) })),
+      [{ geometry: poleGeo, material: poleMat, to: 260 }]);
+    const lampMesh = new Tiled(g, poles.map(([x, z]) => ({ x, z, matrix: matrix(x, 7.1, z) })), [
+      { geometry: new THREE.SphereGeometry(0.28, 8, 6).scale(1, 0.7, 1), material: this.lampMat, to: 260 },
+      { geometry: new THREE.OctahedronGeometry(0.42), material: this.lampMat, from: 260, to: 1400 },
+    ]);
+    this.lampTiles = [poleMesh, lampMesh];
+    this.plainLamps = [poleMesh.group, lampMesh.group]; // swapped for scanned lanterns on medium/high quality
 
     // Pier lamps
     for (let x = SHORE + 20; x < SHORE + pierLen; x += 30) {
       for (const s of [-1, 1]) {
         const l = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), this.lampMat);
         l.position.set(x, 6, s * 12); g.add(l);
-        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 4), poleMesh.material); p.position.set(x, 4, s * 12); g.add(p);
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 4), poleMat); p.position.set(x, 4, s * 12); g.add(p);
       }
     }
 
@@ -482,6 +561,15 @@ export class City {
 
     progress(0.9, 'CALIBRATING SENSORS');
     await tick();
+    this.outskirts = new Outskirts(this, {
+      group: g, pitch: PITCH, block: BLOCK, half: HALF, groundMat: this.groundMat, buildingMat: this.winMat,
+      isRiver, kit: this.kit, riverMin: RIVER_MIN, riverMax: RIVER_MAX,
+      // the designed city, and a stretch of open sea east of it
+      skip: (x0, z0, size) => (x0 >= -HALF && x0 < HALF && z0 >= -HALF && z0 < HALF) || (x0 + size > HALF && x0 < SHORE + 900),
+      reserved: (x, z) => Math.abs(x - 120) < 200 && Math.abs(z + HALF + 210) < 170, // the stadium
+    });
+    this.outskirts.update(this.plaza, Infinity);
+    this.updateTiles(this.plaza);
     this.buildMinimapImage();
   }
 
@@ -515,24 +603,46 @@ export class City {
 
   buildTraffic() {
     this.traffic = new Traffic(this.group, { N, PITCH, ROAD, HALF });
-    this.people = new Crowd(this.group, { N, PITCH, ROAD, HALF });
+    const middle = this.spire;
+    this.people = new Crowd(this.group, {
+      N, PITCH, ROAD, HALF, parks: this.parks,
+      skip: (x, z) => isRiver(x) || (middle && Math.hypot(x - middle.x, z - middle.z) < 1),
+    });
     const spire = this.spire;
     this.street = new StreetProps(this.group, { N, PITCH, BLOCK, HALF },
-      (x, z) => spire && Math.hypot(x - spire.x, z - spire.z) < 1,
+      (x, z) => isRiver(x) || (spire && Math.hypot(x - spire.x, z - spire.z) < 1),
       (...box) => this.addBox(...box), {
         material: this.lampMat,
         replaces: this.plainLamps,
       });
   }
 
+  /** Keeps the land, sea, river and sea wall under the player however far they fly. */
+  follow(focus) {
+    const span = 14000;
+    const west = Math.min(-HALF - 5000, focus.x - 6000), east = Math.max(SHORE + 5000, focus.x + 6000);
+    const strip = (mesh, x0, x1) => { mesh.position.x = (x0 + x1) / 2; mesh.position.z = focus.z; mesh.scale.set(x1 - x0, 1, span); };
+    strip(this.land[0], west, RIVER_MIN);
+    strip(this.land[1], RIVER_MAX, SHORE);
+    strip(this.water, SHORE, east);
+    strip(this.river, RIVER_MIN, RIVER_MAX);
+    if (this.seaWall) this.seaWall.position.z = focus.z;
+  }
+
+  updateTiles(focus) {
+    this.trees.update(focus);
+    for (const t of this.lampTiles) t.update(focus);
+    for (const t of this.architecture) t.update(focus);
+  }
+
   updateTraffic(dt, focus) {
-    this.traffic.update(dt);
-    this.people.update(dt, focus);
+    this.traffic.update(dt, focus);
+    this.people.update(dt, focus, this.traffic.clock);
     this.street.update(focus);
   }
 
   buildMinimapImage() {
-    const S = 512;
+    const S = 1024;
     const c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d');
     const W = SHORE + 420 + HALF + 60;
@@ -542,6 +652,10 @@ export class City {
     g.fillStyle = '#0a1420'; g.fillRect(0, 0, S, S);
     g.fillStyle = '#0b2a40'; g.fillRect(tx(SHORE), 0, S, S);
     g.fillStyle = '#141e2a'; g.fillRect(tx(-HALF), tx(-HALF), N * PITCH * this.mapScale, N * PITCH * this.mapScale);
+    g.fillStyle = '#0b2a40';
+    g.fillRect(tx(RIVER_MIN), 0, BLOCK * this.mapScale, S);
+    g.fillStyle = '#3a3128';
+    for (let k = 0; k <= N; k++) g.fillRect(tx(RIVER_MIN), tx(this.roadLine(k) - ROAD / 2), BLOCK * this.mapScale, ROAD * this.mapScale);
     g.fillStyle = '#1c4a2a';
     for (const p of this.parks) g.fillRect(tx(p.x - BLOCK / 2), tx(p.z - BLOCK / 2), BLOCK * this.mapScale, BLOCK * this.mapScale);
     for (const b of this.boxes) {
@@ -559,6 +673,10 @@ export class City {
   update(dt, t, focus) {
     this.t = t;
     this.updateTraffic(dt, focus);
+    this.updateTiles(focus);
+    this.boats.update(dt);
+    this.follow(focus);
+    this.outskirts.update(focus);
     const blink = Math.sin(t * 3) > 0.3 ? 3 : 0.2;
     this.beaconMat.color.setRGB(blink, 0.1 * blink, 0.1 * blink);
     if (this.wheel) this.wheel.rotation.x += dt * 0.08;
@@ -577,5 +695,6 @@ export function tick() {
   });
 }
 
+const CLOCK_I = 4, CLOCK_J = 14;
 const EMPTY = [];
 const _v = new THREE.Vector3();

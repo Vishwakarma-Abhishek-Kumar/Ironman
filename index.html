@@ -52,6 +52,18 @@
       </button>
     </aside>
 
+    <div class="spec spec-info" aria-live="polite">
+      <p class="spec-tag">Unit profile</p>
+      <h3 id="spName"></h3>
+      <p class="spec-desc" id="spDesc"></p>
+      <dl id="spFacts"></dl>
+    </div>
+    <div class="spec spec-stats">
+      <p class="spec-tag">Performance</p>
+      <div id="spBars"></div>
+      <dl id="spNumbers"></dl>
+    </div>
+
     <div class="suit-nameplate">
       <button class="arrow" id="menuPrev" aria-label="Previous suit">‹</button>
       <div class="np-text">
@@ -90,8 +102,10 @@
         <button class="arrow" id="hNext">›</button>
       </div>
       <p class="lock-note" id="hLock"></p>
+      <button class="chip" id="hSuitUp">SKIP SUIT-UP</button>
+      <p class="lock-note" id="hCredit"></p>
     </div>
-    <p class="drag-hint mono">DRAG TO ROTATE</p>
+    <p class="drag-hint mono" id="hHint">DRAG TO ROTATE</p>
   </section>
 
   <!-- HUD -->
@@ -109,6 +123,19 @@
       <canvas id="minimap" width="200" height="200"></canvas>
       <button class="chip icon pause-btn" id="btnPause" title="Pause (P)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
     </div>
+    <div class="hud-keys" id="hudKeys" aria-label="Controls">
+      <div><span class="hk-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move · A D turn in flight</span></div>
+      <div><span class="hk-keys"><kbd>Mouse</kbd></span><span>Look and aim</span></div>
+      <div><span class="hk-keys"><kbd>Shift</kbd></span><span>Sprint · Boost</span></div>
+      <div><span class="hk-keys"><kbd>Space</kbd></span><span>Take off · Up</span></div>
+      <div><span class="hk-keys"><kbd>C</kbd></span><span>Down · Land</span></div>
+      <div><span class="hk-keys"><kbd>LMB</kbd></span><span>Repulsor bolts</span></div>
+      <div><span class="hk-keys"><kbd>RMB</kbd></span><span>Missile</span></div>
+      <div><span class="hk-keys"><kbd>Q</kbd><kbd>E</kbd></span><span>Barrel roll</span></div>
+      <div><span class="hk-keys"><kbd>P</kbd></span><span>Pause</span></div>
+      <p><kbd>H</kbd> hide controls</p>
+    </div>
+    <div class="hud-keys-off" id="hudKeysOff"><kbd>H</kbd> controls</div>
     <div class="hud-bl">
       <div class="hud-suit" id="hudSuit">VANGUARD</div>
       <div class="bar hp"><label>ARMOR</label><div class="track"><i id="hpFill"></i></div><span class="mono" id="hpText">100</span></div>
@@ -214,7 +241,7 @@
         <p class="eyebrow">FLIGHT MANUAL</p>
         <h2>CONTROLS &amp; TRICKS</h2>
         <div class="ctrl-grid">
-          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Walk / fly, relative to the camera</span></div>
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Walk / fly, relative to the camera · A D turn in flight</span></div>
           <div><kbd>Mouse</kbd><span>Look and aim (or steer with the cursor)</span></div>
           <div><kbd>Shift</kbd><span>Sprint on foot · Boost in the air</span></div>
           <div><kbd>Space</kbd><span>Take off · Ascend</span></div>

@@ -5,7 +5,7 @@ const defaultProfile = () => ({
   xp: 0,          // total earned: drives pilot level
   spent: 0,       // XP used to unlock suits
   owned: [],      // ids of suits bought with XP
-  suit: 'vanguard',
+  suit: 'ironman',
   lastDiff: 'veteran',
   best: {},
   stats: { flights: 0, wins: 0, kills: 0, rings: 0, shards: 0, distance: 0, time: 0 },
@@ -23,6 +23,7 @@ const defaultSettings = () => ({
   sfx: 0.8,
   invert: false,
   showFps: false,
+  showKeys: true,
   muted: false,
 });
 

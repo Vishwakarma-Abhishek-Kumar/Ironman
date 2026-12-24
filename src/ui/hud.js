@@ -259,6 +259,17 @@ export class Hud {
       const r = m.kind === 'boss' ? 6 : m.kind === 'shard' ? 2 : 3.5;
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     }
+    // beyond the pre-drawn city, plot the generated blocks directly
+    c.fillStyle = 'rgba(130,175,210,0.8)';
+    const reach = S / k + city.outskirts.size;
+    for (const chunk of city.outskirts.chunks.values()) {
+      if (Math.abs((chunk.ci + 0.5) * city.outskirts.size + city.outskirts.origin - P.pos.x) > reach ||
+          Math.abs((chunk.cj + 0.5) * city.outskirts.size + city.outskirts.origin - P.pos.z) > reach) continue;
+      for (const b of chunk.boxes) {
+        const [x, y] = toMap(b.minX, b.minZ);
+        if (Math.abs(x) < S && Math.abs(y) < S) c.fillRect(x, y, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
+      }
+    }
     if (city.spire) { const [x, y] = toMap(city.spire.x, city.spire.z); c.fillStyle = '#3fe0ff'; c.fillRect(x - 3, y - 3, 6, 6); }
     c.restore();
     // player arrow (always up)

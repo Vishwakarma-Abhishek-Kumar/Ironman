@@ -141,7 +141,7 @@ export class Player {
       this.stride = Math.min(1, hs / 2.2);
       this.running = run && hs > 4.5;
       // radians of gait cycle per metre: ~1.9 m per walking cycle, ~4 m per running cycle
-      this.walkPhase += (hs * dt * (this.running ? 1.55 : 3.3)) / sc;
+      this.walkPhase += (hs * dt * (this.running ? 1.55 : 3.5)) / sc;
       this.thrust = 0;
       this.fly = damp(this.fly, 0, 8, dt);
       if (V > 0) { // take off
@@ -151,6 +151,7 @@ export class Player {
       }
     } else {
       // ---------------- Airborne ----------------
+      this.yaw -= St * S.turn * 1.4 * dt; // A / D turn the camera; on foot they still sidestep
       this.bodyYaw = dampAngle(this.bodyYaw, this.yaw, 10, dt);
       const a = S.accel;
       const bm = this.boosting ? 2.3 : 1;
@@ -159,12 +160,11 @@ export class Player {
       _t.set(0, 0, 0);
       const fwdIn = this.boosting ? Math.max(F, 1) : F;
       _t.addScaledVector(_fw, fwdIn * a * bm);
-      _t.addScaledVector(_r, St * a * 0.75);
       _t.addScaledVector(UP, V * a * 0.85);
       this.vel.addScaledVector(_t, dt);
       const maxS = this.boosting ? S.maxSpeed * 2.1 : S.maxSpeed;
       let k = (a * bm) / maxS;
-      const idle = Math.abs(F) + Math.abs(St) + Math.abs(V) < 0.05 && !this.boosting;
+      const idle = Math.abs(F) + Math.abs(V) < 0.05 && !this.boosting;
       if (idle) k *= 1.7;
       this.vel.multiplyScalar(Math.exp(-k * dt));
       // vertical speed cap keeps altitude control precise (fast dives still possible in full flight)
@@ -216,8 +216,6 @@ export class Player {
       if (this.pos.y > CEILING) { this.pos.y = CEILING; if (this.vel.y > 0) this.vel.y *= -0.3; }
     }
 
-    const dc = Math.hypot(this.pos.x, this.pos.z);
-    if (dc > 1900) { const s = 1900 / dc; this.pos.x *= s; this.pos.z *= s; this.vel.x *= -0.4; this.vel.z *= -0.4; }
 
     // Shield regen
     if (this.time - this.lastHit > 5) this.hp = Math.min(S.maxHp, this.hp + 3.5 * dt);

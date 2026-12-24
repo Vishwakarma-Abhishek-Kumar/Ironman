@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rand, glowColor, clamp } from '../core/util.js';
-import { HALF } from '../world/city.js';
+import { HALF, CORE } from '../world/city.js';
 
 export const DIFFICULTY = {
   rookie: { label: 'ROOKIE', dmg: 0.55, rate: 0.7, hp: 0.8, speed: 0.85, count: 0.75, time: 1.25, xp: 1 },
@@ -381,7 +381,7 @@ class PatrolMode extends BaseMode {
     const used = new Set();
     for (let i = 0; i < this.turrets; i++) {
       let r; let tries = 0;
-      do { r = g.city.randomRoof(HALF - 100); tries++; } while ((used.has(r) || r.y > 230 || r.y < 18) && tries < 60);
+      do { r = g.city.randomRoof(CORE - 80); tries++; } while ((used.has(r) || r.y > 230 || r.y < 18) && tries < 60);
       used.add(r);
       g.enemies.spawnTurret(r, this.diff);
     }
