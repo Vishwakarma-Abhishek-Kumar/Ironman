@@ -1,13 +1,45 @@
 import * as THREE from 'three';
 import { segPointDist, rand, glowColor, damp } from '../core/util.js';
-import { HALF, PITCH, N, CORE } from '../world/city.js';
+import { HALF, PITCH, N, CORE, deckAt } from '../world/city.js';
 import { MachineKit, animate } from './machines.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const Z = new THREE.Vector3(0, 0, 1);
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _c = new THREE.Color();
 const hitInfo = { hit: false };
+
+/** Where the line from a (outside) to b (inside) meets a surface, so a blast is not buried in a wall. */
+export function surfacePoint(city, a, b, out) {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 7; i++) {
+    const mid = (lo + hi) / 2;
+    if (city.pointInside(_w.lerpVectors(a, b, mid))) hi = mid; else lo = mid;
+  }
+  return out.lerpVectors(a, b, lo);
+}
+
+/** A small rocket: white body, red nose, four dark fins, lit nozzle. Points along +Z. */
+function missileGeometry() {
+  const paint = (geo, r, g, b) => {
+    const flat = geo.index ? geo.toNonIndexed() : geo;
+    const colors = new Float32Array(flat.attributes.position.count * 3);
+    for (let i = 0; i < colors.length; i += 3) colors.set([r, g, b], i);
+    flat.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return flat;
+  };
+  const along = (geo, z) => geo.rotateX(Math.PI / 2).translate(0, 0, z);
+  const parts = [
+    paint(along(new THREE.CylinderGeometry(0.13, 0.13, 1.0, 10), 0), 0.75, 0.77, 0.8),
+    paint(along(new THREE.ConeGeometry(0.13, 0.38, 10), 0.69), 0.6, 0.03, 0.02),
+    paint(along(new THREE.CylinderGeometry(0.135, 0.135, 0.09, 10), 0.3), 0.6, 0.03, 0.02),
+    paint(along(new THREE.CylinderGeometry(0.11, 0.09, 0.14, 10), -0.57), 2.6, 1.3, 0.4),
+    paint(new THREE.BoxGeometry(0.56, 0.025, 0.24).translate(0, 0, -0.38), 0.06, 0.07, 0.09),
+    paint(new THREE.BoxGeometry(0.025, 0.56, 0.24).translate(0, 0, -0.38), 0.06, 0.07, 0.09),
+  ];
+  return mergeGeometries(parts);
+}
 
 // ------------------------------------------------------------------
 // Projectiles
@@ -19,7 +51,11 @@ export class Projectiles {
     this.pool = new Map();
     this.boltGeo = new THREE.BoxGeometry(0.22, 0.22, 3.2);
     this.eBoltGeo = new THREE.SphereGeometry(0.55, 10, 8).scale(1, 1, 2.6);
-    this.missileGeo = new THREE.CylinderGeometry(0.18, 0.24, 1.6, 8).rotateX(Math.PI / 2);
+    this.missileGeo = missileGeometry();
+    this.missileMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.onBlast = null;
+    this.onCivilian = null; // told where and how many, when the player's fire hits people
+    this.city = null;
     this.mats = new Map();
     this.onEnemyHit = null;
     this.onPlayerHit = null;
@@ -35,7 +71,7 @@ export class Projectiles {
     const arr = this.pool.get(key);
     if (arr && arr.length) { const m = arr.pop(); m.visible = true; return m; }
     const geo = kind === 'missile' ? this.missileGeo : kind === 'ebolt' ? this.eBoltGeo : this.boltGeo;
-    const m = new THREE.Mesh(geo, kind === 'missile' ? this.mat(0xdfe6ee) : this.mat(hex));
+    const m = new THREE.Mesh(geo, kind === 'missile' ? this.missileMat : this.mat(hex));
     m.userData.key = key;
     this.scene.add(m);
     return m;
@@ -53,6 +89,7 @@ export class Projectiles {
       kind, owner: o.owner, pos: o.pos.clone(), prev: o.pos.clone(), dir: o.dir.clone().normalize(),
       speed: o.speed, damage: o.damage, life: o.life ?? 2.5, color: o.color, target: o.target || null,
       splash: o.splash || 0, mesh: this.getMesh(kind, o.color), glow: new THREE.Color(o.color).multiplyScalar(2.5),
+      aim: o.aim ? o.aim.clone() : null, age: 0, trail: 0, seen: null, targetVel: new THREE.Vector3(),
     };
     p.mesh.position.copy(p.pos);
     p.mesh.quaternion.setFromUnitVectors(Z, p.dir);
@@ -62,24 +99,16 @@ export class Projectiles {
 
   update(dt, player, enemies, city) {
     const fx = this.fx;
+    this.city = city;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.prev.copy(p.pos);
-      if (p.kind === 'missile') {
-        p.speed = Math.min(210, p.speed + 260 * dt);
-        if (p.target && p.target.alive) {
-          _v.subVectors(p.target.pos, p.pos).normalize();
-          p.dir.lerp(_v, Math.min(1, 4.2 * dt)).normalize();
-        }
-        _c.setRGB(2.4, 1.6, 0.8);
-        fx.emit(p.pos.x, p.pos.y, p.pos.z, rand(-2, 2), rand(-2, 2), rand(-2, 2), _c, 0.35, 1.3, 2);
-        _c.setRGB(0.5, 0.5, 0.55);
-        fx.emit(p.pos.x, p.pos.y, p.pos.z, rand(-1, 1), rand(0, 2), rand(-1, 1), _c, 1.0, 2.2, 1);
-      }
+      if (p.kind === 'missile') this.guide(p, dt);
       p.pos.addScaledVector(p.dir, p.speed * dt);
       p.life -= dt;
       p.mesh.position.copy(p.pos);
       p.mesh.quaternion.setFromUnitVectors(Z, p.dir);
+      if (p.kind === 'missile') this.exhaust(p);
 
       let dead = p.life <= 0;
       let impact = false;
@@ -102,8 +131,26 @@ export class Projectiles {
           }
         }
       }
+      // the player's fire does not pass through passers-by
+      const struck = !dead && p.owner === 'player' && city.people && city.people.strike(p.prev, p.pos);
+      if (struck && city.people.fell(struck.who, p.prev)) {
+        p.pos.copy(struck.point);
+        dead = true; impact = true;
+        fx.blood(struck.point, p.dir, Math.max(0, struck.who.atY));
+        this.audio.hit();
+        if (p.splash) this.explode(p, enemies);
+        if (this.onCivilian) this.onCivilian(1, struck.point);
+      }
+      // a missile that reaches the spot under the crosshair goes off there
+      if (!dead && p.aim && !(p.target && p.target.alive) && segPointDist(p.prev, p.pos, p.aim) < 1.5) {
+        p.pos.copy(p.aim);
+        dead = true; impact = true;
+        this.explode(p, enemies);
+      }
       if (!dead && city.pointInside(p.pos)) {
         dead = true; impact = true;
+        surfacePoint(city, p.prev, p.pos, p.pos);
+        if (p.splash) p.pos.addScaledVector(p.dir, -1.5); // out of the wall, where it can be seen
         if (p.splash) this.explode(p, enemies);
         else fx.sparks(p.pos, p.glow, 6);
       }
@@ -115,9 +162,52 @@ export class Projectiles {
     }
   }
 
+  /** Turns a missile toward the spot it was aimed at, or to where its target is about to be. */
+  guide(p, dt) {
+    p.age += dt;
+    p.speed = Math.min(210, p.speed + 260 * dt);
+    if (p.target && p.target.alive) {
+      if (p.seen) p.targetVel.lerp(_w.subVectors(p.target.pos, p.seen).divideScalar(Math.max(dt, 1e-3)), Math.min(1, 8 * dt));
+      else p.seen = new THREE.Vector3();
+      p.seen.copy(p.target.pos);
+      const lead = Math.min(2, p.pos.distanceTo(p.target.pos) / Math.max(p.speed, 150));
+      (p.aim ||= new THREE.Vector3()).copy(p.target.pos).addScaledVector(p.targetVel, lead);
+    }
+    if (!p.aim) return;
+    _v.subVectors(p.aim, p.pos);
+    const d = _v.length();
+    if (d < 1e-3) return;
+    // turns harder as it gets going, and as it closes in, so it cannot circle its mark
+    const turn = Math.max((3 + p.age * 30) * dt, (p.speed * dt * 2.5) / d);
+    p.dir.lerp(_v.divideScalar(d), Math.min(1, turn)).normalize();
+  }
+
+  /** Flame at the nozzle and an unbroken smoke trail, however far it moved this frame. */
+  exhaust(p) {
+    const fx = this.fx, length = p.prev.distanceTo(p.pos), step = 0.5;
+    p.trail += length;
+    while (p.trail > step) {
+      p.trail -= step;
+      _w.lerpVectors(p.pos, p.prev, p.trail / length).addScaledVector(p.dir, -0.9);
+      fx.smoke.puff(_w, rand(-0.5, 0.5), rand(-0.2, 0.9), rand(-0.5, 0.5), rand(0.6, 0.85), rand(0.8, 1.4), 0.3, rand(1.1, 1.7), 0.34);
+    }
+    // a short, solid tongue of flame behind the nozzle, redrawn every frame
+    for (let i = 0; i < 9; i++) {
+      _w.copy(p.pos).addScaledVector(p.dir, -0.7 - i * 0.24);
+      _c.setRGB(5, 2.8 - i * 0.22, 1.1 - i * 0.1);
+      fx.emit(_w.x, _w.y, _w.z, 0, 0, 0, _c, 0.05, 1.5 - i * 0.13, 0);
+    }
+  }
+
   explode(p, enemies) {
-    this.fx.explosion(p.pos, 0.8);
-    this.audio.boom(0.8);
+    this.fx.explosion(p.pos, 1.9);
+    this.audio.boom(1.3);
+    if (this.onBlast) this.onBlast(p.pos, p.splash);
+    if (p.owner === 'player' && this.city?.people) {
+      const caught = this.city.people.blast(p.pos, 7);
+      for (const { point } of caught.slice(0, 14)) this.fx.blood(point, _v.set(point.x - p.pos.x, 0, point.z - p.pos.z).normalize(), point.y - 1.1);
+      if (caught.length && this.onCivilian) this.onCivilian(caught.length, p.pos);
+    }
     for (const e of enemies.list) {
       if (!e.alive) continue;
       const d = e.pos.distanceTo(p.pos);
@@ -147,7 +237,8 @@ export class Enemies {
     this.list.length = 0;
   }
 
-  get aliveCount() { let n = 0; for (const e of this.list) if (e.alive) n++; return n; }
+  /** Mission targets still standing: S.H.I.E.L.D. units do not count toward a mission. */
+  get aliveCount() { let n = 0; for (const e of this.list) if (e.alive && !e.shield) n++; return n; }
 
   add(e) {
     e.alive = true; e.hitT = 0; e.seed = Math.random() * 100;
@@ -202,6 +293,45 @@ export class Enemies {
     });
   }
 
+  spawnTruck(city, diff, spot) {
+    const parts = this.kit.truck();
+    parts.mesh.position.set(spot.x, deckAt(spot.x, spot.z), spot.z);
+    const hp = 130 * diff.hp;
+    return this.add({ type: 'truck', ...parts, radius: 3.2, hp, maxHp: hp, fireCd: rand(1.5, 3), dmg: 7, score: 200, axis: spot.axis, dir: spot.dir, moveSpeed: 17 * diff.speed, junction: null });
+  }
+
+  /** Keeps to the street grid, turning toward the suit at each junction, and pulls up in range. */
+  drive(e, dt, P, city) {
+    const along = e.axis === 'x' ? 'x' : 'z', across = along === 'x' ? 'z' : 'x';
+    if (Math.hypot(P.x - e.pos.x, P.z - e.pos.z) > 32) {
+      const from = e.pos[along], to = from + e.dir * e.moveSpeed * dt;
+      const k0 = Math.floor((from + HALF) / PITCH), k1 = Math.floor((to + HALF) / PITCH);
+      e.pos[along] = to;
+      const junction = -HALF + Math.max(k0, k1) * PITCH;
+      const here = `${along}${junction}:${e.pos[across]}`;
+      if (k0 !== k1 && here !== e.junction) {
+        const ahead = P[along] - junction, side = P[across] - e.pos[across];
+        if (Math.abs(side) > Math.abs(ahead) && Math.abs(side) > PITCH / 2) {
+          e.pos[along] = junction;
+          e.junction = `${across}${e.pos[across]}:${junction}`;
+          e.axis = across;
+          e.dir = Math.sign(side);
+        } else {
+          e.junction = here;
+          e.dir = Math.sign(ahead) || e.dir;
+        }
+      }
+      // never into the water
+      if (city.waterAt(e.pos.x, e.pos.z, deckAt(e.pos.x, e.pos.z))) { e.pos[along] = from; e.dir = -e.dir; }
+    }
+    const alongX = e.axis === 'x';
+    e.pos.y = deckAt(e.pos.x, e.pos.z);
+    e.mesh.rotation.order = 'YXZ';
+    e.mesh.rotation.y = alongX ? (e.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (e.dir > 0 ? 0 : Math.PI);
+    e.mesh.rotation.x = alongX ? -Math.atan((deckAt(e.pos.x + e.dir * 2, e.pos.z) - deckAt(e.pos.x - e.dir * 2, e.pos.z)) / 4) : 0;
+    e.turret.rotation.y = Math.atan2(P.x - e.pos.x, P.z - e.pos.z) - e.mesh.rotation.y;
+  }
+
   damage(e, amount, at) {
     if (!e.alive) return;
     e.hp -= amount;
@@ -228,9 +358,10 @@ export class Enemies {
       if (!e.alive) continue;
       e.hitT -= dt;
       const dist = e.pos.distanceTo(P);
+      const goal = e.quarry || P; // what it heads for: the suit, or where it was last seen
       if (e.type === 'drone' || e.type === 'heavy') {
         e.orbitA += dt * e.orbitSpd;
-        _v.set(P.x + Math.cos(e.orbitA) * e.orbitR, P.y + e.orbitH + Math.sin(time * 0.7 + e.seed) * 8, P.z + Math.sin(e.orbitA) * e.orbitR);
+        _v.set(goal.x + Math.cos(e.orbitA) * e.orbitR, goal.y + e.orbitH + Math.sin(time * 0.7 + e.seed) * 8, goal.z + Math.sin(e.orbitA) * e.orbitR);
         _v.y = Math.max(_v.y, city.heightAt(_v.x, _v.z) + 14, 14);
         _v.sub(e.pos);
         const dl = _v.length();
@@ -243,7 +374,7 @@ export class Enemies {
         e.pos.addScaledVector(e.vel, dt);
         city.collideSphere(e.pos, e.radius, hitInfo);
         if (e.pos.y < 6) e.pos.y = 6;
-        e.mesh.lookAt(P);
+        e.mesh.lookAt(goal);
         e.fireCd -= dt;
         if (e.fireCd <= 0 && player.alive) {
           e.fireCd = rand(1.7, 3.0) / diff.rate;
@@ -283,6 +414,14 @@ export class Enemies {
           e.burstT = (e.burstT || 0) - dt;
           if (e.burstT <= 0) { e.burstT = 0.16; e.burst--; e.recoil = 1; this.fireAt(e, player, proj, 1, 150, diff, e.aimPos); }
         }
+      } else if (e.type === 'truck') {
+        this.drive(e, dt, goal, city);
+        e.fireCd -= dt;
+        if (e.fireCd <= 0 && player.alive) {
+          e.fireCd = rand(1.4, 2.4) / diff.rate;
+          _w.copy(e.pos); _w.y += 3.6;
+          if (dist < 200 && city.lineClear(_w, P, 8)) this.fireAt(e, player, proj, 2, 130, diff, _w);
+        }
       } else if (e.type === 'crawler') {
         const prev = e.axis === 'x' ? e.pos.x : e.pos.z;
         const next = prev + e.dir * e.moveSpeed * dt;
@@ -301,6 +440,10 @@ export class Enemies {
           }
         }
         e.mesh.rotation.y = e.axis === 'z' ? (e.dir > 0 ? 0 : Math.PI) : (e.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+        // climb the arched bridges
+        e.pos.y = deckAt(e.pos.x, e.pos.z);
+        e.mesh.rotation.order = 'YXZ';
+        e.mesh.rotation.x = e.axis === 'x' ? -Math.atan((deckAt(e.pos.x + e.dir * 2, e.pos.z) - deckAt(e.pos.x - e.dir * 2, e.pos.z)) / 4) : 0;
         e.fireCd -= dt;
         if (e.fireCd <= 0 && player.alive) {
           e.fireCd = rand(2.2, 3.4) / diff.rate;

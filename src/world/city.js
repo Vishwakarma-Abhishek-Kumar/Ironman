@@ -4,10 +4,12 @@ import { loadTex, loadImage } from './assets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Traffic, plantTrees } from './props.js';
 import { Crowd } from './people.js';
+import { Solids } from './solids.js';
 import { StreetProps } from './streetProps.js';
 import { Tiled } from './tiles.js';
 import { matrix, buildDressing, buildBridges, buildClockTower, buildStadium, buildHarbour, Boats } from './districts.js';
 import { Outskirts } from './outskirts.js';
+import { parkedCars } from './vehicles.js';
 import { makeKit, Sink, building, house } from './buildings.js';
 
 export const PITCH = 104;      // block + road
@@ -23,6 +25,22 @@ export const RIVER_X = -HALF + PITCH / 2 + RIVER_I * PITCH;
 const RIVER_MIN = RIVER_X - BLOCK / 2, RIVER_MAX = RIVER_X + BLOCK / 2;
 
 export const isRiver = (x) => x > RIVER_MIN && x < RIVER_MAX;
+
+// The bridges arch over the river so that boats pass underneath.
+const RISE = 3.6;  // deck height over the channel
+const RAMP = 20;   // metres of slope at each bank
+export function riverRise(x) {
+  if (!isRiver(x)) return 0;
+  const t = Math.min(1, Math.min(x - RIVER_MIN, RIVER_MAX - x) / RAMP);
+  return RISE * t * t * (3 - 2 * t);
+}
+/** Height of a bridge road surface at (x, z), or 0 where there is no bridge. */
+export function deckAt(x, z) {
+  const rise = riverRise(x);
+  if (!rise) return 0;
+  const k = Math.round((z + HALF) / PITCH);
+  return k >= 0 && k <= N && Math.abs(z - (k * PITCH - HALF)) <= ROAD / 2 ? rise : 0;
+}
 
 /** Which part of town a block belongs to. */
 export function districtAt(x, z) {
@@ -188,6 +206,9 @@ function roadTexture(asphalt) {
 
 export class City {
   constructor(scene, seed = 7) {
+    this.solids = new Solids();
+    // the sea ends where the outer chunks begin again
+    this.seaEnd = -HALF + Math.ceil((SHORE + 900 + HALF) / (PITCH * 4)) * PITCH * 4;
     this.scene = scene;
     this.rng = mulberry32(seed);
     this.boxes = [];          // collision AABBs
@@ -210,6 +231,58 @@ export class City {
   cellOf(v) { return Math.floor((v + HALF) / PITCH); }
 
   /** keep: list it in this.boxes, the permanent city that the minimap draws. */
+  /** True over open water: the river or the sea, unless on a bridge, the pier or the jetty. `feet` is the height of the soles. */
+  waterAt(x, z, feet = 0) {
+    const river = isRiver(x);
+    if (!river && !(x > SHORE && x < this.seaEnd)) return false;
+    const k = Math.round((z + HALF) / PITCH);
+    if (river && k >= 0 && k <= N && Math.abs(z - (k * PITCH - HALF)) <= ROAD / 2 && feet > deckAt(x, z) - 1.2) return false;
+    for (const b of this.boxesNear(x, z)) {
+      if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && b.maxY > 0 && feet > b.maxY - 1.2) return false;
+    }
+    return true;
+  }
+
+  /** The x of the nearest dry ground, going straight across from over water. */
+  shoreFrom(x) {
+    if (isRiver(x)) return x < RIVER_X ? RIVER_MIN - 3 : RIVER_MAX + 3;
+    return x - SHORE < this.seaEnd - x ? SHORE - 5 : this.seaEnd + 3;
+  }
+
+  /** Gives everything that is not a building a body, so that nothing can be walked or flown through. */
+  solidify(bridges) {
+    const solids = this.solids, street = this.street, lanterns = () => street.enabled;
+    for (const [x, z] of this.treeSpots) solids.tree(x, z);
+    for (const [x, z] of this.poles) solids.post(x, z, 0.22, deckAt(x, z) + 7.3, deckAt(x, z), () => !street.enabled);
+    const posts = { lamp: [0.2, 4.4], hydrant: [0.22, 0.75], trash: [0.34, 1.05] };
+    const blocks = { bench: [1, 0.35, 0.95], planter: [0.75, 0.3, 0.75], barrier: [0.9, 0.28, 0.85], utility: [0.42, 0.28, 1.4] };
+    for (const [kind, [r, h]] of Object.entries(posts)) for (const it of street.items[kind]) solids.post(it.x, it.z, r, h, 0, lanterns);
+    for (const [kind, [hw, hl, h]] of Object.entries(blocks)) for (const it of street.items[kind]) solids.block(it.x, it.z, it.yaw, hw, hl, h, 0, lanterns);
+    const furniture = this.people.furniture;
+    for (const t of furniture.table) solids.post(t.x, t.z, 0.45, 0.85);
+    for (const c of furniture.chair) solids.post(c.x, c.z, 0.24, 0.95);
+    for (const b of furniture.bench) solids.block(b.x, b.z, b.yaw, 0.85, 0.3, 0.95);
+    // bridge rails, following the arch
+    for (const z of bridges) {
+      for (const side of [-1, 1]) {
+        for (let x = RIVER_MIN; x < RIVER_MAX - 0.1; x += 4) {
+          const y = riverRise(x + 2);
+          solids.block(x + 2, z + side * (ROAD / 2 - 0.3), 0, 2, 0.12, y + 1.15, y - 0.5);
+        }
+      }
+    }
+    const wall = { x: SHORE, z: 0, yaw: 0, hw: 3, hl: 6, y0: -2, y1: 1.8 };
+    solids.movers.push(
+      (p) => this.people.near,
+      (p) => this.traffic.near,
+      (p) => this.boats.near(p),
+      // the sea wall runs on for ever, broken only where the pier and jetty leave it
+      (p) => (Math.abs(p.x - SHORE) < 6 && Math.abs(p.z) > 15 && Math.abs(p.z - 640) > 7 ? [Object.assign(wall, { z: p.z })] : []),
+      (p) => (this.others?.() || []).filter((e) => e.alive && Math.abs(e.pos.x - p.x) < 12 && Math.abs(e.pos.z - p.z) < 12)
+        .map((e) => ({ x: e.pos.x, z: e.pos.z, r: e.radius * 0.8, y0: e.pos.y - e.radius, y1: e.pos.y + e.radius })),
+    );
+  }
+
   addBox(minX, maxX, minZ, maxZ, minY, maxY, keep = true) {
     const b = { minX, maxX, minZ, maxZ, minY, maxY };
     if (keep) this.boxes.push(b);
@@ -240,9 +313,11 @@ export class City {
     return false;
   }
 
-  heightAt(x, z) {
-    let h = 0;
-    for (const b of this.boxesNear(x, z)) if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) h = Math.max(h, b.maxY);
+  /** Top of whatever stands at (x, z). Pass y so that someone under a bridge is not lifted onto it. */
+  heightAt(x, z, y) {
+    const deck = deckAt(x, z);
+    let h = y === undefined || y > deck - 1.2 ? deck : 0;
+    for (const b of this.boxesNear(x, z)) if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) h = Math.max(h, b.maxY);
     return h;
   }
 
@@ -325,10 +400,14 @@ export class City {
       roughnessMap: loadTex('asphalt_02_rough_1k', { repeat: detail }),
     });
     this.groundMat = groundMat;
-    const road = (x0, x1, z0, z1) => {
-      const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    const road = (x0, x1, z0, z1, segments = 1) => {
+      const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, segments).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
       const p = geo.attributes.position, uv = geo.attributes.uv;
       for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + HALF) / PITCH, (HALF - p.getZ(i)) / PITCH);
+      if (segments > 1) {
+        for (let i = 0; i < p.count; i++) p.setY(i, riverRise(p.getX(i)));
+        geo.computeVertexNormals();
+      }
       const mesh = new THREE.Mesh(geo, groundMat);
       mesh.receiveShadow = true;
       g.add(mesh);
@@ -337,7 +416,7 @@ export class City {
     road(-edge, RIVER_MIN, -edge, edge);
     road(RIVER_MAX, edge, -edge, edge);
     const lines = Array.from({ length: N + 1 }, (_, k) => this.roadLine(k));
-    for (const line of lines) road(RIVER_MIN, RIVER_MAX, line - ROAD / 2, line + ROAD / 2);
+    for (const line of lines) road(RIVER_MIN, RIVER_MAX, line - ROAD / 2, line + ROAD / 2, 40);
 
     const landMat = new THREE.MeshStandardMaterial({ color: 0x1b2420, roughness: 1 });
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -409,7 +488,12 @@ export class City {
         if (rng() < parkChance) {
           this.parks.push({ x: cx, z: cz });
           const n = district === 'park' ? 34 : 26;
-          for (let t = 0; t < n; t++) treesPos.push([cx + (rng() - 0.5) * (BLOCK - 10), cz + (rng() - 0.5) * (BLOCK - 10), 0.7 + rng() * 0.8]);
+          for (let t = 0; t < n; t++) {
+            const dx = (rng() - 0.5) * (BLOCK - 10), dz = (rng() - 0.5) * (BLOCK - 10), size = 0.7 + rng() * 0.8;
+            const ring = Math.max(Math.abs(dx), Math.abs(dz));
+            if (ring > 29.5 && ring < 34.5) continue; // where the benches stand and the joggers run
+            treesPos.push([cx + dx, cz + dz, size]);
+          }
           continue;
         }
         const inner = BLOCK - 8;
@@ -510,9 +594,11 @@ export class City {
     const ring = new THREE.Mesh(new THREE.RingGeometry(15.75, 16.25, 96), new THREE.MeshBasicMaterial({ color: glowColor(0x3fe0ff, 1.1) }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(this.plaza.x, 0.07, this.plaza.z); g.add(ring);
     this.trees = plantTrees(g, treesPos);
+    this.treeSpots = treesPos;
 
     buildDressing(g, { containers, helipads });
-    buildBridges(g, this, { minX: RIVER_MIN, maxX: RIVER_MAX, lines, road: ROAD });
+    buildBridges(g, this, { minX: RIVER_MIN, maxX: RIVER_MAX, lines, road: ROAD, rise: riverRise });
+    this.bridgeLines = lines;
     buildStadium(g, this, 120, -HALF - 210);
     buildHarbour(g, this, { shore: SHORE, half: HALF });
     this.boats = new Boats(g, { shore: SHORE, riverX: RIVER_X, half: HALF });
@@ -537,13 +623,14 @@ export class City {
     ]);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x30343a, metalness: 0.5, roughness: 0.6 });
     this.lampMat = new THREE.MeshBasicMaterial({ color: glowColor(0xffc985, 2.4) });
-    const poleMesh = new Tiled(g, poles.map(([x, z]) => ({ x, z, matrix: matrix(x, 0, z) })),
+    const poleMesh = new Tiled(g, poles.map(([x, z]) => ({ x, z, matrix: matrix(x, deckAt(x, z), z) })),
       [{ geometry: poleGeo, material: poleMat, to: 260 }]);
-    const lampMesh = new Tiled(g, poles.map(([x, z]) => ({ x, z, matrix: matrix(x, 7.1, z) })), [
+    const lampMesh = new Tiled(g, poles.map(([x, z]) => ({ x, z, matrix: matrix(x, deckAt(x, z) + 7.1, z) })), [
       { geometry: new THREE.SphereGeometry(0.28, 8, 6).scale(1, 0.7, 1), material: this.lampMat, to: 260 },
       { geometry: new THREE.OctahedronGeometry(0.42), material: this.lampMat, from: 260, to: 1400 },
     ]);
     this.lampTiles = [poleMesh, lampMesh];
+    this.poles = poles;
     this.plainLamps = [poleMesh.group, lampMesh.group]; // swapped for scanned lanterns on medium/high quality
 
     // Pier lamps
@@ -602,11 +689,12 @@ export class City {
   }
 
   buildTraffic() {
-    this.traffic = new Traffic(this.group, { N, PITCH, ROAD, HALF });
+    this.traffic = new Traffic(this.group, { deck: deckAt, N, PITCH, ROAD, HALF });
     const middle = this.spire;
     this.people = new Crowd(this.group, {
-      N, PITCH, ROAD, HALF, parks: this.parks,
+      N, PITCH, ROAD, HALF, parks: this.parks, trees: this.treeSpots,
       skip: (x, z) => isRiver(x) || (middle && Math.hypot(x - middle.x, z - middle.z) < 1),
+      blocked: (x, z) => this.pointInside({ x, y: 0.9, z }) || this.waterAt(x, z, 0),
     });
     const spire = this.spire;
     this.street = new StreetProps(this.group, { N, PITCH, BLOCK, HALF },
@@ -615,6 +703,14 @@ export class City {
         material: this.lampMat,
         replaces: this.plainLamps,
       });
+    // cars at the kerb, solid to walk into
+    this.parked = parkedCars(this.group, this.street.items.car);
+    for (const c of this.street.items.car) {
+      const alongX = Math.abs(Math.sin(c.yaw)) > 0.5;
+      const hx = alongX ? 2.4 : 1.05, hz = alongX ? 1.05 : 2.4;
+      this.addBox(c.x - hx, c.x + hx, c.z - hz, c.z + hz, 0, 1.8);
+    }
+    this.solidify(this.bridgeLines);
   }
 
   /** Keeps the land, sea, river and sea wall under the player however far they fly. */
@@ -639,6 +735,7 @@ export class City {
     this.traffic.update(dt, focus);
     this.people.update(dt, focus, this.traffic.clock);
     this.street.update(focus);
+    this.parked.update(focus);
   }
 
   buildMinimapImage() {

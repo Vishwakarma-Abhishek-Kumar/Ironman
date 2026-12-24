@@ -46,6 +46,19 @@ export function makeKit(windowMaterial) {
     awning: { geometry: new THREE.BoxGeometry(1, 0.16, 1).rotateX(0.22), material: trim, to: 320 },
     sign: { geometry: new THREE.BoxGeometry(1, 1, 1), material: new THREE.MeshBasicMaterial(), to: 420 },
     door: { geometry: unit(), material: std({ color: 0x2a2018 }), to: 260 },
+    // a balcony: floor slab with a railing on three sides, sticking out along +Z
+    balcony: {
+      geometry: mergeGeometries([
+        new THREE.BoxGeometry(1, 0.14, 1).translate(0, 0, 0.5),
+        new THREE.BoxGeometry(1, 0.07, 0.05).translate(0, 1.05, 0.97),
+        ...[-0.48, 0, 0.48].map((x) => new THREE.BoxGeometry(0.025, 1, 0.05).translate(x, 0.55, 0.97)),
+        ...[-0.49, 0.49].map((x) => new THREE.BoxGeometry(0.02, 0.07, 1).translate(x, 1.05, 0.5)),
+      ]),
+      material: trim, to: 260,
+    },
+    pillar: { geometry: prism(8), material: trim, to: 320 },
+    canopy: { geometry: unit(), material: metal, to: 320 },
+    duct: { geometry: new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), material: metal, to: 300 },
   };
 }
 
@@ -79,12 +92,45 @@ function shopfront(sink, rng, x, z, w, d) {
   }
 }
 
+/** Rows of balconies on two opposite faces, one to a window floor. */
+function balconies(sink, rng, x, z, w, d, h, color) {
+  const alongX = rng() < 0.5, across = alongX ? w : d, out = (alongX ? d : w) / 2;
+  const bays = Math.max(2, Math.min(4, Math.floor(across / 8)));
+  for (const side of [-1, 1]) {
+    const nx = alongX ? 0 : side, nz = alongX ? side : 0, yaw = Math.atan2(nx, nz);
+    for (let y = 8.8; y < h - 3; y += 3.9) {
+      for (let i = 0; i < bays; i++) {
+        const t = (i + 0.5) / bays - 0.5;
+        sink.add('balcony', x + nx * out + nz * t * across, y, z + nz * out - nx * t * across, (across / bays) * 0.62, 1, 1.3, color, yaw);
+      }
+    }
+  }
+}
+
+/** A way in: steps, a flat canopy on two pillars and a tall door. */
+function entrance(sink, rng, x, z, w, d, color) {
+  const [nx, nz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][Math.floor(rng() * 4)];
+  const yaw = Math.atan2(nx, nz), out = (nz ? d : w) / 2;
+  const at = (along, off) => [x + nx * (out + off) + nz * along, z + nz * (out + off) - nx * along];
+  const [sx, sz] = at(0, 0.9);
+  sink.add('cap', sx, 0, sz, 7, 0.3, 1.8, color, yaw);
+  const [cx, cz] = at(0, 1.2);
+  sink.add('canopy', cx, 4.4, cz, 7.4, 0.3, 2.6, undefined, yaw);
+  for (const s of [-3.2, 3.2]) { const [px, pz] = at(s, 2.2); sink.add('pillar', px, 0, pz, 0.45, 4.4, 0.45, color); }
+  const [dx, dz] = at(0, 0.08);
+  sink.add('door', dx, 0, dz, 3.4, 3.6, 0.18, undefined, yaw);
+}
+
 /** Tanks, plant units and a stair head scattered on a flat roof. */
 function rooftop(sink, rng, x, y, z, w, d, trim) {
   if (w < 9 || d < 9) return;
   const spot = () => [x + (rng() - 0.5) * (w - 6), z + (rng() - 0.5) * (d - 6)];
   if (rng() < 0.7) { const [px, pz] = spot(); sink.add('cap', px, y, pz, 4, 3.2, 3.4, trim); }
   if (rng() < 0.4) { const [px, pz] = spot(); sink.add('tank', px, y, pz, 3.4, 3.6, 3.4); }
+  if (rng() < 0.45) {
+    const [px, pz] = spot();
+    for (let i = 0; i < 3; i++) sink.add('duct', px + i * 1.1, y, pz, 0.5, 1.2 + rng() * 1.6, 0.5);
+  }
   const units = 1 + Math.floor(rng() * 4);
   for (let i = 0; i < units; i++) {
     const [px, pz] = spot();
@@ -146,7 +192,9 @@ export function building(sink, rng, x, z, w, d, h, color) {
     block('body', w, d, 0, h);
     cornice(sink, x, h, z, w, d, trim);
     if (rng() < 0.45) cornice(sink, x, 5.2, z, w, d, trim);
-    if (h > 34 && rng() < 0.5) {
+    const roomy = w > 12 && d > 12;
+    if (h < 60 && roomy && rng() < 0.4) balconies(sink, rng, x, z, w, d, h, trim);
+    else if (h > 34 && rng() < 0.5) {
       const bays = 2 + Math.floor(rng() * 3);
       for (let i = 0; i <= bays; i++) {
         const t = i / bays - 0.5;
@@ -158,7 +206,8 @@ export function building(sink, rng, x, z, w, d, h, color) {
     }
   }
   if (flat) rooftop(sink, rng, x, top + 0.8, z, tw, td, trim);
-  shopfront(sink, rng, x, z, w, d);
+  if (tall && rng() < 0.7) entrance(sink, rng, x, z, w, d, trim);
+  else shopfront(sink, rng, x, z, w, d);
   return { x, y: top, z, w: tw, d: td, flat };
 }
 

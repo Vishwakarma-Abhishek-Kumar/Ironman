@@ -19,6 +19,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const RIGHT = new THREE.Vector3(1, 0, 0);
+const _tip = new THREE.Quaternion();
 
 const merge = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)), false);
 const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 1, 6);
@@ -46,6 +48,8 @@ export class Crowd {
     this.t = 0;
     this.people = [];
     this.furniture = { chair: [], table: [], umbrella: [], bench: [] };
+    this.near = []; // those close enough to the player to bump into
+    this.drawn = []; // everyone in view this frame: the ones who can be hit
     this.populate(mulberry32(5));
     this.build(group);
     this.update(0, null, 0);
@@ -113,6 +117,8 @@ export class Crowd {
       }
     }
     // groups standing and talking: in the parks and on street corners
+    const trees = this.o.trees || [];
+    const underTree = (x, z) => trees.some(([tx, tz]) => Math.abs(tx - x) < 2.2 && Math.abs(tz - z) < 2.2);
     for (let i = 0; i < 90; i++) {
       const park = rng() < 0.45;
       const [cx, cz] = blockSpot(park);
@@ -120,6 +126,7 @@ export class Crowd {
       const x = park ? cx + (rng() - 0.5) * 44 : cx + (rng() < 0.5 ? -corner : corner);
       const z = park ? cz + (rng() - 0.5) * 44 : cz + (rng() < 0.5 ? -corner : corner);
       const n = 2 + Math.floor(rng() * 3), turn = rng() * 6.28;
+      if (underTree(x, z)) continue;
       for (let k = 0; k < n; k++) {
         const a = turn + (k / n) * Math.PI * 2;
         person('chat', { x: x + Math.sin(a) * 0.75, z: z + Math.cos(a) * 0.75, yaw: a + Math.PI, turnTaking: k, group: n });
@@ -194,11 +201,12 @@ export class Crowd {
     pose.nod = 0;
     let moving = false, run = false;
 
+    const scared = P.flee && P.flee.t > 0;
     if (P.half !== undefined) { // walking, shopping, dog walking, jogging
-      // shoppers and dog walkers stop now and then
-      const pause = P.act === 'shop' ? t % 17 < 4.5 : P.act === 'dog' ? t % 23 < 4 : false;
+      // shoppers and dog walkers stop now and then, unless they are running for it
+      const pause = !scared && (P.act === 'shop' ? t % 17 < 4.5 : P.act === 'dog' ? t % 23 < 4 : false);
       const per = P.half * 8, side = P.half * 2;
-      if (!pause) P.s = (((P.s + P.dir * P.speed * dt) % per) + per) % per;
+      if (!pause) P.s = (((P.s + P.dir * (scared ? 4.6 : P.speed) * dt) % per) + per) % per;
       const k = Math.floor(P.s / side), u = P.s - k * side - P.half;
       let x, z, dx, dz;
       if (k === 0) { x = u; z = -P.half; dx = 1; dz = 0; }
@@ -209,7 +217,7 @@ export class Crowd {
       pose.yaw = Math.atan2(dx * P.dir, dz * P.dir);
       if (pause && P.act === 'shop') pose.yaw = Math.atan2(-(dz !== 0 ? dz : 0), dx !== 0 ? dx : 0); // turn to the window
       if (pause) pose.nod = Math.sin(t * 1.3) * 0.12;
-      moving = !pause; run = P.act === 'jog';
+      moving = !pause; run = scared || P.act === 'jog';
     } else if (P.act === 'cross') {
       // cross while that road's traffic is held at red, wait at the far kerb, then come back
       const shifted = clock + (P.axis === 'z' ? CYCLE / 2 : 0) - 11 - P.lag;
@@ -244,9 +252,13 @@ export class Crowd {
       }
     }
 
-    if (!moving) return;
+    if (moving) this.gait(P, pose, scared && P.half !== undefined ? 4.6 : P.speed, run);
+  }
+
+  /** Legs and arms of someone on the move. */
+  gait(P, pose, speed, run) {
     // one full stride cycle per ~1.5 m walking, ~2.6 m running, so feet do not skate
-    const ph = P.phase + this.t * P.speed * (run ? 2.4 : 4.1);
+    const ph = P.phase + this.t * speed * (run ? 2.4 : 4.1);
     pose.y = Math.abs(Math.cos(ph)) * (run ? 0.09 : 0.03);
     pose.lean = run ? 0.18 : 0.03;
     for (let j = 0; j < 2; j++) {
@@ -258,22 +270,123 @@ export class Crowd {
     }
   }
 
+  /** Someone who was not on a set path runs from the trouble, then makes their way back. */
+  run(P, dt, pose) {
+    const f = P.flee;
+    f.t -= dt;
+    if (P.half !== undefined) { if (f.t <= 0) P.flee = null; return; }
+    if (f.t > 0) {
+      const x = f.x + f.dx * 4.2 * dt, z = f.z + f.dz * 4.2 * dt;
+      if (!this.o.blocked?.(pose.x + x, pose.z + z)) { f.x = x; f.z = z; }
+    } else {
+      const d = Math.hypot(f.x, f.z);
+      if (d < 0.1) { P.flee = null; return; }
+      const k = Math.max(0, 1 - (1.4 * dt) / d);
+      f.x *= k; f.z *= k;
+    }
+    pose.x += f.x; pose.z += f.z;
+    pose.yaw = f.t > 0 ? Math.atan2(f.dx, f.dz) : Math.atan2(-f.x, -f.z);
+    pose.nod = 0;
+    this.gait(P, pose, f.t > 0 ? 4.2 : 1.4, f.t > 0);
+  }
+
+  /** Falls backwards, lies still, and after a while the street goes on without them lying there. */
+  lie(P, dt, pose) {
+    const d = P.down;
+    d.t += dt;
+    const k = Math.min(1, d.t / 0.55), e = k * k;
+    pose.x = d.x; pose.z = d.z; pose.yaw = d.yaw;
+    pose.y = d.y * (1 - e); pose.tip = 1.52 * e; pose.lean = 0; pose.nod = -0.25 * e;
+    pose.hip[0] = -0.3 * e; pose.hip[1] = 0.05; pose.knee[0] = 0.6 * e; pose.knee[1] = 0.12;
+    pose.arm[0] = -2.5 * e; pose.arm[1] = -0.5 * e; pose.elbow[0] = -0.4; pose.elbow[1] = -0.7 * e;
+    if (d.t > 45) P.down = null;
+  }
+
+  /** The first person the segment a to b passes through: { who, point }, or null. */
+  strike(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, flat = dx * dx + dz * dz;
+    const reach = Math.sqrt(flat) / 2 + 1, mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, R = 0.42;
+    let best = null, bestT = 2, bestY = 0;
+    for (const P of this.drawn) {
+      if (P.down || Math.abs(P.atX - mx) > reach || Math.abs(P.atZ - mz) > reach) continue;
+      const t = flat > 1e-6 ? Math.min(1, Math.max(0, ((P.atX - a.x) * dx + (P.atZ - a.z) * dz) / flat)) : 0;
+      const off = Math.hypot(a.x + dx * t - P.atX, a.z + dz * t - P.atZ);
+      if (off > R) continue;
+      // the stretch of the line that is inside this person's footprint, and the heights it covers
+      const half = flat > 1e-6 ? Math.sqrt((R * R - off * off) / flat) : 1;
+      const t0 = Math.max(0, t - half), t1 = Math.min(1, t + half);
+      const low = Math.max(0, P.atY), high = P.atY + 1.85 * P.scale;
+      const y0 = a.y + dy * t0, y1 = a.y + dy * t1;
+      if (Math.max(y0, y1) < low || Math.min(y0, y1) > high || t0 >= bestT) continue;
+      best = P; bestT = t0;
+      bestY = Math.min(high - 0.15, Math.max(low + 0.2, a.y + dy * t));
+    }
+    if (!best) return null;
+    return { who: best, point: new THREE.Vector3(best.atX, bestY, best.atZ) };
+  }
+
+  /** Knocks someone down, facing away from where it came from, and scatters those around. */
+  fell(P, from) {
+    if (P.down) return false;
+    P.down = { t: 0, x: P.atX, y: Math.max(0, P.atY), z: P.atZ, yaw: Math.atan2(from.x - P.atX, from.z - P.atZ) };
+    P.flee = null;
+    this.panic(P.down, 40);
+    return true;
+  }
+
+  /** Everyone within `radius` of a blast goes down. */
+  blast(at, radius) {
+    if (at.y > radius) return [];
+    const hit = this.drawn.filter((P) => !P.down && Math.hypot(P.atX - at.x, P.atZ - at.z) < radius);
+    for (const P of hit) this.fell(P, at);
+    this.panic(at, 55);
+    return hit.map((P) => ({ who: P, point: new THREE.Vector3(P.atX, Math.max(0, P.atY) + 1.1, P.atZ) }));
+  }
+
+  panic(at, radius) {
+    for (const P of this.drawn) {
+      if (P.down) continue;
+      const dx = P.atX - at.x, dz = P.atZ - at.z;
+      if (Math.abs(dx) > radius || Math.abs(dz) > radius || Math.hypot(dx, dz) > radius) continue;
+      const across = Math.abs(dx) > Math.abs(dz);
+      P.flee = { t: 5 + Math.random() * 4, x: P.flee?.x || 0, z: P.flee?.z || 0, dx: across ? Math.sign(dx) : 0, dz: across ? 0 : Math.sign(dz) || 1 };
+      if (P.half !== undefined) { // go round the block whichever way leads away
+        const k = Math.floor(P.s / (P.half * 2)) % 4;
+        const [tx, tz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][k];
+        P.dir = tx * dx + tz * dz >= 0 ? 1 : -1;
+      }
+    }
+  }
+
   update(dt, focus, clock) {
     this.t += dt;
+    this.drawn.length = 0;
     const M = this.parts;
     const low = !focus || (focus.y || 0) < HEIGHT;
     if (focus) for (const t of this.tiles) t.update(focus);
     let n = 0, bags = 0, dogs = 0;
+    this.near.length = 0;
     const pose = this.pose ??= { hip: [0, 0], knee: [0, 0], arm: [0, 0], elbow: [0, 0] };
 
     for (const P of low ? this.people : []) {
       // judged from the block they belong to, so someone out of range costs nothing
       const ax = P.cx ?? P.x ?? (P.axis === 'x' ? P.at : P.line), az = P.cz ?? P.z ?? (P.axis === 'x' ? P.line : P.at);
       if (focus && (ax - focus.x) ** 2 + (az - focus.z) ** 2 > RANGE * RANGE) continue;
-      this.routine(P, dt, clock, pose);
+      if (P.down) this.lie(P, dt, pose);
+      else {
+        this.routine(P, dt, clock, pose);
+        if (P.flee) this.run(P, dt, pose);
+      }
+      const fallen = !!P.down;
+      P.atX = pose.x; P.atY = pose.y * P.scale; P.atZ = pose.z;
+      this.drawn.push(P);
+      if (!fallen && focus && Math.abs(pose.x - focus.x) < 6 && Math.abs(pose.z - focus.z) < 6) {
+        this.near.push({ x: pose.x, z: pose.z, r: 0.28, y0: pose.y, y1: pose.y + 1.75, who: P });
+      }
 
       _q.setFromAxisAngle(UP, pose.yaw);
-      _m.compose(_p.set(pose.x, pose.y * P.scale, pose.z), _q, _s.setScalar(P.scale));
+      if (fallen) _q.multiply(_tip.setFromAxisAngle(RIGHT, -pose.tip));
+      _m.compose(_p.set(pose.x, pose.y * P.scale + (fallen ? pose.tip * 0.1 : 0), pose.z), _q, _s.setScalar(P.scale));
       // the upper body leans from the hips
       _n.makeRotationFromEuler(_e.set(pose.lean, 0, 0)).setPosition(0, 0.95 * (1 - Math.cos(pose.lean)), -0.95 * Math.sin(pose.lean)).premultiply(_m);
       M.torso.setMatrixAt(n, _n); M.torso.setColorAt(n, P.top);
@@ -291,13 +404,13 @@ export class Crowd {
         M.arms.setMatrixAt(at, _n); M.arms.setColorAt(at, P.top);
         _k.makeRotationFromEuler(_e.set(pose.elbow[j], 0, 0)).setPosition(0, -0.3, 0).premultiply(_n);
         M.forearms.setMatrixAt(at, _k); M.forearms.setColorAt(at, P.top);
-        if (P.bag && (j === 0 || P.twoBags)) {
+        if (P.bag && !fallen && (j === 0 || P.twoBags)) {
           // hangs straight down from the hand, whatever the arm is doing
           _a.set(0, -0.3, 0).applyMatrix4(_k);
           M.bags.setMatrixAt(bags, _n.compose(_a.addScaledVector(UP, 0.3 * P.scale), _q, _s.setScalar(P.scale)));
           M.bags.setColorAt(bags++, P.bag);
         }
-        if (P.coat && j === 1 && dogs < 100) {
+        if (P.coat && !fallen && j === 1 && dogs < 100) {
           _a.set(0, -0.28, 0).applyMatrix4(_k); // the hand holding the lead
           const sniff = Math.sin(this.t * 1.7 + P.phase) * 0.18;
           _b.set(0.45 + sniff, 0, 1.15).applyQuaternion(_q).add(_p.set(pose.x, 0, pose.z));

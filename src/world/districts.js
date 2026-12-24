@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boatTypes } from './vehicles.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, glowColor } from '../core/util.js';
 
@@ -44,7 +45,7 @@ export function buildDressing(parent, { containers, helipads }) {
 }
 
 /** Embankments, railings and suspension pylons where the streets cross the river. */
-export function buildBridges(parent, city, { minX, maxX, lines, road }) {
+export function buildBridges(parent, city, { minX, maxX, lines, road, rise }) {
   const cx = (minX + maxX) / 2, span = maxX - minX;
   const concrete = std(0x565b63);
   const first = lines[0], last = lines[lines.length - 1];
@@ -54,10 +55,28 @@ export function buildBridges(parent, city, { minX, maxX, lines, road }) {
     [matrix(minX - 1, -3, (first + last) / 2, 2, 3.4, last - first)],
     [matrix(maxX + 1, -3, (first + last) / 2, 2, 3.4, last - first)],
   ]);
-  // deck slab under the road surface, and a rail along each side
-  instances(parent, bank, concrete, lines.map((z) => [matrix(cx, -1.4, z, span, 1.36, road)]));
-  instances(parent, bank, std(0x9aa3ad, { metalness: 0.7, roughness: 0.4 }),
-    lines.flatMap((z) => [-1, 1].map((s) => [matrix(cx, 0.95, z + s * (road / 2 - 0.3), span, 0.12, 0.12)])));
+  // arched deck under the road surface, a rail along each side and posts holding it
+  const arched = (height, depth, y) => {
+    const geo = new THREE.BoxGeometry(span, height, depth, 40).translate(cx, y, 0);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + rise(p.getX(i)));
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const railing = std(0x9aa3ad, { metalness: 0.7, roughness: 0.4 });
+  instances(parent, arched(0.66, road, -0.37), concrete, lines.map((z) => [matrix(0, 0, z)]));
+  const sides = lines.flatMap((z) => [-1, 1].map((s) => z + s * (road / 2 - 0.3)));
+  instances(parent, arched(0.12, 0.12, 1.01), railing, sides.map((z) => [matrix(0, 0, z)]));
+  const posts = [];
+  for (const z of sides) for (let x = minX + 4; x < maxX; x += 8) posts.push([matrix(x, rise(x), z, 0.12, 1, 0.12)]);
+  instances(parent, bank, railing, posts, false);
+  // collision for the underside and edges; the surface itself comes from the arch's height
+  for (const z of lines) {
+    for (let x = minX; x < maxX - 0.1; x += 2) {
+      const low = Math.min(rise(x + 0.01), rise(x + 1.99));
+      if (low > 1.2) city.addBox(x, x + 2, z - road / 2, z + road / 2, low - 0.7, low - 0.05).deck = true;
+    }
+  }
 
   const steel = std(0xb0412f, { metalness: 0.55, roughness: 0.45 });
   const pylons = [], cables = [], lamps = [];
@@ -132,6 +151,11 @@ export function buildStadium(parent, city, x, z) {
     city.addBox(px - 1.6, px + 1.6, pz - 1.6, pz + 1.6, 0, 72);
   }
   // collision: the stands as a ring of blocks, leaving the pitch open to land on
+  for (let k = 0; k < 48; k++) {
+    const a = (k / 48) * Math.PI * 2;
+    const px = x + Math.cos(a) * (R - 32), pz = z + Math.sin(a) * (R - 32) * 0.8;
+    city.addBox(px - 7, px + 7, pz - 6, pz + 6, 0, 10);
+  }
   for (let k = 0; k < 32; k++) {
     const a = (k / 32) * Math.PI * 2;
     const px = x + Math.cos(a) * (R - 12), pz = z + Math.sin(a) * (R - 12) * 0.8;
@@ -175,25 +199,46 @@ export function buildHarbour(parent, city, { shore, half }) {
 export class Boats {
   constructor(parent, { shore, riverX, half }) {
     const rng = mulberry32(12);
-    const hull = new THREE.Shape();
-    hull.moveTo(0, 9); hull.quadraticCurveTo(3.4, 3, 2.8, -7); hull.lineTo(-2.8, -7); hull.quadraticCurveTo(-3.4, 3, 0, 9);
-    const hullGeo = new THREE.ExtrudeGeometry(hull, { depth: 2, bevelEnabled: false, curveSegments: 4 }).rotateX(Math.PI / 2).translate(0, 1.6, 0);
-    const cabin = new THREE.BoxGeometry(3.4, 2, 5).translate(0, 2.6, -2);
-    const geometry = mergeGeometries([hullGeo, cabin.toNonIndexed()]);
-    const paint = [0xf0efe9, 0x9c3128, 0x24507f, 0xd9a43a].map((c) => new THREE.Color(c));
+    const types = boatTypes();
+    const paint = [0xf0efe9, 0x9c3128, 0x24507f, 0xd9a43a, 0x1f2d3f, 0x2f6b55].map((c) => new THREE.Color(c));
+    // Boats keep to lanes, one speed and direction each, spaced along it, so they never collide.
     this.boats = [];
-    const add = (x, scale, speed) => this.boats.push({ x, scale, speed: speed * (rng() < 0.5 ? -1 : 1), z: (rng() * 2 - 1) * (half + 300) });
-    for (let i = 0; i < 22; i++) add(shore + 60 + rng() * 620, 1 + rng() * 2.4, 5 + rng() * 8);
-    for (let i = 0; i < 10; i++) add(riverX + (rng() - 0.5) * 44, 0.8 + rng() * 0.4, 4 + rng() * 5);
-    this.mesh = new THREE.InstancedMesh(geometry, std(0xffffff, { roughness: 0.5 }), this.boats.length);
-    this.boats.forEach((b, i) => this.mesh.setColorAt(i, paint[i % paint.length]));
-    this.mesh.frustumCulled = false;
+    this.limit = half + 320;
+    const lane = (x, count, speed, dir, size) => {
+      const gap = (this.limit * 2) / count, start = rng() * gap;
+      for (let i = 0; i < count; i++) this.boats.push({ x, scale: size(), speed: speed * dir, z: -this.limit + start + i * gap, river: x < shore });
+    };
+    // the river: small enough to clear the arches, one lane each way
+    for (const dir of [-1, 1]) lane(riverX + dir * 8, 5, 4 + rng() * 4, dir, () => 0.7 + rng() * 0.25);
+    // the sea: out beyond the end of the pier, the jetty and the lighthouse
+    for (let i = 0; i < 8; i++) lane(shore + 390 + i * 42, 3, 5 + rng() * 8, i % 2 ? 1 : -1, () => 1 + rng() * 2.4);
     this.wake = new THREE.InstancedMesh(new THREE.PlaneGeometry(4, 22).rotateX(-Math.PI / 2).translate(0, 0, -18),
       new THREE.MeshBasicMaterial({ color: 0x9fc4d8, transparent: true, opacity: 0.16, depthWrite: false }), this.boats.length);
     this.wake.frustumCulled = false;
-    this.limit = half + 320;
-    parent.add(this.mesh, this.wake);
+    parent.add(this.wake);
+    // one tinted hull and one set of fittings per kind of boat
+    const hullMat = std(0xffffff, { roughness: 0.45, side: THREE.DoubleSide });
+    const fitMat = std(0xffffff, { roughness: 0.6, vertexColors: true });
+    this.fleet = [...types.river, ...types.sea].map((type, t) => {
+      const river = t < types.river.length;
+      // alternate kinds along the lanes
+      const members = this.boats.map((b, i) => ({ b, i })).filter(({ b, i }) => b.river === river && (river ? i % types.river.length === t : i % types.sea.length === t - types.river.length));
+      const meshes = [new THREE.InstancedMesh(type.hull, hullMat, members.length), new THREE.InstancedMesh(type.fittings, fitMat, members.length)];
+      members.forEach(({ i }, k) => meshes[0].setColorAt(k, paint[(i * 7) % paint.length]));
+      for (const m of meshes) { m.frustumCulled = false; parent.add(m); }
+      // how big a body each of these has
+      type.hull.computeBoundingBox();
+      const box = type.hull.boundingBox;
+      for (const { b } of members) Object.assign(b, { hw: Math.max(box.max.x, -box.min.x) * b.scale, hl: Math.max(box.max.z, -box.min.z) * b.scale, top: -1.2 + box.max.y * b.scale });
+      return { members, meshes };
+    });
     this.update(0);
+  }
+
+  /** The boats close enough to (x, z) to run into. */
+  near(p) {
+    return this.boats.filter((b) => b.hw && Math.abs(b.x - p.x) < b.hw + 4 && Math.abs(b.z - p.z) < b.hl + 4)
+      .map((b) => ({ x: b.x, z: b.z, yaw: 0, hw: b.hw, hl: b.hl, y0: -1.5, y1: b.top }));
   }
 
   update(dt) {
@@ -201,10 +246,13 @@ export class Boats {
       b.z += b.speed * dt;
       if (b.z > this.limit) b.z = -this.limit; else if (b.z < -this.limit) b.z = this.limit;
       const m = matrix(b.x, -1.2, b.z, b.scale, b.scale, b.scale, b.speed > 0 ? 0 : Math.PI);
-      this.mesh.setMatrixAt(i, m);
+      b.matrix = m;
       this.wake.setMatrixAt(i, matrix(b.x, -1.05, b.z, b.scale, 1, b.scale, b.speed > 0 ? 0 : Math.PI));
     });
-    this.mesh.instanceMatrix.needsUpdate = true;
+    for (const { members, meshes } of this.fleet) {
+      members.forEach(({ b }, k) => { for (const mesh of meshes) mesh.setMatrixAt(k, b.matrix); });
+      for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+    }
     this.wake.instanceMatrix.needsUpdate = true;
   }
 }

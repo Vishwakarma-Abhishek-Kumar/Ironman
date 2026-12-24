@@ -4,6 +4,13 @@ import { deriveStats } from '../suits/suits.js';
 import { clamp, damp, angleDiff } from '../core/util.js';
 import { CEILING } from '../world/city.js';
 
+// power used per second in the air, and put back on foot
+const HOVER_DRAIN = 1.1, FLY_DRAIN = 1.8, BOOST_DRAIN = 8;
+const WALK_REGEN = 2.5;
+const HOVER_Y = -0.35; // where the soles ride over water, which lies at -1.2
+const SPRAY = new THREE.Vector3();
+export const TAKEOFF_MIN = 20; // least power needed to lift off
+
 const UP = new THREE.Vector3(0, 1, 0);
 const _f = new THREE.Vector3();
 const _r = new THREE.Vector3();
@@ -44,7 +51,7 @@ export class Player {
     this.hp = this.stats.maxHp; this.energy = this.stats.maxEnergy;
     this.alive = true; this.fly = 0; this.bankAngle = 0; this.bodyPitch = 0;
     this.rollT = 0; this.rollDir = 1; this.rollCd = 0;
-    this.lastHit = -10; this.boostLock = 0; this.boosting = false; this.thrust = 0;
+    this.lastHit = -10; this.powerless = false; this.boostLock = 0; this.boosting = false; this.thrust = 0;
     this.hurt = 0; this.shake = 0; this.time = 0;
     this.distance = 0; this.topSpeed = 0;
     this.bodyYaw = yaw; this.walkPhase = 0; this.stride = 0; this.running = false;
@@ -90,26 +97,26 @@ export class Player {
       return;
     }
 
-    const F = clamp(input.forward, -1, 1);
-    const St = clamp(input.strafe, -1, 1);
-    const V = clamp(input.vertical, -1, 1);
+    // no steering while the suit is coming down without power
+    const F = this.powerless ? 0 : clamp(input.forward, -1, 1);
+    const St = this.powerless ? 0 : clamp(input.strafe, -1, 1);
+    const V = this.powerless ? 0 : clamp(input.vertical, -1, 1);
     this.lookDir(_f);
     _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     _h.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); // camera forward, flattened
     const sc = this.def.build.scale;
     const foot = 0.98 * sc;
 
-    // Boost & energy (boost only works in the air; on foot Shift = sprint)
+    // Power: flying uses it up, only walking (slowly) or a power cell puts it back.
+    // At zero in the air the suit comes down on its own.
     this.boostLock -= dt;
-    const wantBoost = input.boost && this.energy > 1 && !this.grounded;
-    this.boosting = wantBoost && this.boostLock <= 0;
-    if (this.boosting) {
-      this.energy -= 24 * dt;
-      if (this.energy <= 0) { this.energy = 0; this.boostLock = 1.2; this.boosting = false; }
-      this.regenDelay = 0.7;
-    } else {
-      this.regenDelay = (this.regenDelay || 0) - dt;
-      if (this.regenDelay <= 0) this.energy = Math.min(S.maxEnergy, this.energy + S.regen * dt);
+    if (this.grounded) this.powerless = false;
+    else if (this.energy <= 0) this.powerless = true;
+    this.boosting = input.boost && this.energy > 0 && !this.grounded && !this.powerless && this.boostLock <= 0;
+    if (this.grounded) this.energy = Math.min(S.maxEnergy, this.energy + WALK_REGEN * dt);
+    else {
+      const thrusting = Math.abs(input.forward) + Math.abs(input.strafe) + Math.abs(input.vertical) > 0.05;
+      this.energy = Math.max(0, this.energy - (thrusting ? FLY_DRAIN : HOVER_DRAIN) * dt - (this.boosting ? BOOST_DRAIN * dt : 0));
     }
 
     this.rollCd -= dt;
@@ -134,8 +141,11 @@ export class Player {
       this.pos.y += 0.25 * sc;
       city.collideSphere(this.pos, 0.45 * sc, hitInfo);
       this.pos.y -= 0.25 * sc;
-      const gy = city.heightAt(this.pos.x, this.pos.z);
-      if (gy < this.pos.y - foot - 1.2) { this.grounded = false; this.vel.y = -2; } // stepped off a ledge
+      city.solids.push(this.pos, 0.36 * sc, this.pos.y - foot + 0.3, this.pos.y + 0.9 * sc, this.vel);
+      const gy = city.heightAt(this.pos.x, this.pos.z, this.pos.y);
+      // there is no walking on water: the boots fire and hold the suit just above it
+      if (city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot)) { this.grounded = false; this.vel.y = 0; this.audio.roll(); }
+      else if (gy < this.pos.y - foot - 1.2) { this.grounded = false; this.vel.y = -2; } // stepped off a ledge
       else this.pos.y = gy + foot;
       const hs = Math.hypot(this.vel.x, this.vel.z);
       this.stride = Math.min(1, hs / 2.2);
@@ -144,7 +154,7 @@ export class Player {
       this.walkPhase += (hs * dt * (this.running ? 1.55 : 3.5)) / sc;
       this.thrust = 0;
       this.fly = damp(this.fly, 0, 8, dt);
-      if (V > 0) { // take off
+      if (V > 0 && this.energy >= TAKEOFF_MIN) { // take off
         this.grounded = false;
         this.vel.y = 12;
         this.audio.roll();
@@ -173,16 +183,34 @@ export class Player {
       this.thrust = clamp(Math.abs(fwdIn) + Math.abs(St) * 0.5 + Math.abs(V) * 0.6, 0, 1);
       this.stride = 0;
 
-      if ((input.rollLeft || input.rollRight) && this.rollCd <= 0 && this.energy >= 10) {
+      if ((input.rollLeft || input.rollRight) && this.rollCd <= 0 && this.energy >= 6 && !this.powerless) {
         this.rollDir = input.rollLeft ? -1 : 1;
-        this.rollT = 0.55; this.rollCd = 0.9; this.energy -= 10;
+        this.rollT = 0.55; this.rollCd = 0.9; this.energy -= 6;
         this.vel.addScaledVector(_r, this.rollDir * 38);
         this.audio.roll();
       }
 
+      const water = city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot);
+      this.overWater = water;
+      const floor = () => (city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot) ? HOVER_Y : city.heightAt(this.pos.x, this.pos.z, this.pos.y));
+      // out of power over water: the last of the reserve carries the suit straight to the nearest bank
+      const rescue = this.powerless && water;
+      if (rescue) { this.vel.x = Math.sign(city.shoreFrom(this.pos.x) - this.pos.x) * 14; this.vel.z = 0; }
+
+      if (this.powerless) {
+        // fall fast while high, and ease off for a safe touchdown
+        const height = this.pos.y - foot - floor();
+        const drop = -clamp(height * 1.4, 6, 70);
+        this.vel.y = height < 25 ? drop : damp(this.vel.y, drop, 4, dt);
+        this.thrust = 0;
+      }
       this.pos.addScaledVector(this.vel, dt);
 
-      city.collideSphere(this.pos, r, hitInfo);
+      hitInfo.hit = false;
+      if (!rescue) {
+        city.collideSphere(this.pos, r, hitInfo);
+        city.solids.push(this.pos, 0.4 * sc, this.pos.y - foot + 0.3, this.pos.y + 0.9 * sc, this.vel);
+      }
       if (hitInfo.hit) {
         _n.set(hitInfo.nx, hitInfo.ny, hitInfo.nz);
         const vn = this.vel.dot(_n);
@@ -198,15 +226,31 @@ export class Player {
           }
         }
       }
-      const gy = city.heightAt(this.pos.x, this.pos.z);
+      const wet = city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot);
+      const gy = floor();
+      if (wet) {
+        // ride just over the surface when left alone, with spray kicked up by the boots
+        const height = this.pos.y - foot - HOVER_Y;
+        if (V === 0 && !this.powerless && height < 1.5 && Math.abs(this.vel.y) < 4) this.pos.y = damp(this.pos.y, HOVER_Y + foot + Math.sin(this.time * 2.4) * 0.07, 4, dt);
+        if (height < 3.5) {
+          // droplets thrown outward that fall back, rather than a cloud
+          const splash = this.vel.y < -12 && height < 0.3 ? 70 : 4;
+          for (let i = 0; i < splash; i++) {
+            const a = Math.random() * 6.28, big = splash > 4, out = 1.5 + Math.random() * (big ? 8 : 4);
+            SPRAY.set(this.pos.x + Math.cos(a) * 0.4, -1, this.pos.z + Math.sin(a) * 0.4);
+            this.fx.smoke.puff(SPRAY, Math.cos(a) * out, 1.5 + Math.random() * (big ? 7 : 2.5), Math.sin(a) * out, 0.95, 0.35 + Math.random() * 0.35, 0.12, 0.45, 0.6, -11);
+          }
+          if (splash > 1) this.vel.y *= 0.2;
+        }
+      }
       if (this.pos.y < gy + foot) {
-        if (this.vel.y < -32) { this.damage((-this.vel.y - 32) * 0.6, null, true); this.audio.crash(); this.shake += 0.8; this.fx.sparks(this.pos, new THREE.Color(3, 2.2, 1), 20); }
+        if (!wet && this.vel.y < -32) { this.damage((-this.vel.y - 32) * 0.6, null, true); this.audio.crash(); this.shake += 0.8; this.fx.sparks(this.pos, new THREE.Color(3, 2.2, 1), 20); }
         this.pos.y = gy + foot;
         if (this.vel.y < 0) this.vel.y = 0;
       }
       // land when close to the ground, not climbing and not flying fast
       const hs = Math.hypot(this.vel.x, this.vel.z);
-      if (this.pos.y - gy - foot < 0.35 && this.vel.y <= 1 && V <= 0 && hs < 28 && !this.boosting) {
+      if (!wet && this.pos.y - gy - foot < 0.35 && this.vel.y <= 1 && V <= 0 && hs < 28 && !this.boosting) {
         this.grounded = true;
         this.pos.y = gy + foot;
         this.vel.y = 0;

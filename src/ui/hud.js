@@ -1,3 +1,4 @@
+import { TAKEOFF_MIN } from '../game/player.js';
 import * as THREE from 'three';
 import { fmtTime } from '../core/util.js';
 import { MODES } from '../game/modes.js';
@@ -78,6 +79,25 @@ export class Hud {
     if (this.cache.low !== low) { this.cache.low = low; this.hpBar.classList.toggle('low', low); }
     this.setW('en', this.el.enFill, (P.energy / S.maxEnergy) * 100);
     this.set('enT', this.el.enText, String(Math.floor(P.energy)));
+    const S_ = game.shield;
+    const wanted = S_.level ? `${S_.level}|${S_.losing ? Math.ceil(S_.losing) : ''}` : '';
+    if (this.cache.wanted !== wanted) {
+      this.cache.wanted = wanted;
+      const el = document.getElementById('wanted');
+      el.hidden = !wanted;
+      el.classList.toggle('losing', !!S_.losing);
+      document.getElementById('wantedStars').textContent = '★'.repeat(S_.level) + '☆'.repeat(3 - S_.level);
+      document.getElementById('wantedText').textContent = S_.losing ? `LOSING THEM · ${Math.ceil(S_.losing)}` : 'S.H.I.E.L.D. IS HUNTING YOU';
+    }
+
+    const power = P.powerless ? (P.overWater ? 'NO POWER · DRIFTING ASHORE' : 'NO POWER · EMERGENCY LANDING')
+      : P.energy < TAKEOFF_MIN && P.grounded ? 'POWER DRAINED · COLLECT THE BLUE CELLS'
+      : P.energy < S.maxEnergy * 0.25 ? 'LOW POWER · POWER IS DRAINING' : '';
+    if (this.cache.pw !== power) {
+      this.cache.pw = power;
+      const el = document.getElementById('powerWarn');
+      el.textContent = power; el.hidden = !power;
+    }
     this.set('spd', this.el.speed, String(Math.round(P.speed * 3.6)));
     this.set('alt', this.el.alt, String(Math.round(P.pos.y)));
     const bOn = P.boosting;
@@ -118,7 +138,12 @@ export class Hud {
     const glow = '#' + new THREE.Color(game.player.def.colors.glow).getHexString();
 
     // markers
-    const markers = game.mode.markers ? game.mode.markers() : [];
+    const markers = game.mode.markers ? [...game.mode.markers()] : [];
+    // running low: point the way to the closest power cell
+    if (game.player.energy < game.player.stats.maxEnergy * 0.35) {
+      const cell = game.pickups.nearestPower(game.player.pos);
+      if (cell) markers.push({ pos: cell.pos, kind: 'power' });
+    }
     cam.getWorldDirection(_d);
     for (const m of markers) {
       _p.copy(m.pos);
@@ -126,7 +151,7 @@ export class Hud {
       const behind = _p.clone().sub(cam.position).dot(_d) < 0;
       _p.project(cam);
       let x = (_p.x * 0.5 + 0.5) * w, y = (-_p.y * 0.5 + 0.5) * h;
-      const color = m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
+      const color = m.kind === 'power' ? '#3d7bff' : m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
       const onScreen = !behind && x > 20 && x < w - 20 && y > 20 && y < h - 20;
       if (m.kind === 'shard' && !onScreen) continue;
       if (m.kind === 'shard' && dist > 600) continue;
@@ -258,6 +283,16 @@ export class Hud {
       c.fillStyle = m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : '#ff4d5e';
       const r = m.kind === 'boss' ? 6 : m.kind === 'shard' ? 2 : 3.5;
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    }
+    // power cells: blue dots, with the closest one held at the rim when it is off the map
+    const closest = game.pickups.nearestPower(P.pos);
+    for (const p of game.pickups.list) {
+      if (!p.alive || p.type !== 'power') continue;
+      let [x, y] = toMap(p.pos.x, p.pos.z);
+      const d = Math.hypot(x, y), lim = S / 2 - 6;
+      if (d > lim) { if (p !== closest) continue; x *= lim / d; y *= lim / d; }
+      c.fillStyle = '#3d7bff'; c.strokeStyle = '#fff'; c.lineWidth = 1;
+      c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); c.stroke();
     }
     // beyond the pre-drawn city, plot the generated blocks directly
     c.fillStyle = 'rgba(130,175,210,0.8)';

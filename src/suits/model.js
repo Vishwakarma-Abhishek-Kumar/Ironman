@@ -233,14 +233,19 @@ export function buildSuit(def) {
       world[name] = at[name];
       g.position.copy(at[name]).sub(world[nameOf.get(parent)]);
     }
-    // Each plate keeps its place relative to its own joint. Dropping the joint's rest rotation
-    // turns the model's relaxed A-pose into the straight frame the walk cycle expects.
+    // Each plate keeps its place relative to its own joint. Limb plates also keep the lean they were
+    // modelled with, which follows the line to the next joint: straighten() then turns plates and
+    // joints by the same amount, so they stay together. Feet take their bone's level frame instead.
     // only the Hulkbuster has a belly region; this skeleton moves it with the hips
     const region = (b) => (b === 'belly' ? 'hips' : b);
     const meshes = rig.parts.map((p) => [p.mesh, region(p.meta.bone), rig.bones[region(p.meta.bone)][0]]);
     rig.root.updateMatrixWorld(true);
     const offset = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3();
     const placed = meshes.map(([mesh, bone, node]) => {
+      if (!giant && !bone.startsWith('foot')) {
+        node.getWorldPosition(v);
+        return [mesh, bone, mesh.matrixWorld.clone().premultiply(offset.makeTranslation(-v.x, -v.y, -v.z))];
+      }
       // only a giant suit turns around a point other than the model's own joint
       node.getWorldPosition(v).sub(giant ? at[bone] : node.getWorldPosition(new THREE.Vector3()));
       v.applyQuaternion(node.getWorldQuaternion(q).invert());

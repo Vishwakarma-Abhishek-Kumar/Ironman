@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { carKit } from '../world/vehicles.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { glowColor, damp } from '../core/util.js';
@@ -56,6 +57,29 @@ function platingTexture() {
 }
 
 export class MachineKit {
+  /** A S.H.I.E.L.D. armoured van: the city's van in navy, with a twin gun on the roof. Faces +Z. */
+  truck() {
+    const kit = carKit(), van = kit.types[2], mesh = new THREE.Group();
+    this.navy ??= new THREE.MeshStandardMaterial({ color: 0x18233a, roughness: 0.42, metalness: 0.65 });
+    this.gunmetal ??= new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.4, metalness: 0.8 });
+    const hull = new THREE.Group();
+    for (const [name, geometry] of Object.entries(van)) {
+      const part = new THREE.Mesh(geometry, name === 'body' ? this.navy : kit.materials[name]);
+      part.castShadow = name === 'body';
+      hull.add(part);
+    }
+    hull.scale.setScalar(1.2);
+    mesh.add(hull);
+    const turret = new THREE.Group();
+    turret.position.set(0, 2.75, -0.5);
+    const add = (geometry, x, y, z) => { const m = new THREE.Mesh(geometry, this.gunmetal); m.position.set(x, y, z); m.castShadow = true; turret.add(m); };
+    add(new THREE.CylinderGeometry(0.62, 0.75, 0.22, 12), 0, 0, 0);
+    add(new THREE.BoxGeometry(0.85, 0.42, 0.95), 0, 0.3, 0);
+    for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 8).rotateX(Math.PI / 2), s * 0.24, 0.32, 1.05);
+    mesh.add(turret);
+    return { mesh, turret };
+  }
+
   constructor() {
     const map = platingTexture();
     const metal = (color, rough = 0.45, m = 0.7, extra) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: m, ...extra });

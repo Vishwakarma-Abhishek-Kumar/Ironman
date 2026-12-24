@@ -5,8 +5,9 @@ import { loadHDR, SKY_FILES } from '../world/assets.js';
 import { Sky, Rain, TIME_PRESETS } from '../world/sky.js';
 import { FX } from './fx.js';
 import { Player } from './player.js';
-import { Projectiles, Enemies } from './combat.js';
+import { Projectiles, Enemies, surfacePoint } from './combat.js';
 import { Pickups, RingCourse, createMode, MODES, DIFFICULTY } from './modes.js';
+import { Shield } from './shield.js';
 import { damp, clamp, rand, lerp } from '../core/util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -67,7 +68,11 @@ export class Game {
     this.player = new Player(s, this.fx, this.audio);
 
     this.enemies.onKill = (e) => this.handleKill(e);
+    this.city.others = () => this.enemies.list;
+    this.shield = new Shield(this);
+    this.proj.onCivilian = (count) => this.shield.offence(count);
     this.proj.onPlayerHit = () => { if (this.hud) this.hud.damageFlash(); };
+    this.proj.onBlast = (at) => { const near = 1 - at.distanceTo(this.player.pos) / 70; if (near > 0) this.player.shake = Math.max(this.player.shake, near * 1.1); };
 
     await loadHDR(this.renderer, SKY_FILES[this.settings.time] || SKY_FILES.dusk);
     this.applyEnvironment();
@@ -146,6 +151,8 @@ export class Game {
     this.snapCamera = true;
     if (this.hud) this.hud.reset(this);
     this.mode.start();
+    this.pickups.powerT = 0;
+    this.pickups.keepPower(0, this.player.pos, this.city);
     this.audio.playMusic(MODES.find((m) => m.id === modeId).music);
   }
 
@@ -155,6 +162,8 @@ export class Game {
     this.pickups.clear();
     this.rings.clear();
     this.fx.clear();
+    this.shield.reset();
+    for (const person of this.city.people?.people || []) person.down = person.flee = null;
   }
 
   stop() {
@@ -178,7 +187,7 @@ export class Game {
     this.comboT = 3.2;
     this.mult = Math.min(5, 1 + Math.floor((this.combo - 1) / 2));
     this.addScore(e.score * this.mult);
-    if (this.mode.onKill) this.mode.onKill(e);
+    if (this.mode.onKill && !e.shield) this.mode.onKill(e);
     const chance = this.player.hp < this.player.stats.maxHp * 0.5 ? 0.3 : 0.12;
     if (Math.random() < chance) this.pickups.add('repair', e.pos.clone().setY(Math.max(e.pos.y, 6)));
     if (this.hud) this.hud.hitMarker(true);
@@ -223,12 +232,17 @@ export class Game {
 
     this.enemies.update(dt, { player: P, proj: this.proj, city: this.city, diff: this.diff, time: this.clock });
     this.proj.update(dt, P, this.enemies, this.city);
+    this.shield.update(dt);
     this.pickups.update(dt, P, (p) => {
       if (p.type === 'repair') { P.heal(P.stats.maxHp * 0.35); this.audio.pickup(); this.banner('', 'ARMOR REPAIRED'); }
-      else { this.stats.shards++; this.audio.chime(); }
+      else if (p.type === 'power') {
+        P.energy = Math.min(P.stats.maxEnergy, P.energy + P.stats.maxEnergy * 0.45);
+        this.audio.pickup(); this.banner('', 'POWER CELL COLLECTED');
+      } else { this.stats.shards++; this.audio.chime(); }
       if (this.mode.onPickup) this.mode.onPickup(p);
     });
     this.mode.update(dt);
+    this.pickups.keepPower(dt, P.pos, this.city);
 
     this.comboT -= dt;
     if (this.comboT <= 0) { this.combo = 0; this.mult = 1; }
@@ -324,13 +338,20 @@ export class Game {
       if (best.vel) point.addScaledVector(best.vel, t);
       return { point, target: best };
     }
-    // ray-march for buildings so close-range shots converge correctly
-    const p = cam.position.clone();
-    for (let t = 8; t < 500; t += 6) {
-      p.copy(cam.position).addScaledVector(_camDir, t);
-      if (this.city.pointInside(p)) return { point: p, target: null };
+    // walk the sight line to the first thing it meets, starting just past the suit
+    const from = cam.position.clone().addScaledVector(_camDir, this.camOffset.length() + 1.5);
+    // someone under the crosshair is what the shot goes to
+    const person = (end) => this.city.people?.strike(from, end)?.point;
+    const p = from.clone();
+    for (let t = 0; t < 500; t += 4) {
+      const last = from.clone().addScaledVector(_camDir, Math.max(0, t - 4));
+      p.copy(from).addScaledVector(_camDir, t);
+      if (this.city.pointInside(p)) {
+        const at = surfacePoint(this.city, last, p, new THREE.Vector3());
+        return { point: person(at) || at, target: null };
+      }
     }
-    return { point: cam.position.clone().addScaledVector(_camDir, 500), target: null };
+    return { point: person(p) || p, target: null };
   }
 
   updateWeapons(dt) {
@@ -342,10 +363,9 @@ export class Game {
     this.aim = aim;
     if (!P.alive) return;
     P.model.root.updateMatrixWorld(true);
-    if (inp.fire && this.fireCd <= 0 && P.energy >= 1.2) {
+    if (inp.fire && this.fireCd <= 0 && P.energy >= 0.5) {
       this.fireCd = P.stats.fireRate;
-      P.energy -= 1.1;
-      P.regenDelay = Math.max(P.regenDelay || 0, 0.25);
+      P.energy = Math.max(0, P.energy - 0.4);
       this.hand ^= 1;
       const origin = P.model.palms[this.hand].getWorldPosition(new THREE.Vector3());
       const dir = aim.point.clone().sub(origin).normalize();
@@ -356,12 +376,21 @@ export class Game {
       this.fx.emit(origin.x, origin.y, origin.z, dir.x * 10, dir.y * 10, dir.z * 10, _c, 0.12, 1.4, 4);
       this.audio.zap();
     }
-    if (inp.missile && this.missileCd <= 0 && P.energy >= 14) {
+    if (inp.missile && this.missileCd <= 0 && P.energy >= 6) {
       this.missileCd = 2.4;
-      P.energy -= 14;
-      const origin = P.pos.clone().addScaledVector(UP, 1.0 * P.def.build.scale);
-      this.camera.getWorldDirection(_camDir);
-      this.proj.spawn({ owner: 'player', kind: 'missile', pos: origin, dir: _camDir.clone().add(new THREE.Vector3(0, 0.15, 0)), speed: 70, damage: P.stats.missileDamage, splash: 14, target: this.lock, color: 0xffb347, life: 5 });
+      P.energy -= 6;
+      // out of the shoulder, alternating sides, with a small hop before it settles on its course
+      const k = P.def.build.scale;
+      this.missileSide = -(this.missileSide || -1);
+      const side = new THREE.Vector3(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).multiplyScalar(this.missileSide);
+      const origin = P.pos.clone().addScaledVector(UP, 0.75 * k).addScaledVector(side, 0.36 * k);
+      const dir = aim.point.clone().sub(origin);
+      const hop = dir.length() > 30 ? 1 : 0;
+      dir.normalize().addScaledVector(UP, 0.1 * hop).addScaledVector(side, 0.08 * hop);
+      this.proj.spawn({ owner: 'player', kind: 'missile', pos: origin, dir, aim: aim.point, speed: 70, damage: P.stats.missileDamage, splash: 14, target: this.lock, color: 0xffb347, life: 5 });
+      for (let i = 0; i < 4; i++) this.fx.smoke.puff(origin, -dir.x * rand(2, 9) + side.x * rand(0, 3), rand(-1, 2), -dir.z * rand(2, 9) + side.z * rand(0, 3), 0.55, rand(0.35, 0.7), 0.2, 1.1, 0.22);
+      _c.setRGB(4, 2.4, 1);
+      this.fx.emit(origin.x, origin.y, origin.z, 0, 0, 0, _c, 0.08, 2.2, 0);
       this.audio.missile();
     }
   }

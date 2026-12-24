@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/util.js';
 import { matrix } from './districts.js';
 import { Sink, building, house as cottage } from './buildings.js';
+import { treeKit, speciesOf } from './vegetation.js';
 
 // The world beyond the designed city. It is laid out in square chunks, each generated from its
 // position alone, so flying away and coming back finds the same streets. Chunks are built as
@@ -26,13 +27,9 @@ export class Outskirts {
 
     const colors = (list) => list.map((c) => new THREE.Color(c));
     this.geo = {
-      crown: new THREE.IcosahedronGeometry(2.4, 0).translate(0, 4.2, 0),
-      trunk: new THREE.CylinderGeometry(0.22, 0.34, 3, 5).translate(0, 1.5, 0),
       hill: new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2),
     };
     this.mat = {
-      leaf: new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }),
-      bark: new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 }),
       hill: new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }),
       // drawn a little towards the camera, so grass never flickers against the street beneath it
       grass: new THREE.MeshStandardMaterial({ color: 0x2a4a30, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
@@ -41,7 +38,6 @@ export class Outskirts {
       stone: colors([0xa9a7a2, 0x8b8781, 0xc2b8a3, 0x6e7178, 0xb59a7f, 0x8f9aa3, 0x585c63, 0x9c6f5a, 0x7d8791, 0xd0ccc2]),
       brick: colors([0x9c5a44, 0xb77a55, 0x8a4a3a, 0xc9a577, 0xa8624a, 0xd3c2a0]),
       tile: colors([0x8a3f2c, 0x6e3226, 0x9a5a35, 0x4d4a52]),
-      green: colors([0x3d6b2c, 0x4f7a2f, 0x335c2e, 0x5b7d34]),
       hill: colors([0x1f3a27, 0x274530, 0x1a3323]),
     };
 
@@ -88,13 +84,12 @@ export class Outskirts {
     const rng = mulberry32((ci * 73856093) ^ (cj * 19349663) ^ 7);
     const roll = rng();
     const kind = roll < 0.44 ? 'town' : roll < 0.58 ? 'towers' : roll < 0.73 ? 'old' : 'country';
-    const crowns = [], trunks = [], hills = [];
+    const trees = [], hills = [];
     const solid = (x, z, w, d, y0, y1) => chunk.boxes.push(this.city.addBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y0, y1, false));
     const open = (x, z) => !o.isRiver(x) && !o.reserved(x, z);
     const sink = new Sink(solid);
     const tree = (x, z, s) => {
-      crowns.push([matrix(x, 0, z, s, s, s, x), this.colors.green[crowns.length % 4]]);
-      trunks.push([matrix(x, 0, z, s, s, s)]);
+      trees.push([x, z, s]);
     };
     const pick = (list) => list[Math.floor(rng() * list.length)];
 
@@ -144,8 +139,20 @@ export class Outskirts {
       const into = part.to && part.to < 900 ? { group: chunk.detail } : /cap|fin|mast/i.test(name) ? { group: chunk.trim } : chunk;
       this.instances(into, part.geometry, part.material, items.map((it) => [it.matrix, it.color]));
     }
-    this.instances(chunk, this.geo.crown, this.mat.leaf, crowns);
-    this.instances(chunk, this.geo.trunk, this.mat.bark, trunks);
+    // leaves and trunks near by, a simple shape further off
+    chunk.solids = trees.flatMap(([x, z, s]) => this.city.solids.tree(x, z, s));
+    const kit = treeKit();
+    chunk.leaves = new THREE.Group();
+    chunk.lumps = new THREE.Group();
+    chunk.leaves.visible = false;
+    chunk.group.add(chunk.leaves, chunk.lumps);
+    kit.species.forEach((sp, kind) => {
+      const mine = trees.filter(([x, z]) => speciesOf(x, z) === kind);
+      const placed = mine.map(([x, z, s], k) => [matrix(x, 0, z, s, s, s, x), kit.greens[kind][k % kit.greens[kind].length]]);
+      this.instances({ group: chunk.leaves }, sp.near, sp.leaf, placed);
+      this.instances({ group: chunk.leaves }, sp.trunk, sp.bark, placed.map(([m]) => [m]));
+      this.instances({ group: chunk.lumps }, sp.far, kit.farMat, placed);
+    });
     this.instances(chunk, this.geo.hill, this.mat.hill, hills);
     return chunk;
   }
@@ -163,11 +170,14 @@ export class Outskirts {
         const seen = Math.hypot(d, focus.y || 0); // climbing puts everything further away
         chunk.detail.visible = seen < DETAIL;
         chunk.trim.visible = seen < TRIM;
+        chunk.leaves.visible = seen < 210;
+        chunk.lumps.visible = !chunk.leaves.visible;
       }
       if (d < RADIUS + size) continue;
       this.o.group.remove(chunk.group);
       chunk.group.traverse((m) => { if (m.isInstancedMesh) m.dispose(); });
       for (const b of chunk.boxes) this.city.removeBox(b);
+      for (const s of chunk.solids || []) this.city.solids.remove(s);
       this.chunks.delete(key);
     }
 

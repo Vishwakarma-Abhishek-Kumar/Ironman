@@ -44,7 +44,6 @@ const KINDS = {
   shrub: { model: 'shrub_03', capacity: 30, range: 55 },
   manhole: { model: 'water_manhole_cover', capacity: 14, range: 60, lift: 0.01 },
   barrier: { model: 'concrete_road_barrier_02', capacity: 6, range: 80, shadow: true },
-  car: { model: 'covered_car', capacity: 14, range: 130, shadow: true },
 };
 
 export class StreetProps {
@@ -52,7 +51,7 @@ export class StreetProps {
     this.lamps = lamps;
     this.group = group;
     this.addBox = addBox;
-    this.items = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
+    this.items = Object.fromEntries([...Object.keys(KINDS), 'car'].map((k) => [k, []])); // cars are modelled in code
     this.meshes = {};
     this.last = new THREE.Vector3(1e9, 0, 0);
     this.enabled = false;
@@ -121,18 +120,9 @@ export class StreetProps {
           this.group.add(m);
           return m;
         });
-        if (kind === 'car') this.addCarColliders();
         if (kind === 'lamp') for (const m of this.lamps.replaces) m.visible = !this.enabled;
         this.last.x = 1e9;
       }).catch((err) => console.warn('Street model failed to load', def.model, err));
-    }
-  }
-
-  addCarColliders() {
-    for (const c of this.items.car) {
-      const alongX = Math.abs(Math.sin(c.yaw)) > 0.5;
-      const hx = alongX ? 2.2 : 0.9, hz = alongX ? 0.9 : 2.2;
-      this.addBox(c.x - hx, c.x + hx, c.z - hz, c.z + hz, 0, 1.3);
     }
   }
 

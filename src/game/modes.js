@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rand, glowColor, clamp } from '../core/util.js';
-import { HALF, CORE } from '../world/city.js';
+import { HALF, CORE, PITCH, SHORE, isRiver, deckAt } from '../world/city.js';
 
 export const DIFFICULTY = {
   rookie: { label: 'ROOKIE', dmg: 0.55, rate: 0.7, hp: 0.8, speed: 0.85, count: 0.75, time: 1.25, xp: 1 },
@@ -51,11 +51,16 @@ export class Pickups {
     this.repairGeo = new THREE.IcosahedronGeometry(1.2, 0);
     this.repairMat = new THREE.MeshBasicMaterial({ color: glowColor(0x5cff9d, 2.6) });
     this.haloGeo = new THREE.TorusGeometry(2.6, 0.12, 6, 32);
+    this.cellGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.7, 12);
+    this.cellMat = new THREE.MeshBasicMaterial({ color: glowColor(0x2f6bff, 3) });
+    this.powerT = 0;
   }
   add(type, pos) {
     const g = new THREE.Group();
-    const core = new THREE.Mesh(type === 'repair' ? this.repairGeo : this.shardGeo, type === 'repair' ? this.repairMat : this.shardMat);
-    const halo = new THREE.Mesh(this.haloGeo, type === 'repair' ? this.repairMat : this.shardMat);
+    const [geo, mat] = type === 'repair' ? [this.repairGeo, this.repairMat] : type === 'power' ? [this.cellGeo, this.cellMat] : [this.shardGeo, this.shardMat];
+    const core = new THREE.Mesh(geo, mat);
+    const halo = new THREE.Mesh(this.haloGeo, mat);
+    if (type === 'power') halo.scale.setScalar(0.6);
     g.add(core, halo);
     g.position.copy(pos);
     this.scene.add(g);
@@ -74,6 +79,43 @@ export class Pickups {
       if (player.alive && p.pos.distanceTo(player.pos) < 4.5 + player.radius) { this.remove(p); onCollect(p); }
     }
     this.list = this.list.filter((p) => p.alive);
+  }
+  /** Keeps power cells standing in the streets around the player, wherever they roam. */
+  keepPower(dt, focus, city) {
+    this.powerT -= dt;
+    if (this.powerT > 0) return;
+    this.powerT = 1;
+    let near = 0;
+    for (const p of this.list) {
+      if (!p.alive || p.type !== 'power') continue;
+      if (Math.hypot(p.pos.x - focus.x, p.pos.z - focus.z) > 450) this.remove(p); else near++;
+    }
+    this.list = this.list.filter((p) => p.alive);
+    const spot = new THREE.Vector3();
+    for (let tries = 0; near < 16 && tries < 200; tries++) {
+      // a point on a street: the first few close by, the rest further out
+      const reach = near < 4 ? 130 : 320;
+      const x = focus.x + rand(-reach, reach), z = focus.z + rand(-reach, reach);
+      const line = (v) => Math.round((v + HALF) / PITCH) * PITCH - HALF;
+      if (Math.random() < 0.5) spot.set(line(x), 0, z); else spot.set(x, 0, line(z));
+      if (Math.hypot(spot.x - focus.x, spot.z - focus.z) < 35 || spot.x > SHORE - 10) continue;
+      const deck = deckAt(spot.x, spot.z);
+      if (isRiver(spot.x) && !deck) continue;
+      spot.y = deck + 2;
+      if (city.pointInside(spot)) continue;
+      this.add('power', spot);
+      near++;
+    }
+  }
+  /** The closest power cell, or null. */
+  nearestPower(from) {
+    let best = null, d = Infinity;
+    for (const p of this.list) {
+      if (!p.alive || p.type !== 'power') continue;
+      const q = p.pos.distanceToSquared(from);
+      if (q < d) { d = q; best = p; }
+    }
+    return best;
   }
   remove(p) { p.alive = false; this.scene.remove(p.mesh); }
   clear() { for (const p of this.list) this.scene.remove(p.mesh); this.list = []; }
