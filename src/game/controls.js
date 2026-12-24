@@ -1,0 +1,113 @@
+// Every control in the game, in one place: the move modules implement them and the
+// flight manual lists them. `keys` is what to print; spaces separate key caps, and
+// "/" (either) and "+" (together) are joiners. `id` names the move in code.
+
+export const MANUAL = [
+  {
+    tab: 'Tricks',
+    groups: [{
+      title: 'In the air',
+      rows: [
+        { id: 'loop', keys: 'U', name: 'Vertical loop', text: 'Fly a full circle and level out. Needs open air overhead.' },
+        { id: 'roll', keys: 'A A / D D', name: 'Barrel roll', text: 'Double-tap a side to roll that way. Shrugs off incoming fire.' },
+        { id: 'corkscrew', keys: 'A / D + V', name: 'Corkscrew', text: 'Spin forward along your line of flight.' },
+        { id: 'wallkick', keys: 'Space', name: 'Wall kick', text: 'Press beside a wall to push off it.' },
+        { id: 'frontflip', keys: 'V', name: 'Front flip', text: 'Tumble forward once.' },
+        { id: 'backvault', keys: 'S + V', name: 'Back vault', text: 'Flip backwards and gain a little height.' },
+        { id: 'reversal', keys: 'Z', name: 'Reversal', text: 'Snap round to face the way you came. Shares a cooldown with air dash.' },
+        { id: 'skid', keys: 'W + C', name: 'Skid landing', text: 'Come in fast and low, then slide to a stop on your feet.' },
+      ],
+    }],
+  },
+  {
+    tab: 'Flight',
+    groups: [
+      {
+        title: 'Movement',
+        rows: [
+          { keys: 'W A S D', name: 'Move', text: 'Walk on foot, fly in the air.' },
+          { keys: 'Mouse / ↑ ↓ ← →', name: 'Steer and aim', text: 'Look around and aim.' },
+          { keys: 'Space', name: 'Lift off', text: 'Tap to take off, hold to climb.' },
+          { keys: 'C / Ctrl', name: 'Descend', text: 'Hold to come down and land.' },
+          { keys: 'Shift', name: 'Sprint and boost', text: 'Run on foot, boost in the air.' },
+          { id: 'flight', keys: 'F', name: 'Thrusters on or off', text: 'Cut the jets to free-fall, press again to catch yourself.' },
+        ],
+      },
+      {
+        title: 'Techniques',
+        rows: [
+          { id: 'clouds', keys: '7', name: 'Above the clouds', text: 'Shoot straight up past the cloud line.' },
+          { id: 'pier', keys: 'G', name: 'Harbour pier', text: 'Jump to the pier.' },
+          { id: 'home', keys: 'I / Home', name: 'Return to base', text: 'Go back to the plaza where you started.' },
+          { id: 'launch', keys: 'W + Shift', name: 'Rooftop launch', text: 'Hold on a rooftop to lean in and blast off.' },
+          { id: 'brake', keys: 'Release', name: 'Air brake', text: 'Above 140 km/h, let go of everything to stop hard.' },
+          { id: 'drift', keys: 'Alt', name: 'Drift', text: 'Hold while turning at speed, release to boost out.' },
+          { id: 'dash', keys: 'B', name: 'Air dash', text: 'Burst toward the crosshair. Shares a cooldown with reversal.' },
+          { id: 'kneel', keys: 'C', name: 'Hero landing', text: 'Hover low over a street and hold C to drop onto one knee.' },
+        ],
+      },
+    ],
+  },
+  {
+    tab: 'Combat',
+    groups: [
+      {
+        title: 'Close combat',
+        rows: [
+          { id: 'focus', keys: 'Tab', name: 'Focus', text: 'Lock on to the nearest enemy, press again for the next.' },
+          { id: 'combo', keys: 'J', name: 'Three-hit combo', text: 'Hold to chain punches. Add W before the third for an uppercut.' },
+          { id: 'kneeflip', keys: 'J + S', name: 'Knee flip', text: 'Hold S on the second hit to drive in a knee and flip away.' },
+          { id: 'followup', keys: '2 / RMB', name: 'Follow-up', text: 'Fire during the flip to finish the target.' },
+          { id: 'guard', keys: 'K', name: 'Guard and parry', text: 'Hold to block. Press just before a hit to parry it.' },
+          { id: 'dodge', keys: 'A / D + L', name: 'Dodge', text: 'Sidestep or side-dash out of the way.' },
+          { id: 'backroll', keys: 'S + L', name: 'Back roll', text: 'On foot. Hold Space during the roll to launch.' },
+          { id: 'ram', keys: 'Shift', name: 'Ram', text: 'Boost into an enemy at over 120 km/h.' },
+        ],
+      },
+      {
+        title: 'Suit abilities',
+        rows: [
+          { id: 'fire', keys: 'LMB / RMB', name: 'Palm bolts and twin beams', text: 'Left fires bolts. Hold right for two beams.' },
+          { id: 'corebeam', keys: '1', name: 'Core beam', text: 'A heavy beam from the chest.' },
+          { id: 'salvo', keys: '2', name: 'Shoulder salvo', text: 'A volley of small missiles.' },
+          { id: 'jets', keys: '3', name: 'Fire jets', text: 'Hold to pour flame ahead. Works while boosting.' },
+          { id: 'sweep', keys: '4', name: 'Sun sweep', text: 'A beam swept in an arc across everything ahead.' },
+          { id: 'ward', keys: '5', name: 'Ward field', text: 'Soaks up three hits in 3.2 s. Each one returns 20% power.' },
+          { id: 'grapple', keys: '6', name: 'Grapple line', text: 'Aim at a building within 155 m and hold to reel in.' },
+          { id: 'shockring', keys: 'Q', name: 'Shock ring', text: 'A blast wave all round you.' },
+          { id: 'fracture', keys: 'X', name: 'Fracture', text: 'A ground-splitting strike in front of you.' },
+          { id: 'slam', keys: 'E', name: 'Dive slam', text: 'Plunge from the air. Space cancels. Shares a cooldown with shock ring.' },
+          { id: 'carthrow', keys: 'T', name: 'Car throw', text: 'Face a car, tap to lift it, tap again to throw. E drops it.' },
+        ],
+      },
+    ],
+  },
+  {
+    tab: 'System',
+    groups: [
+      {
+        title: 'Game',
+        rows: [
+          { keys: 'H', name: 'Flight manual', text: 'Open or close this manual.' },
+          { keys: 'Esc / P', name: 'Pause', text: 'Pause or resume.' },
+          { keys: 'R', name: 'Restart', text: 'Restart the mission or return to the start.' },
+          { keys: 'M', name: 'Sound', text: 'Sound on or off.' },
+          { keys: 'F3', name: 'Performance', text: 'Show frame rate, frame time and resolution.' },
+          { keys: 'N', name: 'Time of day', text: 'Switch between day and dusk.' },
+          { keys: 'O', name: 'Weather', text: 'Cycle clear, rain and fog.' },
+        ],
+      },
+      {
+        title: 'Hangar',
+        rows: [
+          { keys: '← / →', name: 'Browse', text: 'Step through the suits.' },
+          { keys: '1 – 9', name: 'Jump', text: 'Preview one of the first nine suits.' },
+          { keys: 'Enter', name: 'Equip', text: 'Wear the suit on show.' },
+          { keys: 'Drag', name: 'Rotate', text: 'Turn the suit on its platform.' },
+          { keys: 'Y', name: 'Replay', text: 'Watch the suit assemble again.' },
+          { keys: 'G / Esc', name: 'Leave', text: 'Back to the menu.' },
+        ],
+      },
+    ],
+  },
+];

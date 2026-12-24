@@ -8,9 +8,14 @@ import { Player } from './player.js';
 import { Projectiles, Enemies, surfacePoint } from './combat.js';
 import { Pickups, RingCourse, createMode, MODES, DIFFICULTY } from './modes.js';
 import { Shield } from './shield.js';
+import { Maneuvers } from './maneuvers.js';
+import { Tricks } from './tricks.js';
+import { Melee } from './melee.js';
+import { Abilities } from './abilities.js';
 import { damp, clamp, rand, lerp } from '../core/util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const SHADOW_HALF = 120; // metres of shadow to each side of the player
 const _f = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -18,11 +23,18 @@ const _camDir = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _c = new THREE.Color();
 
+import { applyEnvironment } from '../world/lighting.js';
+
 export class Game {
   constructor(renderer, audio, input, settings) {
     this.renderer = renderer;
     this.audio = audio;
     this.input = input;
+    // what Player.update sees while a move has the suit: the look still works, the movement keys do not
+    this.still = Object.create(input, {
+      forward: { value: 0 }, strafe: { value: 0 }, vertical: { value: 0 }, boost: { value: false },
+      rollLeft: { value: false }, rollRight: { value: false }, takeLook: { value: () => input.takeLook() },
+    });
     this.settings = settings;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.4, 6000);
@@ -47,7 +59,7 @@ export class Game {
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
-    sc.left = -160; sc.right = 160; sc.top = 160; sc.bottom = -160; sc.near = 10; sc.far = 1400;
+    sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 10; sc.far = 1400;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.6;
     s.add(this.sun, this.sun.target);
@@ -67,6 +79,18 @@ export class Game {
     this.rings = new RingCourse(s);
     this.player = new Player(s, this.fx, this.audio);
 
+    // the flight manual's moves, in the order they read their keys
+    this.maneuvers = new Maneuvers(this);
+    this.tricks = new Tricks(this);
+    this.melee = new Melee(this);
+    this.abilities = new Abilities(this);
+    this.moves = [this.maneuvers, this.tricks, this.melee, this.abilities];
+    // a raised guard takes its share of a hit first, and the ward only counts what gets through
+    this.player.absorb = (amount, from) => {
+      const left = this.melee.absorb(amount, from);
+      return left > 0 ? this.abilities.absorb(left) : 0;
+    };
+
     this.enemies.onKill = (e) => this.handleKill(e);
     this.city.others = () => this.enemies.list;
     this.shield = new Shield(this);
@@ -78,56 +102,13 @@ export class Game {
     this.applyEnvironment();
   }
 
-  applyEnvironment() {
-    const st = this.settings;
-    const p = TIME_PRESETS[st.time] || TIME_PRESETS.dusk;
-    this.sky.apply(p);
-    this.hemi.color.set(p.hemiSky); this.hemi.groundColor.set(p.hemiGround); this.hemi.intensity = p.hemiI;
-    this.sun.color.set(p.sun); this.sun.intensity = p.sunI;
-    this.sunDir = new THREE.Vector3(...p.sunDir).normalize();
-    this.scene.environmentIntensity = p.env;
-    this.city.setNight(p.night);
-    this.city.water.material.color.set(p.water);
-    let fogColor = new THREE.Color(p.fog);
-    let near = 600, far = 2500;
-    if (st.weather === 'fog') { near = 30; far = 520; }
-    if (st.weather === 'rain') { near = 90; far = 1100; fogColor.multiplyScalar(0.75); }
-    this.fog.color.copy(fogColor); this.fog.near = near; this.fog.far = far;
-    this.rain.lines.visible = st.weather === 'rain';
-    this.city.lampMat.color.set(0xffc985).multiplyScalar(p.night > 0.3 ? 2.4 : 0.9);
-    const time = SKY_FILES[st.time] ? st.time : 'dusk';
-    loadHDR(this.renderer, SKY_FILES[time]).then((sky) => { if (sky && this.settings.time === st.time) this.applyPhotoSky(sky, time); });
-  }
-
-  /** Swaps the procedural sky for the photographed one and matches sun + haze to it. */
-  applyPhotoSky(sky, time) {
-    const st = this.settings;
-    const s = this.scene;
-    const L = { dusk: { bg: 0.9, env: 1.0, hemi: 0.25, sun: 2.4 }, day: { bg: 0.95, env: 1.25, hemi: 0.7, sun: 3.0 }, night: { bg: 0.6, env: 0.7, hemi: 0.6, sun: 0.5 } }[time];
-    const p = TIME_PRESETS[time];
-    this.sky.mesh.visible = false;
-    s.background = sky.background;
-    s.environment = sky.env;
-    const dull = st.weather === 'clear' ? 1 : 0.55;
-    s.backgroundIntensity = L.bg * dull;
-    s.backgroundBlurriness = st.weather === 'fog' ? 0.4 : 0;
-    s.environmentIntensity = L.env * (st.weather === 'clear' ? 1 : 0.7);
-    this.hemi.intensity = L.hemi;
-    this.sun.intensity = L.sun * dull;
-    if (sky.peak > 8) {
-      this.sunDir.copy(sky.sunDir);
-      this.sunDir.y = Math.max(0.16, this.sunDir.y);
-      this.sunDir.normalize();
-    }
-    this.fog.color.copy(sky.horizon).multiplyScalar(dull * (time === 'night' ? 0.6 : 0.85));
-    if (time === 'night') this.fog.color.set(p.fog);
-  }
+  applyEnvironment() { applyEnvironment(this); }
 
   applyQuality() {
     const q = this.settings.quality;
     this.sun.castShadow = q !== 'low';
     if (this.city && this.city.street) this.city.street.setEnabled(q !== 'low');
-    this.sun.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+    this.sun.shadow.mapSize.set(q === 'high' ? 1536 : 1024, q === 'high' ? 1536 : 1024);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
   }
 
@@ -156,14 +137,34 @@ export class Game {
     this.audio.playMusic(MODES.find((m) => m.id === modeId).music);
   }
 
+  /**
+   * Stages the opening scene behind the loading bar and draws it once. Without this the first
+   * frame after Launch has to build the shaders for shadows, crowds, traffic, street props,
+   * drones and effects itself, and the page freezes while it does.
+   */
+  async warmUp() {
+    this.start('free', 'veteran', this.player.def);
+    await this.city.street?.ready;
+    const ahead = (x, y, z) => this.player.pos.clone().add(new THREE.Vector3(x, y, z));
+    this.enemies.spawnDrone(ahead(-6, 6, -25), false, this.diff);
+    this.enemies.spawnDrone(ahead(6, 8, -30), true, this.diff);
+    this.rings.build(this.player.pos, this.player.yaw, 3, 8, this.city);
+    this.fx.explosion(ahead(0, 3, -20), 1);
+    this.update(1 / 30);
+    await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+    this.renderer.render(this.scene, this.camera); // shadow shaders and uploads only happen on a real draw
+    this.stop();
+  }
+
   clearWorld() {
+    for (const move of this.moves) move.reset();
     this.enemies.clear();
     this.proj.clear();
     this.pickups.clear();
     this.rings.clear();
     this.fx.clear();
     this.shield.reset();
-    for (const person of this.city.people?.people || []) person.down = person.flee = null;
+    for (const person of [...(this.city.people?.people || []), ...(this.city.people?.life.people || [])]) person.down = person.flee = null;
   }
 
   stop() {
@@ -219,13 +220,15 @@ export class Game {
     this.clock += dt;
     const P = this.player;
 
+    for (const move of this.moves) move.before(dt, this.input);
     if (this.freezePlayer) {
       P.vel.set(0, 0, 0);
       const fwd = this.input.forward; // allow look only
       P.update(dt, { ...stubInput, takeLook: () => this.input.takeLook() }, this.city, this.settings);
     } else {
-      P.update(dt, this.input, this.city, this.settings);
+      P.update(dt, this.moves.some((m) => m.locked) ? this.still : this.input, this.city, this.settings);
     }
+    for (const move of this.moves) move.after(dt);
 
     this.updateCamera(dt);
     if (!this.freezePlayer) this.updateWeapons(dt);
@@ -259,11 +262,11 @@ export class Game {
     this.sky.follow(this.camera);
     // keep the shadow frustum on the player
     // moved in whole shadow-map texels, so that shadow edges hold still instead of shimmering
-    const texel = 320 / this.sun.shadow.mapSize.x;
+    const texel = (SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
     const across = _r.crossVectors(this.sunDir, UP).normalize(), along = _w.crossVectors(across, this.sunDir);
     const a = P.pos.dot(across), b = P.pos.dot(along);
     _v.copy(P.pos).addScaledVector(across, Math.round(a / texel) * texel - a).addScaledVector(along, Math.round(b / texel) * texel - b);
-    this.sun.shadow.autoUpdate = P.pos.y < 180;
+    this.sun.shadow.autoUpdate = P.pos.y < 260;
     this.sun.position.copy(_v).addScaledVector(this.sunDir, 600);
     this.sun.target.position.copy(_v);
 
@@ -330,6 +333,7 @@ export class Game {
       if (dot > bestDot) { bestDot = dot; best = e; }
       if (dot > lockDot && d < 450) { lockDot = dot; lock = e; }
     }
+    if (this.melee.focus) lock = this.melee.focus; // Tab holds its choice
     if (lock !== this.lock) { if (lock) this.audio.lock(); this.lock = lock; }
     if (best) {
       // lead the target so bolts arrive where it will be
@@ -358,12 +362,12 @@ export class Game {
     const P = this.player;
     const inp = this.input;
     this.fireCd -= dt;
-    this.missileCd -= dt;
+    this.missileCd = Math.max(this.missileCd - dt, this.abilities.cd.salvo); // the HUD's missile light
     const aim = this.computeAim();
     this.aim = aim;
     if (!P.alive) return;
     P.model.root.updateMatrixWorld(true);
-    if (inp.fire && this.fireCd <= 0 && P.energy >= 0.5) {
+    if (inp.fire && this.fireCd <= 0 && P.energy >= 0.5 && !this.abilities.carrying) {
       this.fireCd = P.stats.fireRate;
       P.energy = Math.max(0, P.energy - 0.4);
       this.hand ^= 1;

@@ -78,9 +78,9 @@ function foliage(blobs, perBlob, size, seed) {
 }
 
 /** A lumpy smooth shape standing in for the leaves at a distance. */
-function distant(blobs) {
+function distant(blobs, detail = 1) {
   const parts = blobs.map(([x, y, z, r]) => {
-    const g = new THREE.IcosahedronGeometry(r, 1);
+    const g = new THREE.IcosahedronGeometry(r, detail);
     const p = g.attributes.position, v = new THREE.Vector3(), normals = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
@@ -125,21 +125,21 @@ export function treeKit() {
   const birch = [[0, 6.4, 0, 1.05], [0.6, 5.4, 0.2, 1], [-0.6, 5.0, -0.3, 0.95], [0.1, 4.4, 0.7, 0.8], [0, 7.5, 0, 0.7]];
   const species = [
     {
-      near: foliage(oak, 34, 1.25, 5), far: distant(oak), leaf: broad, bark: barkMat,
+      near: foliage(oak, 34, 1.25, 5), far: distant(oak), speck: distant(oak, 0), leaf: broad, bark: barkMat,
       trunk: wood({ base: 0.34, top: [0, 4.4, 0] }, [
         [[0, 2.6, 0], [1.5, 4.5, 0.4], 0.17], [[0, 2.9, 0], [-1.4, 4.7, -0.5], 0.17], [[0, 3.2, 0], [0.3, 4.4, 1.4], 0.13],
         [[0, 3.3, 0], [-0.2, 4.6, -1.4], 0.13], [[0, 4.2, 0], [0.2, 6.4, -0.2], 0.14],
       ]),
     },
     {
-      near: foliage(pine, 34, 1.1, 9), far: distant(pine.map(([x, y, z, r]) => [x, y, z, r * 0.95])), leaf: needle, bark: barkMat,
+      near: foliage(pine, 34, 1.1, 9), far: distant(pine.map(([x, y, z, r]) => [x, y, z, r * 0.95])), speck: distant(pine, 0), leaf: needle, bark: barkMat,
       trunk: wood({ base: 0.28, top: [0, 6.6, 0] }, [2.4, 3.5, 4.6].flatMap((y, i) => [0, 1, 2, 3].map((k) => {
         const a = k * Math.PI / 2 + i * 0.7, r = 1.5 - i * 0.35;
         return [[0, y, 0], [Math.cos(a) * r, y - 0.25, Math.sin(a) * r], 0.07];
       }))),
     },
     {
-      near: foliage(birch, 30, 0.95, 13), far: distant(birch), leaf: broad, bark: paleBark,
+      near: foliage(birch, 30, 0.95, 13), far: distant(birch), speck: distant(birch, 0), leaf: broad, bark: paleBark,
       trunk: wood({ base: 0.22, top: [0, 6.8, 0] }, [
         [[0, 3.6, 0], [0.7, 5.4, 0.2], 0.09], [[0, 3.2, 0], [-0.6, 5, -0.3], 0.09], [[0, 3, 0], [0.1, 4.4, 0.7], 0.07],
       ]),

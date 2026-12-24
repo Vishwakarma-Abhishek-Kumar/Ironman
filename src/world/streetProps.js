@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Photo-scanned street furniture from Poly Haven (CC0). Only the nearest copies of each
 // model are drawn, so the detail costs the same however large the city is.
@@ -90,7 +91,7 @@ export class StreetProps {
           }
           if (rnd() < 0.5) put('manhole', -30 + rnd() * 60, 7 + rnd() * 2, rnd() * 6.28);
           if (rnd() < 0.08) { const t = -30 + rnd() * 10; put('barrier', t, 1.2, face); put('barrier', t + 1.8, 1.2, face); }
-          for (const t of [-13, -1, 11, 23]) if (rnd() < 0.2) put('car', t + rnd() * 3, 2.6, along + (rnd() < 0.5 ? 0 : Math.PI));
+          for (const t of [-13, -1, 11, 23]) if (rnd() < 0.42) put('car', t + rnd() * 3, 2.6, along + (rnd() < 0.5 ? 0 : Math.PI));
         }
       }
     }
@@ -104,9 +105,28 @@ export class StreetProps {
     if (on && !this.loading) this.load();
   }
 
+  /** A post and lantern that only the sun sees; it shares the lamps' positions. */
+  lampShadow(parts, capacity) {
+    const box = new THREE.Box3();
+    for (const { geometry } of parts) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
+    const h = box.max.y;
+    const shape = mergeGeometries([
+      new THREE.CylinderGeometry(0.07, 0.11, h, 5).translate(0, h / 2, 0),
+      new THREE.BoxGeometry(0.42, 0.5, 0.42).translate(0, h - 0.35, 0),
+    ]);
+    const m = new THREE.InstancedMesh(shape, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), capacity);
+    m.count = 0;
+    m.frustumCulled = false;
+    m.castShadow = true;
+    m.visible = this.enabled;
+    this.group.add(m);
+    return m;
+  }
+
   load() {
     this.loading = true;
-    for (const [kind, def] of Object.entries(KINDS)) {
+    // `ready` lets the loading screen wait for the models before it builds their shaders
+    this.ready = Promise.all(Object.entries(KINDS).map(([kind, def]) =>
       loadParts(def.model, def.keep).then((parts) => {
         // a glowing bulb inside each lantern, lit by the same material as the city's night lights
         if (kind === 'lamp') parts.push({ geometry: new THREE.SphereGeometry(0.09, 8, 6).translate(0, 3.42, 0), material: this.lamps.material });
@@ -120,10 +140,13 @@ export class StreetProps {
           this.group.add(m);
           return m;
         });
-        if (kind === 'lamp') for (const m of this.lamps.replaces) m.visible = !this.enabled;
+        if (kind === 'lamp') {
+          for (const m of this.meshes.lamp) m.castShadow = false;
+          this.meshes.lamp.push(this.lampShadow(parts, def.capacity));
+          for (const m of this.lamps.replaces) m.visible = !this.enabled;
+        }
         this.last.x = 1e9;
-      }).catch((err) => console.warn('Street model failed to load', def.model, err));
-    }
+      }).catch((err) => console.warn('Street model failed to load', def.model, err))));
   }
 
   update(focus) {

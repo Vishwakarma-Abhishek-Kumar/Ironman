@@ -60,7 +60,7 @@ export class HangarScene {
       t.position.set(Math.cos(a) * 1.72, 0.29, Math.sin(a) * 1.72); t.rotation.y = -a; this.ticks.add(t);
     }
 
-    // Backdrop: hexagonal frame + vertical light bars (hidden while a suit-up camera circles behind it)
+    // Backdrop: a single hexagonal frame (hidden while a suit-up camera circles behind it)
     const back = (this.backdrop = new THREE.Group()); s.add(back);
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x121b27, metalness: 0.8, roughness: 0.35 });
     const hex = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.12, 8, 6), frameMat);
@@ -68,19 +68,6 @@ export class HangarScene {
     const hexGlow = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.02, 6, 6), this.ringMat);
     hexGlow.position.copy(hex.position); hexGlow.rotation.z = Math.PI / 6; back.add(hexGlow);
     this.hexGlow = hexGlow;
-    const barMat = new THREE.MeshBasicMaterial({ color: glowColor(0x9fdcff, 0.9) });
-    for (let i = -6; i <= 6; i++) {
-      if (Math.abs(i) < 2) continue;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 5 + Math.abs(i) * 0.3, 0.05), barMat);
-      bar.position.set(i * 1.25, 3, -6 - Math.abs(i) * 0.2); back.add(bar);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 7, 0.2), frameMat);
-      panel.position.set(i * 1.25 + 0.62, 3.5, -6.2 - Math.abs(i) * 0.2); back.add(panel);
-    }
-    const amberMat = new THREE.MeshBasicMaterial({ color: glowColor(0xffb347, 1.2) });
-    for (const sx of [-1, 1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 14), amberMat);
-      strip.position.set(sx * 4.2, 0.02, 1); stage.add(strip);
-    }
     // soft pool of colour behind the close-up, so the silhouette reads against the dark
     const halo = document.createElement('canvas'); halo.width = halo.height = 256;
     const hg = halo.getContext('2d');
@@ -157,9 +144,16 @@ export class HangarScene {
     const c = show.run.camera(show.t), aspect = innerWidth / innerHeight;
     const d = c.dist * (aspect < 0.8 ? 1.75 : aspect < 1.2 ? 1.25 : 1);
     if (this.camera.fov !== 32) { this.camera.fov = 32; this.camera.updateProjectionMatrix(); }
-    this.camera.position.set(Math.sin(c.az) * d, Math.max(0.12, c.y + c.el * c.dist) + 0.29, Math.cos(c.az) * d);
-    this.camera.lookAt(0, c.y + 0.29, 0);
+    const lift = this.phoneLift();
+    this.camera.position.set(Math.sin(c.az) * d, Math.max(0.12, c.y + c.el * c.dist) + 0.29 - lift, Math.cos(c.az) * d);
+    this.camera.lookAt(0, c.y + 0.29 - lift, 0);
     if (show.t >= show.total) this.stopSuitUp();
+  }
+
+  /** Upright phones dock the panels along the bottom, so the suit sits higher in the frame. */
+  phoneLift() {
+    if (innerWidth / innerHeight >= 0.8) return 0;
+    return (this.layout === 'menu' ? 0.3 : 0.85) * (this.def?.build.scale || 1);
   }
 
   setSuit(def) {
@@ -218,12 +212,13 @@ export class HangarScene {
     const aspect = innerWidth / innerHeight;
     const narrow = aspect < 1.1;
     const height = 0.29 + 1.0 * sc;
-    const dist = (hero ? 5.1 * sc * (narrow ? 1.35 : 1) : (5.6 + (sc - 1) * 4.2) * (narrow ? 1.55 : 1)) * this.zoom;
+    const dist = (hero ? 5.1 * sc * (aspect < 0.8 ? 1.75 : narrow ? 1.35 : 1) : (5.6 + (sc - 1) * 4.2) * (narrow ? 1.55 : 1)) * this.zoom;
     // the menu puts the suit right of centre, in proportion to the frame width, clear of the text
-    const shift = hero ? -dist * 0.268 * aspect * (narrow ? 0.5 : 0.16) : (narrow ? 0.35 : 0);
+    const shift = hero ? -dist * 0.268 * aspect * (aspect < 0.8 ? 0 : narrow ? 0.5 : 0.16) : 0;
     this.offsetX = damp(this.offsetX, shift, 4, dt);
-    this.camera.position.set(this.offsetX, height + 0.35 * sc, dist);
-    this.camera.lookAt(this.offsetX, height + (hero ? -0.12 : 0.05) * sc, 0);
+    const lift = this.phoneLift();
+    this.camera.position.set(this.offsetX, height + 0.35 * sc - lift, dist);
+    this.camera.lookAt(this.offsetX, height + (hero ? -0.12 : 0.05) * sc - lift, 0);
   }
 
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }

@@ -13,7 +13,7 @@ export class Hud {
       mode: $('hudMode'), obj: $('hudObj'), score: $('hudScore'), combo: $('hudCombo'), timer: $('hudTimer'), sub: $('hudSub'),
       suit: $('hudSuit'), hpFill: $('hpFill'), hpText: $('hpText'), enFill: $('enFill'), enText: $('enText'),
       speed: $('hudSpeed'), alt: $('hudAlt'), boost: $('wpnBoost'), missile: $('wpnMissile'),
-      banner: $('banner'), vignette: $('vignette'), fps: $('fps'), lockHint: $('lockHint'),
+      banner: $('banner'), vignette: $('vignette'), lockHint: $('lockHint'),
     };
     this.hpBar = this.el.hpFill.closest('.bar');
     this.overlay = $('overlay');
@@ -25,7 +25,6 @@ export class Hud {
     this.hitT = 0;
     this.killT = 0;
     this.pops = [];
-    this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0;
     this.resize();
   }
 
@@ -112,9 +111,6 @@ export class Hud {
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.el.banner.classList.remove('show'); }
     this.hitT -= dt; this.killT -= dt;
 
-    // FPS
-    this.fpsT += dt; this.fpsN++;
-    if (this.fpsT > 0.5) { if (game.settings.showFps) this.el.fps.textContent = `${Math.round(this.fpsN / this.fpsT)} FPS`; else this.el.fps.textContent = ''; this.fpsT = 0; this.fpsN = 0; }
 
     const inp = game.input;
     let hint = '';

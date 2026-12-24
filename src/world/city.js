@@ -4,6 +4,10 @@ import { loadTex, loadImage } from './assets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Traffic, plantTrees } from './props.js';
 import { Crowd } from './people.js';
+import { makeWindowMaterial } from './facade.js';
+import { makeGroundMaterial } from './ground.js';
+import { makeWaterMaterial } from './water.js';
+import { StreetLife } from './streetlife.js';
 import { Solids } from './solids.js';
 import { StreetProps } from './streetProps.js';
 import { Tiled } from './tiles.js';
@@ -11,6 +15,7 @@ import { matrix, buildDressing, buildBridges, buildClockTower, buildStadium, bui
 import { Outskirts } from './outskirts.js';
 import { parkedCars } from './vehicles.js';
 import { makeKit, Sink, building, house } from './buildings.js';
+import { buildPlazas } from './plazas.js';
 
 export const PITCH = 104;      // block + road
 export const BLOCK = 80;
@@ -49,159 +54,6 @@ export function districtAt(x, z) {
   if (z < -620) return 'park';
   if (x > 720) return 'harbour';
   return Math.hypot(x, z) < 560 ? 'downtown' : 'midtown';
-}
-
-const WINDOW_SHADER_VERT_HEAD = /* glsl */`
-varying vec3 vWPos;
-varying vec3 vWNormal;
-varying vec2 vSeed;
-`;
-const WINDOW_SHADER_FRAG_HEAD = /* glsl */`
-varying vec3 vWPos;
-varying vec3 vWNormal;
-varying vec2 vSeed;
-uniform float uNight;
-uniform vec3 uWinA;
-uniform vec3 uWinB;
-uniform sampler2D uWallMap;
-uniform sampler2D uWallRough;
-float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
-float gWin = 0.0;
-float gWallRough = 0.85;
-`;
-
-function makeWindowMaterial(uniforms) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 });
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = WINDOW_SHADER_VERT_HEAD + shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `#include <project_vertex>
-      vec4 wp4 = vec4(transformed, 1.0);
-      vec3 wn = objectNormal;
-      #ifdef USE_INSTANCING
-        wp4 = instanceMatrix * wp4;
-        wn = mat3(instanceMatrix) * wn;
-        vSeed = instanceMatrix[3].xz;
-      #else
-        vSeed = vec2(0.0);
-      #endif
-      wp4 = modelMatrix * wp4;
-      vWPos = wp4.xyz;
-      vWNormal = normalize(mat3(modelMatrix) * wn);`
-    );
-    shader.fragmentShader = WINDOW_SHADER_FRAG_HEAD + shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      vec3 glowAdd = vec3(0.0);
-      {
-        float side = 1.0 - step(0.5, abs(vWNormal.y));
-        float hc = abs(vWNormal.x) > 0.5 ? vWPos.z : vWPos.x;
-        float kind = h21(floor(vSeed * 0.37) + 1.7);           // façade style per building
-        float curtain = step(0.6, kind);                         // glass curtain wall
-        float cw = mix(3.3, 1.9, curtain);
-        vec2 g = vec2(hc / cw, (vWPos.y - 1.0) / 3.9);
-        vec2 cell = floor(g);
-        vec2 f = fract(g);
-        float mx = mix(0.2, 0.04, curtain), my0 = mix(0.24, 0.1, curtain), my1 = mix(0.8, 0.97, curtain);
-        vec2 aa = fwidth(g);
-        float wx = smoothstep(mx - aa.x, mx + aa.x, f.x) - smoothstep(1.0 - mx - aa.x, 1.0 - mx + aa.x, f.x);
-        float wy = smoothstep(my0 - aa.y, my0 + aa.y, f.y) - smoothstep(my1 - aa.y, my1 + aa.y, f.y);
-        float win = wx * wy * step(1.0, cell.y);
-        // far away the grid is smaller than a pixel: fade to its average to avoid shimmer
-        float farMix = clamp(max(aa.x, aa.y) * 2.2 - 0.3, 0.0, 1.0);
-        win = mix(win, (1.0 - 2.0 * mx) * (my1 - my0), farMix) * side;
-        gWin = win;
-
-        vec2 wuv = vec2(hc, vWPos.y) / 9.0;
-        vec3 wallTex = texture2D(uWallMap, side > 0.5 ? wuv : vWPos.xz / 9.0).rgb;
-        gWallRough = texture2D(uWallRough, wuv).g;
-        vec3 wall = diffuseColor.rgb * (0.45 + wallTex * 1.25);
-        // floor slabs, sill shadow and grime near the street
-        wall *= 1.0 - 0.3 * side * (1.0 - step(0.07, f.y)) * (1.0 - farMix);
-        wall *= mix(0.55, 1.0, smoothstep(0.0, 18.0, vWPos.y));
-        if (side < 0.5) wall = vec3(0.09, 0.095, 0.1) * (0.6 + wallTex);
-        float lintel = smoothstep(my1 - 0.18, my1, f.y);
-        vec3 glass = mix(vec3(0.16, 0.24, 0.32), vec3(0.28, 0.3, 0.3), h21(floor(vSeed * 0.11))) * (0.8 + 0.3 * h21(cell + 9.1) * (1.0 - farMix));
-        glass *= 1.0 - 0.45 * lintel * (1.0 - curtain) * (1.0 - farMix);
-        diffuseColor.rgb = mix(wall, glass, win);
-
-        float r = h21(cell + vSeed * 0.173 + vWNormal.xz * 7.0);
-        float lit = step(0.72, r);
-        vec3 wc = mix(uWinA, uWinB, step(0.72, h21(cell * 1.31 + vSeed)));
-        float blind = 0.55 + 0.45 * smoothstep(0.15, 0.85, f.y);
-        float litAmt = mix(lit * blind * (0.25 + 0.75 * h21(cell + 3.7)), 0.15, farMix);
-        glowAdd = wc * win * litAmt * max(uNight - 0.15, 0.0) * 1.1;
-        float lobby = side * (1.0 - step(3.8, vWPos.y)) * step(0.5, vWPos.y) * step(0.12, fract(hc / 4.5));
-        glowAdd += uWinA * lobby * uNight * 0.22;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.07), lobby);
-        gWin = max(gWin, lobby);
-      }`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      roughnessFactor = mix(clamp(gWallRough * 1.15, 0.5, 1.0), 0.07, gWin);`)
-      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-      metalnessFactor = mix(0.0, 0.85, gWin);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += glowAdd;`);
-  };
-  return mat;
-}
-
-/** Sidewalk and lane markings painted over photographed asphalt; one tile = one city block + road. */
-function roadTexture(asphalt) {
-  const S = 2048;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  const px = S / PITCH;
-  const road = (ROAD / 2) * px;
-  const fill = (x, y, w, h, tint, mode = 'multiply') => {
-    g.globalCompositeOperation = mode; g.fillStyle = tint; g.fillRect(x, y, w, h);
-    g.globalCompositeOperation = 'source-over';
-  };
-  if (asphalt) {
-    const tile = 6 * px;
-    for (let x = 0; x < S; x += tile) for (let y = 0; y < S; y += tile) g.drawImage(asphalt, x, y, tile, tile);
-  } else { g.fillStyle = '#3a3d42'; g.fillRect(0, 0, S, S); }
-  // sidewalk paving
-  const inner = S - road * 2;
-  g.fillStyle = '#8f8d87'; g.fillRect(road, road, inner, inner);
-  for (let i = 0; i < 14000; i++) {
-    const v = 110 + Math.random() * 60;
-    g.fillStyle = `rgba(${v},${v - 2},${v - 8},0.35)`;
-    g.fillRect(road + Math.random() * inner, road + Math.random() * inner, 3, 3);
-  }
-  g.strokeStyle = 'rgba(40,40,40,0.35)'; g.lineWidth = 1.5;
-  for (let v = road; v <= S - road; v += 2 * px) {
-    g.beginPath(); g.moveTo(v, road); g.lineTo(v, S - road); g.stroke();
-    g.beginPath(); g.moveTo(road, v); g.lineTo(S - road, v); g.stroke();
-  }
-  // block interior paving
-  const sw = 4.5 * px;
-  fill(road + sw, road + sw, S - (road + sw) * 2, S - (road + sw) * 2, '#a9a7a2');
-  // kerb
-  g.strokeStyle = '#c4c2bc'; g.lineWidth = 0.35 * px; g.strokeRect(road, road, inner, inner);
-  // gutters
-  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 0.6 * px; g.strokeRect(road - 0.45 * px, road - 0.45 * px, inner + 0.9 * px, inner + 0.9 * px);
-  // centre double line + lane dashes (tile edges are road centre lines)
-  g.fillStyle = 'rgba(214,170,60,0.9)';
-  const lw = 0.14 * px;
-  const a0 = road + 4 * px, len = S - a0 * 2;
-  for (const o of [0.18 * px, S - 0.18 * px - lw]) { g.fillRect(a0, o, len, lw); g.fillRect(o, a0, lw, len); }
-  g.fillStyle = 'rgba(225,225,220,0.8)';
-  for (let v = a0; v < S - a0 - 3 * px; v += 7 * px) {
-    for (const o of [6 * px, S - 6 * px - lw]) { g.fillRect(v, o, 3 * px, lw); g.fillRect(o, v, lw, 3 * px); }
-  }
-  // zebra crossings
-  for (let t = 1; t < road - 0.6 * px; t += 1.5 * px) {
-    for (const x of [road + 0.4 * px, S - road - 3.4 * px]) {
-      g.fillRect(x, t, 3 * px, 0.7 * px); g.fillRect(x, S - t - 0.7 * px, 3 * px, 0.7 * px);
-      g.fillRect(t, x, 0.7 * px, 3 * px); g.fillRect(S - t - 0.7 * px, x, 0.7 * px, 3 * px);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
 }
 
 export class City {
@@ -392,13 +244,7 @@ export class City {
     const g = this.group;
 
     // Ground: road surface mapped by world position, so it lines up across the river and bridges
-    const tex = roadTexture(await loadImage('asphalt_02_diff_1k'));
-    const detail = PITCH / 6;
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: tex, roughness: 1, metalness: 0,
-      normalMap: loadTex('asphalt_02_nor_gl_1k', { repeat: detail }), normalScale: new THREE.Vector2(0.7, 0.7),
-      roughnessMap: loadTex('asphalt_02_rough_1k', { repeat: detail }),
-    });
+    const groundMat = await makeGroundMaterial(PITCH, ROAD);
     this.groundMat = groundMat;
     const road = (x0, x1, z0, z1, segments = 1) => {
       const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, segments).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
@@ -415,6 +261,7 @@ export class City {
     const edge = HALF; // the outskirts carry the streets on from here
     road(-edge, RIVER_MIN, -edge, edge);
     road(RIVER_MAX, edge, -edge, edge);
+    road(edge, SHORE - 13, -edge, edge); // paved through to the harbour front
     const lines = Array.from({ length: N + 1 }, (_, k) => this.roadLine(k));
     for (const line of lines) road(RIVER_MIN, RIVER_MAX, line - ROAD / 2, line + ROAD / 2, 40);
 
@@ -428,7 +275,7 @@ export class City {
       return land;
     });
 
-    this.water = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: 0x0b2236, roughness: 0.12, metalness: 0.6 }));
+    this.water = new THREE.Mesh(flat, makeWaterMaterial());
     this.water.position.y = -1.2;
     g.add(this.water);
     this.river = new THREE.Mesh(flat, this.water.material);
@@ -565,7 +412,7 @@ export class City {
     // Antennas + blinking beacons
     const antMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.4, 1, 5).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x777b80, metalness: 0.7, roughness: 0.4 }), antennas.length);
     this.beaconMat = new THREE.MeshBasicMaterial({ color: glowColor(0xff2a2a, 3) });
-    const beacons = new THREE.InstancedMesh(new THREE.SphereGeometry(0.9, 8, 6), this.beaconMat, antennas.length);
+    const beacons = new THREE.InstancedMesh(new THREE.SphereGeometry(0.4, 8, 6), this.beaconMat, antennas.length);
     antennas.forEach(([x, y, z, h], k) => {
       m4.compose(ps.set(x, y, z), q, sc.set(1, h, 1)); antMesh.setMatrixAt(k, m4);
       m4.compose(ps.set(x, y + h, z), q, sc.set(1, 1, 1)); beacons.setMatrixAt(k, m4);
@@ -577,18 +424,13 @@ export class City {
     const slab = new THREE.PlaneGeometry(BLOCK - 8, BLOCK - 8).rotateX(-Math.PI / 2);
     const above = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
     const grass = new THREE.MeshStandardMaterial({ color: 0x24432b, roughness: 1, ...above });
-    const paving = new THREE.MeshStandardMaterial({
-      color: 0xd6d0c4, roughness: 0.95, metalness: 0, ...above,
-      map: loadTex('asphalt_02_diff_1k', { srgb: true, repeat: 14 }),
-      normalMap: loadTex('asphalt_02_nor_gl_1k', { repeat: 14 }), normalScale: new THREE.Vector2(0.4, 0.4),
-    });
-    for (const [material, list] of [[grass, this.parks.filter((p) => !p.plaza && !p.square)], [paving, this.parks.filter((p) => p.plaza || p.square)]]) {
-      const mesh = new THREE.InstancedMesh(slab, material, list.length);
-      list.forEach((p, i) => mesh.setMatrixAt(i, matrix(p.x, 0.04, p.z)));
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      g.add(mesh);
-    }
+    // plazas and squares show the patterned paving that is part of the street surface
+    const lawns = this.parks.filter((p) => !p.plaza && !p.square);
+    const lawn = new THREE.InstancedMesh(slab, grass, lawns.length);
+    lawns.forEach((p, i) => lawn.setMatrixAt(i, matrix(p.x, 0.04, p.z)));
+    lawn.receiveShadow = true;
+    lawn.computeBoundingSphere();
+    g.add(lawn);
     this.plaza = this.parks.find((p) => p.plaza);
     // flat inlay, so feet are never buried in it
     const ring = new THREE.Mesh(new THREE.RingGeometry(15.75, 16.25, 96), new THREE.MeshBasicMaterial({ color: glowColor(0x3fe0ff, 1.1) }));
@@ -645,6 +487,7 @@ export class City {
     progress(0.75, 'STARTING TRAFFIC');
     await tick();
     this.buildTraffic();
+    buildPlazas(this);
 
     progress(0.9, 'CALIBRATING SENSORS');
     await tick();
@@ -660,38 +503,47 @@ export class City {
     this.buildMinimapImage();
   }
 
+  // the tallest tower in town: setbacks stacked on a podium, faced like every other building
   buildSpire(cx, cz) {
     const g = this.group;
     const H = 400;
-    const mat = new THREE.MeshStandardMaterial({ color: 0x56687c, metalness: 0.85, roughness: 0.42 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(16, 28, 60, 6), mat);
-    base.position.set(cx, 30, cz); base.castShadow = true; g.add(base);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(5, 15, H - 60, 6), mat);
-    shaft.position.set(cx, 60 + (H - 60) / 2, cz); shaft.castShadow = true; g.add(shaft);
-    const bandMat = new THREE.MeshBasicMaterial({ color: glowColor(0x3fe0ff, 2.6) });
-    this.spireBands = [];
-    for (let i = 0; i < 7; i++) {
-      const y = 80 + i * 45;
-      const r = 15 - (y - 60) / (H - 60) * 10 + 0.4;
-      const band = new THREE.Mesh(new THREE.TorusGeometry(r, 0.5, 6, 6), bandMat);
-      band.rotation.x = Math.PI / 2; band.rotation.z = Math.PI / 6;
-      band.position.set(cx, y, cz); g.add(band); this.spireBands.push(band);
+    const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const octagon = new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0);
+    // [shape, width, from, to]
+    const tiers = [[box, 52, 0, 26], [box, 40, 26, 60], [octagon, 26, 60, 200], [octagon, 19, 200, 290], [octagon, 14, 290, 355], [octagon, 9, 355, H]];
+    const m4 = new THREE.Matrix4(), stone = new THREE.Color(0xc2b8a3);
+    for (const shape of [box, octagon]) {
+      const own = tiers.filter((t) => t[0] === shape);
+      const mesh = new THREE.InstancedMesh(shape, this.winMat, own.length);
+      own.forEach(([, w, y0, y1], i) => {
+        mesh.setMatrixAt(i, m4.makeScale(w, y1 - y0, w).setPosition(cx, y0, cz));
+        mesh.setColorAt(i, stone);
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      g.add(mesh);
     }
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(5, 50, 6), mat);
-    tip.position.set(cx, H + 25, cz); g.add(tip);
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.5, 12, 8), bandMat);
-    beacon.position.set(cx, H + 52, cz); g.add(beacon);
+    for (const [, w, y0, y1] of tiers) this.addBox(cx - w / 2, cx + w / 2, cz - w / 2, cz + w / 2, y0, y1);
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(4.5, 26, 8), steel);
+    cap.position.set(cx, H + 13, cz); cap.castShadow = true; g.add(cap);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.7, 30, 6), steel);
+    mast.position.set(cx, H + 38, cz); g.add(mast);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), new THREE.MeshBasicMaterial({ color: glowColor(0xff3a2a, 2) }));
+    beacon.position.set(cx, H + 54, cz); g.add(beacon);
+    this.addBox(cx - 2, cx + 2, cz - 2, cz + 2, H, H + 54);
     this.spire = { x: cx, z: cz, h: H + 50 };
-    this.addBox(cx - 26, cx + 26, cz - 26, cz + 26, 0, 60);
-    this.addBox(cx - 13, cx + 13, cz - 13, cz + 13, 60, 200);
-    this.addBox(cx - 8, cx + 8, cz - 8, cz + 8, 200, H + 50);
-    this.roofs.push({ x: cx, y: 60, z: cz + 22, w: 6, d: 6 });
+    this.roofs.push({ x: cx, y: 60, z: cz + 17, w: 6, d: 4 });
   }
 
   buildTraffic() {
     this.traffic = new Traffic(this.group, { deck: deckAt, N, PITCH, ROAD, HALF });
     const middle = this.spire;
+    const life = new StreetLife(this.group, {
+      PITCH, ROAD, HALF, solids: this.solids, kind: (x, z) => this.blockKind(x, z),
+      dry: (x, z) => !isRiver(x) || deckAt(x, z) > 0,
+    });
     this.people = new Crowd(this.group, {
+      life, deck: deckAt, signal: (c, clock) => this.traffic.signal(c, clock % 26),
       N, PITCH, ROAD, HALF, parks: this.parks, trees: this.treeSpots,
       skip: (x, z) => isRiver(x) || (middle && Math.hypot(x - middle.x, z - middle.z) < 1),
       blocked: (x, z) => this.pointInside({ x, y: 0.9, z }) || this.waterAt(x, z, 0),
@@ -711,6 +563,15 @@ export class City {
       this.addBox(c.x - hx, c.x + hx, c.z - hz, c.z + hz, 0, 1.8);
     }
     this.solidify(this.bridgeLines);
+  }
+
+  /** What stands on the block centred at x, z, for the people who follow the player. */
+  blockKind(x, z) {
+    if (Math.abs(x) < HALF && Math.abs(z) < HALF) {
+      if (isRiver(x) || (this.spire && Math.hypot(x - this.spire.x, z - this.spire.z) < 1)) return null;
+      return this.parks.some((p) => Math.abs(p.x - x) < 1 && Math.abs(p.z - z) < 1) ? 'park' : 'town';
+    }
+    return this.outskirts ? this.outskirts.kindAt(x, z) : undefined;
   }
 
   /** Keeps the land, sea, river and sea wall under the player however far they fly. */
@@ -778,7 +639,6 @@ export class City {
     this.beaconMat.color.setRGB(blink, 0.1 * blink, 0.1 * blink);
     if (this.wheel) this.wheel.rotation.x += dt * 0.08;
     if (this.wheelGlow) this.wheelGlow.material.color.setHSL((t * 0.05) % 1, 0.8, 0.5).multiplyScalar(2.6);
-    if (this.spireBands) this.spireBands.forEach((b, i) => { b.scale.setScalar(1 + Math.sin(t * 2 - i * 0.6) * 0.04); });
   }
 }
 

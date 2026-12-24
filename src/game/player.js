@@ -40,6 +40,8 @@ export class Player {
     this.model = buildSuit(def);
     this.model.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(this.model.root);
+    const model = this.model; // plates arrive later; their shadow then comes from simple stand-ins
+    model.ready.then(() => model.castWithStandIns());
     this.stats = deriveStats(def);
     this.radius = this.stats.radius;
   }
@@ -183,12 +185,7 @@ export class Player {
       this.thrust = clamp(Math.abs(fwdIn) + Math.abs(St) * 0.5 + Math.abs(V) * 0.6, 0, 1);
       this.stride = 0;
 
-      if ((input.rollLeft || input.rollRight) && this.rollCd <= 0 && this.energy >= 6 && !this.powerless) {
-        this.rollDir = input.rollLeft ? -1 : 1;
-        this.rollT = 0.55; this.rollCd = 0.9; this.energy -= 6;
-        this.vel.addScaledVector(_r, this.rollDir * 38);
-        this.audio.roll();
-      }
+      if (input.rollLeft || input.rollRight) this.startRoll(input.rollLeft ? -1 : 1); // the touch button
 
       const water = city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot);
       this.overWater = water;
@@ -300,8 +297,22 @@ export class Player {
     m.animate(this.time, dt, this.fly, this.alive ? this.thrust : 0, this.boosting ? 1 : 0, St, { ground: g, phase: this.walkPhase, stride: this.stride, run: this.running });
   }
 
+  /** A barrel roll, -1 to the left or 1 to the right. False if it cannot start. */
+  startRoll(dir) {
+    if (!this.alive || this.grounded || this.powerless || this.rollCd > 0 || this.energy < 6) return false;
+    this.rollDir = dir;
+    this.rollT = 0.55; this.rollCd = 0.9; this.energy -= 6;
+    this.vel.x += Math.cos(this.yaw) * dir * 38;
+    this.vel.z -= Math.sin(this.yaw) * dir * 38;
+    this.audio.roll();
+    return true;
+  }
+
   damage(amount, from, crash = false) {
     if (!this.alive || amount <= 0) return;
+    // guard, parry and ward fields take their share first
+    if (!crash && this.absorb) amount = this.absorb(amount, from);
+    if (amount <= 0) return;
     if (this.rollT > 0 && !crash) amount *= 0.35;
     this.hp -= amount;
     this.lastHit = this.time;

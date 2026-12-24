@@ -41,28 +41,30 @@
     <aside class="side">
       <div class="title-block">
         <p class="eyebrow">Aerial Response Program</p>
-        <h1 class="wordmark xl">SKY<span>FORGE</span></h1>
+        <h1 class="wordmark xl" aria-label="SKYFORGE">SKY<span>FORGE</span></h1>
         <p class="tagline">Suit up. Hold the skyline.</p>
       </div>
       <nav class="modes" id="modeList"></nav>
       <button class="mode-card hangar-card" id="btnHangar">
-        <span class="mc-icon"><svg viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12"/><path d="M8 21v-7h8v7"/></svg></span>
+        <span class="mc-num mono" id="hangarNum">05</span>
         <span class="mc-text"><b>HANGAR</b><small>Choose and inspect your suit</small></span>
         <span class="mc-badge" id="hangarCount">10</span>
       </button>
     </aside>
 
-    <div class="spec spec-info" aria-live="polite">
-      <p class="spec-tag">Unit profile</p>
-      <h3 id="spName"></h3>
-      <p class="spec-desc" id="spDesc"></p>
-      <dl id="spFacts"></dl>
-    </div>
-    <div class="spec spec-stats">
-      <p class="spec-tag">Performance</p>
-      <div id="spBars"></div>
-      <dl id="spNumbers"></dl>
-    </div>
+    <aside class="dossier" aria-live="polite">
+      <div class="spec-info">
+        <p class="spec-tag"><span>Unit profile</span><em class="mono">Ready</em></p>
+        <h3 id="spName"></h3>
+        <p class="spec-desc" id="spDesc"></p>
+        <dl id="spFacts"></dl>
+      </div>
+      <div class="spec-stats">
+        <p class="spec-tag"><span>Performance</span></p>
+        <div id="spBars"></div>
+        <dl id="spNumbers"></dl>
+      </div>
+    </aside>
 
     <div class="suit-nameplate">
       <button class="arrow" id="menuPrev" aria-label="Previous suit">‹</button>
@@ -70,12 +72,13 @@
         <span class="np-index mono" id="npIndex">01 / 10</span>
         <span class="np-name" id="npName">VANGUARD</span>
         <span class="np-class" id="npClass">BALANCED</span>
+        <span class="np-ticks" id="npTicks" aria-hidden="true"></span>
       </div>
       <button class="arrow" id="menuNext" aria-label="Next suit">›</button>
     </div>
 
     <footer class="menu-foot">
-      <button class="chip" data-open="controls"><kbd>H</kbd><span>Controls</span></button>
+      <button class="chip" data-open="controls"><kbd>H</kbd><span>Manual</span></button>
       <div class="pilot">
         <div class="pilot-row"><span>PILOT LV <b id="pilotLevel">1</b></span><span class="mono" id="pilotXp">0 XP</span></div>
         <div class="xpbar"><i id="xpFill"></i></div>
@@ -88,24 +91,31 @@
     <header class="topbar">
       <button class="chip" id="hangarBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
       <div class="hangar-title">HANGAR</div>
-      <div class="top-actions"><span class="mono dim" id="hangarXp">0 XP</span></div>
+      <div class="wallet"><small>XP to spend</small><b class="mono" id="hangarXp">0</b></div>
     </header>
-    <div class="suit-grid" id="suitGrid"></div>
+    <div class="roster">
+      <p class="spec-tag"><span>Armoury</span><em class="mono" id="hangarOwned"></em></p>
+      <div class="suit-grid" id="suitGrid"></div>
+    </div>
     <div class="suit-info">
-      <p class="eyebrow" id="hClass">BALANCED</p>
-      <h2 id="hName">VANGUARD</h2>
+      <p class="spec-tag"><span id="hClass"></span><em class="mono" id="hState"></em></p>
+      <h2 id="hName"></h2>
       <p class="desc" id="hDesc"></p>
       <div class="statlist" id="hStats"></div>
-      <div class="hangar-actions">
-        <button class="arrow" id="hPrev">‹</button>
-        <button class="btn primary" id="hSelect">SELECT SUIT</button>
-        <button class="arrow" id="hNext">›</button>
-      </div>
+      <dl class="figures" id="hNumbers"></dl>
+      <div class="unlock-meter" id="hMeter" hidden><i></i></div>
       <p class="lock-note" id="hLock"></p>
-      <button class="chip" id="hSuitUp">SKIP SUIT-UP</button>
-      <p class="lock-note" id="hCredit"></p>
+      <div class="hangar-actions">
+        <button class="arrow" id="hPrev" aria-label="Previous suit">‹</button>
+        <button class="btn primary" id="hSelect">SELECT SUIT</button>
+        <button class="arrow" id="hNext" aria-label="Next suit">›</button>
+      </div>
+      <p class="credit" id="hCredit"></p>
     </div>
-    <p class="drag-hint mono" id="hHint">DRAG TO ROTATE</p>
+    <div class="stage-bar">
+      <button class="chip" id="hSuitUp">SKIP SUIT-UP</button>
+      <p class="drag-hint mono" id="hHint">DRAG TO ROTATE</p>
+    </div>
   </section>
 
   <!-- HUD -->
@@ -125,18 +135,17 @@
       <button class="chip icon pause-btn" id="btnPause" title="Pause (P)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
     </div>
     <div class="hud-keys" id="hudKeys" aria-label="Controls">
-      <div><span class="hk-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move · A D turn in flight</span></div>
-      <div><span class="hk-keys"><kbd>Mouse</kbd></span><span>Look and aim</span></div>
+      <div><span class="hk-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
       <div><span class="hk-keys"><kbd>Shift</kbd></span><span>Sprint · Boost</span></div>
-      <div><span class="hk-keys"><kbd>Space</kbd></span><span>Take off · Up</span></div>
-      <div><span class="hk-keys"><kbd>C</kbd></span><span>Down · Land</span></div>
-      <div><span class="hk-keys"><kbd>LMB</kbd></span><span>Repulsor bolts</span></div>
-      <div><span class="hk-keys"><kbd>RMB</kbd></span><span>Missile</span></div>
-      <div><span class="hk-keys"><kbd>Q</kbd><kbd>E</kbd></span><span>Barrel roll</span></div>
+      <div><span class="hk-keys"><kbd>Space</kbd><kbd>C</kbd></span><span>Up · Down</span></div>
+      <div><span class="hk-keys"><kbd>F</kbd></span><span>Thrusters</span></div>
+      <div><span class="hk-keys"><kbd>A</kbd><kbd>A</kbd></span><span>Roll (or D D)</span></div>
+      <div><span class="hk-keys"><kbd>LMB</kbd><kbd>RMB</kbd></span><span>Bolts · Beams</span></div>
+      <div><span class="hk-keys"><kbd>J</kbd><kbd>K</kbd></span><span>Melee · Guard</span></div>
+      <div><span class="hk-keys"><kbd>Q</kbd><kbd>E</kbd></span><span>Shock ring · Dive slam</span></div>
       <div><span class="hk-keys"><kbd>P</kbd></span><span>Pause</span></div>
-      <p><kbd>H</kbd> hide controls</p>
+      <p><kbd>H</kbd> full flight manual</p>
     </div>
-    <div class="hud-keys-off" id="hudKeysOff"><kbd>H</kbd> controls</div>
     <div class="hud-power" id="powerWarn" role="status" hidden></div>
     <div class="hud-bl">
       <div class="hud-suit" id="hudSuit">VANGUARD</div>
@@ -154,8 +163,9 @@
     <div class="banner" id="banner"></div>
     <div class="vignette" id="vignette"></div>
     <div class="lockhint mono" id="lockHint">CLICK TO ENGAGE MOUSE LOOK</div>
-    <div class="fps mono" id="fps"></div>
   </section>
+
+  <div class="fps mono" id="fps" aria-hidden="true"></div>
 
   <!-- TOUCH CONTROLS -->
   <div id="touch">
@@ -199,7 +209,7 @@
           <button class="btn primary" id="pResume">RESUME</button>
           <button class="btn" id="pRestart">RESTART</button>
           <button class="btn" data-open="settings">SETTINGS</button>
-          <button class="btn" data-open="controls">CONTROLS</button>
+          <button class="btn" data-open="controls">FLIGHT MANUAL</button>
           <button class="btn ghost" id="pQuit">END MISSION</button>
         </div>
       </div>
@@ -232,39 +242,26 @@
           <label>Music volume<input type="range" id="sMusic" min="0" max="1" step="0.05" /></label>
           <label>Effects volume<input type="range" id="sSfx" min="0" max="1" step="0.05" /></label>
           <label class="check"><input type="checkbox" id="sInvert" /> Invert vertical look</label>
-          <label class="check"><input type="checkbox" id="sFps" /> Show FPS counter</label>
+          <label class="check"><input type="checkbox" id="sFps" /> Performance readout (F3)</label>
+          <label class="check"><input type="checkbox" id="sKeys" /> Key list during play</label>
         </div>
         <div class="row"><button class="btn ghost" id="sReset">RESET PROGRESS</button><button class="btn primary" data-close>DONE</button></div>
       </div>
     </div>
 
     <div class="modal" id="controls">
-      <div class="panel">
-        <p class="eyebrow">FLIGHT MANUAL</p>
-        <h2>CONTROLS &amp; TRICKS</h2>
-        <div class="ctrl-grid">
-          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Walk / fly, relative to the camera · A D turn in flight</span></div>
-          <div><kbd>Mouse</kbd><span>Look and aim (or steer with the cursor)</span></div>
-          <div><kbd>Shift</kbd><span>Sprint on foot · Boost in the air</span></div>
-          <div><kbd>Space</kbd><span>Take off · Ascend</span></div>
-          <div><kbd>C</kbd><kbd>Ctrl</kbd><span>Descend · Land</span></div>
-          <div><kbd>LMB</kbd><kbd>J</kbd><span>Repulsor bolts</span></div>
-          <div><kbd>RMB</kbd><kbd>F</kbd><span>Homing missile (locks near crosshair)</span></div>
-          <div><kbd>Q</kbd><kbd>E</kbd><span>Barrel roll dodge (in the air)</span></div>
-          <div><kbd>P</kbd><kbd>Esc</kbd><span>Pause</span></div>
-          <div><kbd>H</kbd><span>This screen</span></div>
-        </div>
-        <p class="label">TRICKS</p>
-        <ul class="tips">
-          <li>You start on foot. Press Space to lift off, hold C near the ground to land anywhere, even on rooftops.</li>
-          <li>Hovering, W moves you level. Past ~90 km/h the suit tips into full flight and follows the camera.</li>
-          <li>Barrel rolls make you briefly harder to hit. Time them against incoming fire.</li>
-          <li>Back-to-back kills build a combo multiplier, up to ×5.</li>
-          <li>Destroyed enemies sometimes drop green repair cells.</li>
-          <li>Hitting buildings at speed damages your armor. Brake before tight turns.</li>
-          <li>Touch: left stick moves, drag on the right half to look.</li>
-        </ul>
-        <div class="row"><button class="btn primary" data-close>GOT IT</button></div>
+      <div class="panel manual" role="dialog" aria-labelledby="manualTitle">
+        <header class="manual-head">
+          <div><p class="eyebrow">SKYFORGE</p><h2 id="manualTitle">FLIGHT MANUAL</h2></div>
+          <button class="arrow" data-close aria-label="Close the flight manual">×</button>
+        </header>
+        <nav class="manual-tabs" id="manualTabs" role="tablist"></nav>
+        <div class="manual-body" id="manualBody" role="tabpanel" tabindex="0"></div>
+        <footer class="manual-foot">
+          <span><kbd>←</kbd><kbd>→</kbd> switch page</span>
+          <span><kbd>H</kbd> close</span>
+          <span class="touch-note">Touch: left stick moves, drag the right half to look</span>
+        </footer>
       </div>
     </div>
 

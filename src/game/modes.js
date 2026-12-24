@@ -46,21 +46,22 @@ export class Pickups {
   constructor(scene) {
     this.scene = scene;
     this.list = [];
-    this.shardGeo = new THREE.OctahedronGeometry(1.6, 0);
-    this.shardMat = new THREE.MeshBasicMaterial({ color: glowColor(0x7af0ff, 2.6) });
-    this.repairGeo = new THREE.IcosahedronGeometry(1.2, 0);
-    this.repairMat = new THREE.MeshBasicMaterial({ color: glowColor(0x5cff9d, 2.6) });
-    this.haloGeo = new THREE.TorusGeometry(2.6, 0.12, 6, 32);
-    this.cellGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.7, 12);
-    this.cellMat = new THREE.MeshBasicMaterial({ color: glowColor(0x2f6bff, 3) });
+    this.shardGeo = new THREE.OctahedronGeometry(1.1, 0);
+    this.shardMat = new THREE.MeshBasicMaterial({ color: glowColor(0x1fb8ff, 1.3) });
+    this.repairGeo = new THREE.IcosahedronGeometry(0.9, 0);
+    this.repairMat = new THREE.MeshBasicMaterial({ color: glowColor(0x22e070, 1.3) });
+    this.haloGeo = new THREE.TorusGeometry(1.8, 0.08, 6, 32);
+    this.cellGeo = new THREE.CylinderGeometry(0.4, 0.4, 1.2, 12);
+    this.cellMat = new THREE.MeshBasicMaterial({ color: glowColor(0x2f6bff, 1) });
+    this.capMat = new THREE.MeshBasicMaterial({ color: 0x1b2130 });
     this.powerT = 0;
   }
   add(type, pos) {
     const g = new THREE.Group();
     const [geo, mat] = type === 'repair' ? [this.repairGeo, this.repairMat] : type === 'power' ? [this.cellGeo, this.cellMat] : [this.shardGeo, this.shardMat];
-    const core = new THREE.Mesh(geo, mat);
+    const core = new THREE.Mesh(geo, type === 'power' ? [mat, this.capMat, this.capMat] : mat);
     const halo = new THREE.Mesh(this.haloGeo, mat);
-    if (type === 'power') halo.scale.setScalar(0.6);
+    if (type === 'power') halo.scale.setScalar(0.45);
     g.add(core, halo);
     g.position.copy(pos);
     this.scene.add(g);

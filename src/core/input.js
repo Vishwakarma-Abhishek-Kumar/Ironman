@@ -19,12 +19,19 @@ export class Input {
     this.onLockChange = null;
 
     window.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && this.enabled) e.preventDefault();
+      // Alt is held to drift, so the browser must not act on it with another key either
+      if (this.enabled && (e.altKey || ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code))) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      // a lone Alt would otherwise move focus to the browser's menu
+      if ((e.code === 'AltLeft' || e.code === 'AltRight') && this.enabled) e.preventDefault();
+      this.keys.delete(e.code);
+    });
+    // Ctrl descends and W flies forward, and Ctrl+W closes the tab: ask first while in play
+    window.addEventListener('beforeunload', (e) => { if (this.enabled) e.preventDefault(); });
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseFire = false; this.mouseAlt = false; });
 
     canvas.addEventListener('mousedown', (e) => {
@@ -102,7 +109,7 @@ export class Input {
       b.addEventListener('touchstart', (e) => {
         e.preventDefault(); e.stopPropagation();
         this.t[k] = true; b.classList.add('active');
-        if (k === 'missile') this.altPressed = true;
+        if (k === 'missile') this.pressed.add('TouchMissile');
         if (k === 'roll') this.pressed.add('TouchRoll');
       }, { passive: false });
       const up = (e) => { e.preventDefault(); this.t[k] = false; b.classList.remove('active'); };
@@ -117,12 +124,13 @@ export class Input {
   get strafe() { return (this.down('KeyD', 'ArrowRight') ? 1 : 0) - (this.down('KeyA', 'ArrowLeft') ? 1 : 0) + this.t.mx; }
   get vertical() { return (this.down('Space') || this.t.up ? 1 : 0) - (this.down('KeyC', 'ControlLeft', 'ControlRight') || this.t.down ? 1 : 0); }
   get boost() { return this.down('ShiftLeft', 'ShiftRight') || this.t.boost; }
-  get fire() { return this.mouseFire || this.fireTap || this.down('KeyJ') || this.hit('KeyJ') || this.t.fire; }
+  get fire() { return this.mouseFire || this.fireTap || this.t.fire; }
   /** true when the cursor (not pointer lock) is steering */
   get cursorSteer() { return this.enabled && !this.isTouch && !this.locked && this.mouseInside; }
-  get missile() { return this.altPressed || this.hit('KeyF', 'KeyK'); }
-  get rollLeft() { return this.hit('KeyQ'); }
-  get rollRight() { return this.hit('KeyE') || this.hit('TouchRoll'); }
+  // keys 2 and A A / D D are read by the move modules; these two are the touch buttons
+  get missile() { return this.hit('TouchMissile'); }
+  get rollLeft() { return false; }
+  get rollRight() { return this.hit('TouchRoll'); }
 
   takeLook() { const x = this.lookX, y = this.lookY; this.lookX = 0; this.lookY = 0; return [x, y]; }
   endFrame() { this.pressed.clear(); this.altPressed = false; this.fireTap = false; }

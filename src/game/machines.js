@@ -28,6 +28,61 @@ function profile(points, width, bevel = 0.08) {
   return g.translate(0, 0, -(width / 2 - bevel)).rotateY(-PI / 2);
 }
 
+/** A round bar from point a to point b. */
+function rod(a, b, r, sides = 8) {
+  const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a)), len = d.length();
+  const g = cyl(r, r, len, sides).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP, d.divideScalar(len)));
+  return g.translate(a[0] + (d.x * len) / 2, a[1] + (d.y * len) / 2, a[2] + (d.z * len) / 2);
+}
+
+/** Flat-shaded triangles from a list of corner points. */
+function facets(points) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(points.length * 2), 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A chamfered fuselage through [z, halfWidth, bottom, top] stations, tail first. */
+function hull(stations) {
+  const rings = stations.map(([z, w, b, t]) => {
+    const x = w * 0.65, y = (t - b) * 0.26;
+    return [[x, b], [w, b + y], [w, t - y], [x, t], [-x, t], [-w, t - y], [-w, b + y], [-x, b]].map((p) => [...p, z]);
+  });
+  const out = [], tail = rings[0], nose = rings[rings.length - 1];
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < 8; j++) {
+    const a = rings[i], b = rings[i + 1], k = (j + 1) % 8;
+    out.push(a[j], a[k], b[k], a[j], b[k], b[j]);
+  }
+  for (let j = 1; j < 7; j++) out.push(tail[0], tail[j + 1], tail[j], nose[0], nose[j], nose[j + 1]);
+  return facets(out);
+}
+
+/** One twisted, tapered propeller blade reaching out along +X, faced on both sides. */
+function blade() {
+  const edges = [[0.1, 0.1, 0.3], [0.32, 0.25, 0.3], [0.66, 0.22, 0.2], [0.98, 0.17, 0.13], [1.16, 0.07, 0.1]] // span, chord, pitch
+    .map(([r, c, p]) => [-0.5, 0.5].map((s) => [r, s * c * Math.sin(p), -s * c * Math.cos(p)]));
+  const out = [];
+  for (let i = 0; i < edges.length - 1; i++) {
+    const [a, d] = edges[i], [b, c] = edges[i + 1];
+    out.push(a, b, c, a, c, d, a, c, b, a, d, c);
+  }
+  return facets(out);
+}
+
+/** Box-maps a part in metres, so the panel seams keep one size over the whole airframe. */
+function plate(geometry) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  const { position: p, normal: n, uv } = g.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const x = Math.abs(n.getX(i)), y = Math.abs(n.getY(i)), z = Math.abs(n.getZ(i));
+    const side = x >= y && x >= z, flat = !side && y >= z;
+    uv.setXY(i, (side ? p.getZ(i) : p.getX(i)) * 0.36, (flat ? p.getZ(i) : p.getY(i)) * 0.36);
+  }
+  return g;
+}
+
 /** Armour plating: panel seams, rivets and grime, painted once. */
 function platingTexture() {
   const c = document.createElement('canvas');
@@ -93,6 +148,11 @@ export class MachineKit {
       rubber: metal(0x14151a, 0.9, 0.1),
       glass: metal(0x0b1a26, 0.08, 0.9),
       blur: new THREE.MeshBasicMaterial({ color: 0x9fb4c8, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }),
+      // rotor drones: matte service paint, carbon composite and the smear of a spinning prop
+      paint: metal(0x868e95, 0.62, 0.3, { map }),
+      drab: metal(0x8e8767, 0.66, 0.25, { map }),
+      carbon: metal(0x24272c, 0.52, 0.35),
+      disc: new THREE.MeshBasicMaterial({ color: 0x3a4248, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
       eye: light(0xff2a3a), amber: light(0xff8a1a), green: light(0x3dff7a, 2), thrust: light(0x6fd8ff, 2.2), beacon: light(0xff2a3a, 2.4),
     };
     this.cache = new Map();
@@ -104,7 +164,7 @@ export class MachineKit {
     if (!merged) {
       const by = new Map();
       for (const [m, g] of pieces()) (by.get(m) ?? by.set(m, []).get(m)).push(g.index ? g.toNonIndexed() : g);
-      merged = [...by].map(([m, list]) => ({ material: this.mat[m], geometry: mergeGeometries(list, false), solid: m !== 'blur' }));
+      merged = [...by].map(([m, list]) => ({ material: this.mat[m], geometry: mergeGeometries(list, false), solid: !this.mat[m].transparent }));
       this.cache.set(key, merged);
     }
     const group = new THREE.Group();
@@ -116,58 +176,117 @@ export class MachineKit {
     return group;
   }
 
+  /** A military quadcopter: folding carbon arms, brushless motors, sensor gimbal, skids and guns.
+   *  The heavy one adds coaxial props, rocket pods and a radome. */
   drone(heavy) {
     const g = new THREE.Group(), body = new THREE.Group();
     g.add(body);
-    const skin = heavy ? 'red' : 'gun', lamp = heavy ? 'amber' : 'eye';
+    const skin = heavy ? 'drab' : 'paint', lamp = heavy ? 'amber' : 'eye';
     const hubs = [[-2.05, 1.25], [2.05, 1.25], [-2.05, -1.35], [2.05, -1.35]];
-    body.add(this.part(heavy ? 'heavy' : 'drone', () => {
+    const airframe = this.part(heavy ? 'heavy' : 'drone', () => {
       const list = [
-        // faceted fuselage, spine and belly
-        [skin, profile([[-1.6, -0.25], [-1.35, 0.42], [0.35, 0.55], [1.55, 0.08], [1.3, -0.35], [-0.9, -0.5]], 1.5, 0.14)],
-        ['dark', at(box(0.7, 0.25, 2.1, 0.08), 0, 0.6, -0.35)],
-        ['dark', at(box(1.1, 0.3, 1.5, 0.08), 0, -0.55, -0.2)],
-        ['glass', at(box(0.8, 0.22, 0.7, 0.08), 0, 0.42, 0.75)],
-        // chin sensor ball with the eye
-        ['dark', at(ball(0.46), 0, -0.42, 1.2)],
-        ['steel', at(new THREE.TorusGeometry(0.26, 0.05, 6, 18), 0, -0.42, 1.62)],
-        [lamp, at(ball(0.2), 0, -0.42, 1.62)],
-        // tail: twin canted fins, aerial and exhausts
-        [skin, at(box(0.09, 0.75, 0.6).rotateZ(0.45), -0.72, 0.68, -1.25)],
-        [skin, at(box(0.09, 0.75, 0.6).rotateZ(-0.45), 0.72, 0.68, -1.25)],
-        ['steel', at(cyl(0.025, 0.025, 1, 5), 0.2, 1.15, -0.8)],
-        [lamp, at(ball(0.07, 6, 4), 0.2, 1.68, -0.8)],
-        ['dark', at(tube(0.24, 0.4), -0.34, 0.02, -1.65)], ['thrust', at(tube(0.15, 0.08), -0.34, 0.02, -1.88)],
-        ['dark', at(tube(0.24, 0.4), 0.34, 0.02, -1.65)], ['thrust', at(tube(0.15, 0.08), 0.34, 0.02, -1.88)],
+        // fuselage, belly plate and strapped-on battery
+        [skin, plate(hull([[-1.55, 0.34, -0.18, 0.22], [-1.15, 0.62, -0.36, 0.34], [0.55, 0.68, -0.38, 0.34], [1.15, 0.5, -0.3, 0.24], [1.55, 0.24, -0.16, 0.1]]))],
+        ['carbon', at(box(0.7, 0.08, 1.7), 0, -0.39, -0.25)],
+        ['carbon', at(box(0.8, 0.27, 1.3, 0.08), 0, 0.45, -0.45)],
+        ['steel', at(box(0.86, 0.04, 0.09), 0, 0.59, -0.85)], ['steel', at(box(0.86, 0.04, 0.09), 0, 0.59, -0.05)],
+        // forward avoidance cameras
+        ['glass', at(tube(0.055, 0.06), -0.1, -0.03, 1.56)], ['glass', at(tube(0.055, 0.06), 0.1, -0.03, 1.56)],
+        // satellite receiver with its strobe, whip aerials and belly blade
+        ['steel', at(cyl(0.035, 0.035, 0.36, 5), 0, 0.72, -0.9)],
+        [skin, plate(at(cyl(0.19, 0.24, 0.1, 10), 0, 0.93, -0.9))],
+        [lamp, at(ball(0.1, 6, 4), 0, 1.02, -0.9)],
+        ['carbon', rod([-0.26, 0.3, -1.25], [-0.55, 1.15, -1.75], 0.018, 4)],
+        ['carbon', rod([0.26, 0.3, -1.25], [0.55, 1.15, -1.75], 0.018, 4)],
+        ['carbon', at(box(0.03, 0.34, 0.2).rotateX(0.35), 0, -0.55, -1.05)],
+        // two-axis sensor gimbal under the nose
+        ['steel', at(cyl(0.2, 0.2, 0.1, 10), 0, -0.41, 1.12)],
+        ['carbon', at(box(0.7, 0.08, 0.2), 0, -0.48, 1.12)],
+        ['carbon', at(box(0.07, 0.32, 0.16), -0.32, -0.63, 1.12)], ['carbon', at(box(0.07, 0.32, 0.16), 0.32, -0.63, 1.12)],
+        ['steel', at(axle(0.08, 0.74, 8), 0, -0.7, 1.12)],
+        ['carbon', at(ball(0.28, 12, 8), 0, -0.7, 1.12)],
+        ['carbon', at(tube(0.2, 0.14, 12), 0, -0.7, 1.35)],
+        ['glass', at(tube(0.11, 0.05, 12), -0.05, -0.72, 1.43)],
+        ['steel', at(new THREE.TorusGeometry(0.12, 0.022, 4, 14), -0.05, -0.72, 1.45)],
+        ['glass', at(tube(0.055, 0.05), 0.11, -0.64, 1.43)],
+        [lamp, at(ball(0.08, 6, 4), 0.1, -0.8, 1.42)],
+        // ammunition box between the two guns
+        ['carbon', at(box(0.52, 0.22, 0.6), 0, -0.52, 0.1)],
       ];
       for (const s of [-1, 1]) {
-        list.push(['dark', at(box(0.3, 0.3, 0.9, 0.06), s * 0.85, -0.3, 0.3)], ['steel', at(tube(0.07, 1.5), s * 0.85, -0.34, 1.3)]);
-        if (heavy) {
-          list.push(['red', at(box(0.6, 0.6, 1.5, 0.08), s * 1.3, -0.35, -0.1)]);
-          for (const [dx, dy] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
-            list.push(['rubber', at(tube(0.11, 0.1, 8), s * 1.3 + dx, -0.35 + dy, 0.68)]);
+        list.push(
+          // side cooling slats
+          ['carbon', at(box(0.04, 0.05, 0.46), s * 0.66, -0.09, -0.5)],
+          ['carbon', at(box(0.04, 0.05, 0.46), s * 0.66, 0.03, -0.5)],
+          // gun: receiver, barrel and muzzle brake
+          ['carbon', at(box(0.2, 0.22, 0.74), s * 0.43, -0.52, 0.25)],
+          ['steel', at(tube(0.045, 1), s * 0.43, -0.54, 1.1)],
+          ['carbon', at(tube(0.07, 0.18), s * 0.43, -0.54, 1.66)],
+          // landing skid on two splayed struts, toe turned up
+          ['carbon', rod([s * 0.95, -1.15, -1.1], [s * 0.95, -1.15, 1.05], 0.065, 6)],
+          ['carbon', rod([s * 0.95, -1.15, 1.05], [s * 0.95, -0.98, 1.32], 0.065, 6)],
+          ['carbon', rod([s * 0.45, -0.32, 0.55], [s * 0.95, -1.15, 0.7], 0.055, 6)],
+          ['carbon', rod([s * 0.45, -0.32, -0.75], [s * 0.95, -1.15, -0.85], 0.055, 6)],
+        );
+      }
+      for (const [x, z] of hubs) {
+        const out = Math.sign(x), root = [out * 0.5, 0.04, z > 0 ? 0.45 : -0.75], tip = [x, 0.12, z];
+        const along = (t) => root.map((v, i) => v + (tip[i] - v) * t);
+        list.push(
+          // carbon boom with its folding hinge
+          ['carbon', rod(root, tip, 0.11)],
+          ['carbon', rod(along(0.1), along(0.25), 0.18)],
+          ['steel', at(cyl(0.05, 0.05, 0.44, 6), ...along(0.175))],
+          // brushless motor: mount, windings, bell and shaft
+          ['carbon', at(cyl(0.26, 0.19, 0.12, 10), x, 0.12, z)],
+          ['steel', at(cyl(0.18, 0.18, 0.1, 10), x, 0.23, z)],
+          ['carbon', at(cyl(0.19, 0.24, 0.2, 10), x, 0.38, z)],
+          ['steel', at(cyl(0.05, 0.05, 0.1, 6), x, 0.52, z)],
+          ['disc', at(new THREE.RingGeometry(0.35, 1.16, 20).rotateX(-PI / 2), x, 0.6, z)],
+          [x > 0 ? 'eye' : 'green', at(ball(0.07, 6, 4), x + out * 0.29, 0.12, z)], // port red, starboard green
+        );
+        if (!heavy) continue;
+        list.push(
+          ['red', plate(rod(along(0.56), along(0.68), 0.125))], // identification band
+          ['steel', at(cyl(0.17, 0.17, 0.08, 10), x, 0.02, z)],
+          ['carbon', at(cyl(0.22, 0.18, 0.14, 10), x, -0.07, z)],
+        );
+      }
+      if (heavy) {
+        list.push([skin, plate(at(ball(0.38, 12, 8).scale(1, 0.55, 1), 0, 0.36, 0.55))]); // radome
+        for (const s of [-1, 1]) {
+          const x = s * 1.07;
+          list.push(
+            // seven-tube rocket pod on a stub pylon
+            ['carbon', at(box(0.6, 0.09, 0.5), s * 0.76, -0.38, 0.05)],
+            [skin, plate(at(tube(0.28, 1.25, 12), x, -0.52, 0.05))],
+            ['steel', at(tube(0.3, 0.1, 12), x, -0.52, 0.68)],
+            ['carbon', at(tube(0.2, 0.16, 10), x, -0.52, -0.64)],
+          );
+          for (let i = 0; i < 7; i++) {
+            const a = (i / 6) * PI * 2, r = i < 6 ? 0.18 : 0;
+            list.push(['carbon', at(new THREE.CircleGeometry(0.07, 8), x + Math.cos(a) * r, -0.52 + Math.sin(a) * r, 0.732)]);
           }
         }
       }
-      for (const [x, z] of hubs) {
-        const len = Math.hypot(x, z);
-        list.push(
-          ['dark', at(box(len, 0.16, 0.26, 0.05).rotateY(Math.atan2(-z, x)), x / 2, 0.1, z / 2)],
-          [skin, at(ring(0.86, 0.11), x, 0.22, z)],
-          ['steel', at(ring(0.86, 0.035), x, 0.37, z)],
-          ['dark', at(cyl(0.2, 0.26, 0.45, 10), x, 0.12, z)],
-          ['blur', at(new THREE.CircleGeometry(0.8, 20).rotateX(-PI / 2), x, 0.33, z)],
-          [x < 0 ? 'eye' : 'green', at(ball(0.09, 6, 4), x + Math.sign(x) * 0.96, 0.22, z)],
-        );
-      }
       return list;
-    }));
+    });
+    // only the structure throws a shadow: lamps and lenses are too small to show one
+    for (const m of airframe.children) m.castShadow = m.material.isMeshStandardMaterial && m.material !== this.mat.glass;
+    body.add(airframe);
     const rotors = hubs.map(([x, z], i) => {
-      const r = this.part('rotor', () => [
-        ['steel', box(1.55, 0.03, 0.13)], ['steel', box(0.13, 0.03, 1.55)], ['dark', cyl(0.09, 0.09, 0.16, 8)],
-      ]);
-      r.position.set(x, 0.36, z);
-      r.rotation.y = i;
+      const r = this.part(heavy ? 'rotor-coaxial' : 'rotor', () => {
+        const list = [
+          ['carbon', cyl(0.1, 0.1, 0.1, 8)], ['carbon', at(cyl(0.02, 0.08, 0.11, 8), 0, 0.1, 0)],
+          ['carbon', blade()], ['carbon', blade().rotateY(PI)],
+        ];
+        // the lower prop of the heavy lifter shares the mesh, a quarter turn behind
+        if (heavy) list.push(['carbon', at(cyl(0.09, 0.09, 0.06, 8), 0, -0.76, 0)], ['carbon', at(blade().rotateY(PI / 2), 0, -0.76, 0)], ['carbon', at(blade().rotateY(-PI / 2), 0, -0.76, 0)]);
+        return list;
+      });
+      for (const m of r.children) m.castShadow = false; // spinning blades would only flicker
+      r.position.set(x, 0.6, z);
+      r.rotation.y = i * 1.3;
       body.add(r);
       return r;
     });

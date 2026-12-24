@@ -15,11 +15,98 @@ export const TIME_PRESETS = {
   },
   day: {
     top: 0x2c6cc4, horizon: 0xbfd8ee, bottom: 0x8f9aa4, fog: 0xa6c1d9,
-    sunDir: [0.35, 0.82, 0.25], sun: 0xfff2dc, sunI: 2.6,
-    hemiSky: 0xbcd7ff, hemiGround: 0x5a5448, hemiI: 1.0, env: 0.8, night: 0.04, stars: 0,
-    water: 0x1d4c70,
+    // late afternoon: a warm sun from the left side, so facades have a lit face and a cooler shaded one
+    sunDir: [-0.8, 0.43, 0.25], sun: 0xffb264, sunI: 6.4,
+    hemiSky: 0xc2c6d2, hemiGround: 0xa8866c, hemiI: 1.65, env: 0.9, night: 0.04, stars: 0,
+    water: 0x17384a,
   },
 };
+
+// Colours below are screen (sRGB) values, the space fog is mixed in.
+const HAZE = 'vec3(0.69, 0.72, 0.77)';
+const HAZE_SUN = 'vec3(0.93, 0.79, 0.64)';
+const DAY_SUN = `normalize(vec3(${TIME_PRESETS.day.sunDir.join(', ')}))`;
+const GRADE = /* glsl */`
+  vec3 sfGrade(vec3 c){
+    c = clamp(c, 0.0, 1.0);
+    c += 0.4 * c * (1.0 - c) * (1.0 - c); // opens the shadows; black stays black, so glows are unaffected
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, 0.86);
+    return c * mix(vec3(0.99, 1.0, 1.01), vec3(1.05, 1.0, 0.93), smoothstep(0.08, 0.75, l));
+  }`;
+
+// Fog for every material. A negative fogNear selects the film look: haze that thickens with
+// distance, lies in the low ground, turns from blue to pale and glows towards the sun, plus a
+// warm/cool grade.
+// fogFar is then the distance scale. A positive fogNear keeps plain linear fog.
+THREE.ShaderChunk.fog_pars_vertex = /* glsl */`
+#ifdef USE_FOG
+  varying float vFogDepth;
+  varying vec3 vFogRay;
+#endif`;
+THREE.ShaderChunk.fog_vertex = /* glsl */`
+#ifdef USE_FOG
+  vFogDepth = - mvPosition.z;
+  vFogRay = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;
+#endif`;
+THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
+#ifdef USE_FOG
+  uniform vec3 fogColor;
+  varying float vFogDepth;
+  varying vec3 vFogRay;
+  #ifdef FOG_EXP2
+    uniform float fogDensity;
+  #else
+    uniform float fogNear;
+    uniform float fogFar;
+  #endif
+  ${GRADE}
+#endif`;
+THREE.ShaderChunk.fog_fragment = /* glsl */`
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(- fogDensity * fogDensity * vFogDepth * vFogDepth));
+  #else
+    if (fogNear < 0.0) {
+      float sfDist = length(vFogRay);
+      float sfLow = exp(- max(cameraPosition.y + vFogRay.y * 0.75, 0.0) / 150.0);
+      float sfAmount = min(1.0 - exp(- max(sfDist - 140.0, 0.0) / fogFar * (0.3 + 1.1 * sfLow)), 0.95);
+      float sfSun = pow(max(dot(vFogRay / max(sfDist, 0.001), ${DAY_SUN}) * 0.5 + 0.5, 0.0), 3.0);
+      vec3 sfHaze = mix(vec3(0.50, 0.59, 0.75), fogColor, sfAmount); // blue at mid range, pale far off
+      gl_FragColor.rgb = mix(sfGrade(gl_FragColor.rgb), mix(sfHaze, ${HAZE_SUN}, sfSun), sfAmount);
+    } else {
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));
+    }
+  #endif
+#endif`;
+
+/** Linear HDR version of the afternoon sky, for reflections and ambient light. */
+export function dayEnvironment(renderer) {
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */`
+      varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 col = mix(vec3(0.58, 0.57, 0.60), vec3(0.24, 0.33, 0.52), pow(clamp(d.y, 0.0, 1.0), 0.45));
+        col = mix(col, vec3(0.30, 0.27, 0.24), smoothstep(0.0, -0.15, d.y));
+        float s = max(dot(d, ${DAY_SUN}), 0.0);
+        col += vec3(1.0, 0.55, 0.25) * (pow(s, 6.0) * 0.45 + pow(s, 200.0) * 6.0);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const geometry = new THREE.SphereGeometry(50, 32, 16);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(geometry, material));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const texture = pmrem.fromScene(scene).texture;
+  pmrem.dispose();
+  geometry.dispose();
+  material.dispose();
+  return texture;
+}
 
 export class Sky {
   constructor(scene) {
@@ -30,12 +117,12 @@ export class Sky {
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSun: { value: new THREE.Color() },
       uStars: { value: 0 },
+      uFilm: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
       fog: false,
       vertexShader: /* glsl */`
         varying vec3 vDir;
@@ -45,11 +132,48 @@ export class Sky {
           gl_Position = p.xyww;
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom; uniform vec3 uSunDir; uniform vec3 uSun; uniform float uStars;
+        uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom; uniform vec3 uSunDir; uniform vec3 uSun; uniform float uStars; uniform float uFilm;
         varying vec3 vDir;
+        float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p){
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+        }
+        float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.13; a *= 0.5; } return v; }
+        // value noise that closes on itself after n cells along x, for cloud all round the horizon
+        float ring(vec2 p, float n){
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          float a = mod(i.x, n), b = mod(i.x + 1.0, n);
+          return mix(mix(h21(vec2(a, i.y)), h21(vec2(b, i.y)), f.x), mix(h21(vec2(a, i.y + 1.0)), h21(vec2(b, i.y + 1.0)), f.x), f.y);
+        }
+        // late-afternoon sky in screen colours, so that its horizon meets the fog exactly
+        vec3 film(vec3 d){
+          float h = max(d.y, 0.0);
+          float s = dot(d, ${DAY_SUN}) * 0.5 + 0.5;
+          vec3 haze = mix(${HAZE}, ${HAZE_SUN}, pow(s, 3.0));
+          vec3 col = mix(vec3(0.66, 0.70, 0.76), vec3(0.26, 0.39, 0.56), smoothstep(0.08, 0.75, h));
+          vec2 uv = d.xz / (h + 0.16);
+          float n = fbm(uv * vec2(0.9, 1.9) + 3.7);
+          float cloud = smoothstep(0.47, 0.80, n) * smoothstep(0.02, 0.2, h);
+          float lit = clamp((n - fbm((uv + vec2(-0.09, 0.15)) * vec2(0.9, 1.9) + 3.7)) * 3.5 + 0.45, 0.0, 1.0);
+          col = mix(col, mix(vec3(0.43, 0.42, 0.50), vec3(1.0, 0.80, 0.61), lit), cloud * 0.85);
+          col = mix(col, haze, exp(- h * 10.0));
+          // heaped cloud standing on the horizon, sunlit on top
+          if (h < 0.28) {
+            float az = atan(d.x, d.z) * 0.1591549;
+            float low = ring(vec2(az * 18.0, h * 17.0), 18.0);
+            float bank = low * 0.65 + ring(vec2(az * 47.0, h * 44.0), 47.0) * 0.35;
+            float cover = smoothstep(0.46, 0.68, bank - h * 0.8) * smoothstep(0.0, 0.045, h) * (1.0 - smoothstep(0.17, 0.28, h));
+            float top = clamp((low - ring(vec2(az * 18.0, h * 17.0 + 0.5), 18.0)) * 2.5 + 0.45, 0.0, 1.0);
+            vec3 tone = mix(vec3(0.55, 0.58, 0.69), mix(vec3(0.91, 0.87, 0.84), vec3(1.0, 0.82, 0.62), s * s), top);
+            col = mix(col, tone, cover * 0.85);
+          }
+          return col + vec3(1.0, 0.72, 0.4) * (pow(max(s, 0.0), 40.0) * 0.45);
+        }
         float h31(vec3 p){ p = fract(p*0.3183099+.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         void main(){
           vec3 d = normalize(vDir);
+          if (uFilm > 0.5) { gl_FragColor = vec4(film(d), 1.0); return; }
           float h = d.y;
           vec3 col = h > 0.0 ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(uHorizon, uBottom, pow(clamp(-h * 4.0, 0.0, 1.0), 0.6));
           float s = max(dot(d, normalize(uSunDir)), 0.0);
@@ -66,7 +190,7 @@ export class Sky {
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(4500, 32, 16), mat);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1;
+    this.mesh.renderOrder = 1000; // after everything solid: only the pixels left open are shaded
     scene.add(this.mesh);
   }
 

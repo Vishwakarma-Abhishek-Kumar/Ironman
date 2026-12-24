@@ -7,14 +7,22 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // so walking, flying and firing are driven by one skeleton for every suit.
 
 function flameGeo(r, len) {
-  const g = new THREE.ConeGeometry(r, len, 16, 1, true);
+  const g = new THREE.ConeGeometry(r, len, 16, 5, true);
   g.rotateX(Math.PI);
   g.translate(0, -len / 2, 0);
+  // bright at the nozzle and gone by the tip: under additive blending black is clear
+  const p = g.attributes.position, shade = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) shade.fill((1 - THREE.MathUtils.clamp(-p.getY(i) / len, 0, 1)) ** 1.6, i * 3, i * 3 + 3);
+  g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
   return g;
 }
 const handFlame = flameGeo(0.03, 0.34), handCore = flameGeo(0.012, 0.18), bootFlame = flameGeo(0.05, 0.6), bootCore = flameGeo(0.02, 0.32);
 
 const SIDES = [[1, 'L'], [-1, 'R']];
+
+// seen only by the sun: draws nothing on screen, but casts into the shadow map
+const standInGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+const standInMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
 // ---- the mechanical frame inside the plates: ribbed sleeves, pistons and ball joints ----------
 const Y = new THREE.Vector3(0, 1, 0);
@@ -164,8 +172,8 @@ function weld(group, keep) {
 export function buildSuit(def) {
   const glow = def.colors.glow;
   const mats = {
-    flame: new THREE.MeshBasicMaterial({ color: glowColor(glow, 1.6), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    flameCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(2.2), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
+    flame: new THREE.MeshBasicMaterial({ color: glowColor(glow, 1.6), vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    flameCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.6), vertexColors: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
   };
   const group = (parent) => { const g = new THREE.Group(); parent.add(g); return g; };
 
@@ -354,6 +362,7 @@ export function buildSuit(def) {
 
   const api = {
     root, bank, body, palms, mats, def, fly: 0,
+    joints: { arms, legs, torso, head, hips }, // for moves that pose the suit, after animate()
     ready: loadRig(def.armour).then((loaded) => { if (dead) disposeRig(loaded); else attach(loaded); })
       .catch((err) => console.error('Armour failed to load', def.id, err)),
     /** fly: 0 hover → 1 flight; thrust 0..1; boost 0..1 */
@@ -416,6 +425,31 @@ export function buildSuit(def) {
       mats.flame.opacity = 0.45 + thrust * 0.25 + boost * 0.2;
     },
     setFlamesVisible(v) { for (const f of flames) f.mesh.visible = v; },
+    /**
+     * In play one texel of the sun's shadow map is about 16 cm, so the armour's hundreds of
+     * thousands of triangles add nothing to its shadow. One solid per joint casts it instead.
+     */
+    castWithStandIns() {
+      if (dead) return;
+      root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+      const joints = [hips, torso, head, ...arms.flatMap((a) => [a.sh, a.el]), ...legs.flatMap((l) => [l.hip, l.knee, l.ankle])];
+      const box = new THREE.Box3(), part = new THREE.Box3();
+      for (const joint of joints) {
+        box.makeEmpty();
+        for (const mesh of joint.children) {
+          if (!mesh.isMesh || mesh.material === mats.flame) continue;
+          mesh.updateMatrix();
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          box.union(part.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix));
+        }
+        if (box.isEmpty()) continue;
+        const solid = new THREE.Mesh(standInGeo, standInMat);
+        box.getCenter(solid.position);
+        box.getSize(solid.scale);
+        solid.castShadow = true;
+        joint.add(solid);
+      }
+    },
     dispose() {
       dead = true;
       if (rig) disposeRig(rig);
