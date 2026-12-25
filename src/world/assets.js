@@ -34,10 +34,11 @@ export function loadImage(name) {
   });
 }
 
-/** Finds the sun and the average horizon colour so lights and fog match the photo sky. */
-function analyse(tex) {
-  const { data, width: W, height: H } = tex.image;
-  const read = tex.type === THREE.HalfFloatType ? (i) => THREE.DataUtils.fromHalfFloat(data[i]) : (i) => data[i];
+const reader = ({ type, image: { data } }) => (type === THREE.HalfFloatType ? (i) => THREE.DataUtils.fromHalfFloat(data[i]) : (i) => data[i]);
+
+/** Finds the sun, so that the lights match the photo sky. */
+function findSun(tex) {
+  const { width: W, height: H } = tex.image, read = reader(tex);
   let best = 0, bx = 0, by = 0;
   for (let y = 0; y < H / 2; y += 2) {
     for (let x = 0; x < W; x += 2) {
@@ -48,7 +49,12 @@ function analyse(tex) {
   }
   const lat = (1 - (by + 0.5) / H - 0.5) * Math.PI;
   const phi = ((bx + 0.5) / W - 0.5) * Math.PI * 2;
-  const sunDir = new THREE.Vector3(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat));
+  return { peak: best, sunDir: new THREE.Vector3(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat)) };
+}
+
+/** The average colour along the horizon, for the haze. */
+function horizonOf(tex) {
+  const { width: W, height: H } = tex.image, read = reader(tex);
   const row = Math.floor(H * 0.47);
   const sum = [0, 0, 0];
   let n = 0;
@@ -57,7 +63,24 @@ function analyse(tex) {
     for (let c = 0; c < 3; c++) sum[c] += Math.min(2, read(i + c));
     n++;
   }
-  return { sunDir, peak: best, horizon: new THREE.Color(sum[0] / n, sum[1] / n, sum[2] / n) };
+  return new THREE.Color(sum[0] / n, sum[1] / n, sum[2] / n);
+}
+
+/**
+ * Round a low sun a photo is far brighter than white, which shows as one blank patch. This brings the
+ * bright parts back down, the brightest most and a little warmer, so that the clouds there show.
+ */
+function soften(tex) {
+  const { data } = tex.image, read = reader(tex);
+  const pack = tex.type === THREE.HalfFloatType ? THREE.DataUtils.toHalfFloat : (v) => v;
+  const knee = 0.3, bend = 0.25;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = read(i), g = read(i + 1), b = read(i + 2), l = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    if (l <= knee) continue;
+    const k = (knee + bend * Math.log(1 + (l - knee) / bend)) / l, warm = Math.min(1, (l - knee) * 0.4);
+    data[i] = pack(r * k * (1 + 0.054 * warm)); data[i + 1] = pack(g * k * (1 - 0.027 * warm)); data[i + 2] = pack(b * k * (1 - 0.19 * warm));
+  }
+  tex.needsUpdate = true;
 }
 
 const hdrCache = new Map();
@@ -65,11 +88,12 @@ export function loadHDR(renderer, file) {
   if (!hdrCache.has(file)) {
     hdrCache.set(file, new HDRLoader().loadAsync(`${BASE}hdri/${file}`).then((tex) => {
       tex.mapping = THREE.EquirectangularReflectionMapping;
-      const info = analyse(tex);
+      const sun = findSun(tex);
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromEquirectangular(tex).texture;
       pmrem.dispose();
-      return { background: tex, env, ...info };
+      if (file === SKY_FILES.dusk) soften(tex); // only what is seen: the light and reflections come from the photo as it was
+      return { background: tex, env, ...sun, horizon: horizonOf(tex) };
     }).catch((err) => {
       console.warn('Sky image failed to load, using the built-in sky', file, err);
       hdrCache.delete(file);
