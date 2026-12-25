@@ -6,6 +6,7 @@ import { Sink, building, house as cottage } from './buildings.js';
 import { treeKit, speciesOf } from './vegetation.js';
 import { carKit } from './vehicles.js';
 import { FILM_SUN } from './sky.js';
+import { Hill, HillShape, House, ROOF_GLSL, SIDES } from './hills.js';
 
 // The world beyond the designed city. It is laid out in square chunks, each generated from its
 // position alone, so flying away and coming back finds the same streets. Chunks are built as
@@ -77,7 +78,7 @@ function slab(side, lid, y0, y1, [ax, bx, az, bz], [cx, dx, cz, dz] = [ax, bx, a
 }
 
 /** A terraced hill: ragged bands of rock with grassed ledges between them, one unit high and wide. */
-function hillGeometry() {
+function hill() {
   const rock = [0x8c7e6a, 0x9d8d74, 0x766a5b, 0x877c6e].map(color);
   const grass = [0x4e5c2e, 0x47562b, 0x556132, 0x66603c].map(color);
   const scrub = [0x3c4a26, 0x46542a, 0x58562f].map(color);
@@ -90,7 +91,7 @@ function hillGeometry() {
   });
   rings.push([() => 0.18, () => 0.955, 'grass'], [() => 0, () => 0.975]);
 
-  const SIDES = 40, list = [];
+  const list = [];
   const jitter = (n, s) => Math.abs(Math.sin(n * 39.346 + s * 11.135) * 43758.5453) % 1 - 0.5;
   // each corner is pushed a little in or out and up or down, so the faces read as broken ground;
   // the foot and the summit stay put
@@ -100,6 +101,13 @@ function hillGeometry() {
     const r = radius(a) * (1 + loose * 0.06 * jitter(n, i));
     return [Math.cos(a) * r, height(a) + loose * 0.012 * jitter(n + 40, i), Math.sin(a) * r];
   };
+  const corners = rings.map((_, n) => Array.from({ length: SIDES }, (_, s) => at(n, s)));
+  // no cliff leans out over its own foot, so there is one height to stand at anywhere on the hill
+  // (feet are moved out rather than edges in, which would leave houses hanging over the drop)
+  for (let n = corners.length - 1; n > 0; n--) corners[n - 1].forEach((p, s) => {
+    const r = Math.hypot(p[0], p[2]), least = Math.hypot(corners[n][s][0], corners[n][s][2]) + 0.006;
+    if (r < least) { p[0] *= least / r; p[2] *= least / r; }
+  });
   for (let b = 0; b + 1 < rings.length; b++) {
     const low = rings[b], kind = low[2];
     for (let s = 0; s < SIDES; s++) {
@@ -107,11 +115,14 @@ function hillGeometry() {
       const c = kind === 'grass' ? grass[b + 3 < rings.length ? Math.floor(chance * chance * 4) : 0] // the summit is one green
         : grown(low[3], (s + 0.5) / SIDES * Math.PI * 2) ? scrub[Math.floor(chance * 3)]
         : rock[Math.floor(chance * 4)].clone().multiplyScalar(kind === 'shade' ? 0.75 : 1);
-      if (b + 2 === rings.length) list.push([c, at(b, s), at(b + 1, s), at(b, s + 1)]);
-      else list.push([c, at(b, s), at(b + 1, s), at(b + 1, s + 1), at(b, s + 1)]);
+      const [a, d] = [s, (s + 1) % SIDES].map((i) => corners[b][i]), [e, f] = [s, (s + 1) % SIDES].map((i) => corners[b + 1][i]);
+      list.push(b + 2 === rings.length ? [c, a, e, d] : [c, a, e, f, d]);
     }
   }
-  return toCreasedNormals(faces(list), 0.9); // rounded along a face, still sharp at the cliff edges
+  return {
+    geometry: toCreasedNormals(faces(list), 0.9), // rounded along a face, still sharp at the cliff edges
+    shape: new HillShape(corners), // and what is solid
+  };
 }
 
 /**
@@ -231,14 +242,14 @@ function houseMaterial() {
       #ifdef USE_INSTANCING
       {
         vec2 at = instanceMatrix[3].xz;
-        float one = fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453), two = fract(one * 31.7);
-        float hipped = step(0.45, two) * step(two, 0.75), level = step(0.75, two);
+        float one = fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453);
+        ${ROOF_GLSL}
         if (aPart > 0.5 && aPart < 2.5 && position.y > 0.9) { // the ridge
           transformed.x *= 1.0 - 0.55 * hipped;
           transformed.y = mix(transformed.y, 0.68, level);
         }
         if (aPart > 2.5) {
-          if (fract(one * 417.3) < 0.45) transformed = vec3(0.0);
+          if (flue < 0.5) transformed = vec3(0.0);
           else transformed.y -= 0.24 * level;
         }
         float ends = step(0.5, abs(normal.x));
@@ -561,7 +572,7 @@ function hillMaterial() {
 }
 
 /** Woods on the ledges of one placed hill, and on two sides of it streets of roofs climbing up. */
-function clothe(rng, shape, r, depth, yaw, woods, woodsFar, roofs) {
+function clothe(rng, shape, r, depth, yaw, woods, woodsFar, roofs, houses) {
   const v = new THREE.Vector3(), phase = rng() * 6;
   const village = (a) => Math.sin(a * 2 + phase) > 0.15;
   const tints = [[1, 1, 1], [1.2, 1.15, 0.8], [0.75, 0.85, 0.95], [1.3, 1.05, 0.65], [0.6, 0.7, 0.7], [1.5, 1, 0.6]].map((c) => new THREE.Color(...c));
@@ -590,7 +601,9 @@ function clothe(rng, shape, r, depth, yaw, woods, woodsFar, roofs) {
       turn += (dice() - 0.5) * 0.5 + (sort < 0.22 ? Math.PI / 2 : 0);
       if (sort > 0.9) wide *= 1.7;
       else if (sort > 0.8) { high *= 1.45; wide *= 0.75; }
-      roofs.push([matrix(v.x, v.y - 0.5 - dice() * 0.8, v.z, wide, high, deep, turn), pick(paints)]);
+      const base = v.y - 0.5 - dice() * 0.8;
+      roofs.push([matrix(v.x, base, v.z, wide, high, deep, turn), pick(paints)]);
+      houses.push(new House(v.x, base, v.z, wide, high, deep, turn));
     }
   }
 
@@ -695,8 +708,10 @@ export class Outskirts {
     this.chunks = new Map();
 
     const colors = (list) => list.map((c) => new THREE.Color(c));
+    const { geometry, shape } = hill();
+    this.hillShape = shape;
     this.geo = {
-      hill: hillGeometry(),
+      hill: geometry,
       house: houseGeometry(),
       // small trees well spread, so a stand covers its ground without standing tall
       wood: copse([[0, 0, 0.6, 1.9], [1.05, 0.3, 0.5, 1.35], [-0.85, 0.65, 0.55, 1.55], [0.15, -1.1, 0.5, 1.15], [0, 0, 1.6, 0.5]],
@@ -845,9 +860,18 @@ export class Outskirts {
         const shape = matrix(x, -1, z, r, h, depth, yaw);
         hills.push([shape, pick(this.colors.hill)]);
         chunk.hills.push({ x, z, rx: r, rz: depth, yaw });
-        clothe(rng, shape, r, depth, yaw, woods, woodsFar, roofs);
-        solid(x, z, r * 1.2, r * 0.8, 0, h * 0.62);
-        solid(x, z, r * 0.6, r * 0.4, 0, h * 0.92);
+        // solids of their own shape: the box only says where to look
+        const shaped = (s, y0) => {
+          const box = this.city.addBox(s.x - s.halfX - 1, s.x + s.halfX + 1, s.z - s.halfZ - 1, s.z + s.halfZ + 1, y0, s.maxY, false);
+          box.shape = s;
+          chunk.boxes.push(box);
+          return box;
+        };
+        const houses = [];
+        clothe(rng, shape, r, depth, yaw, woods, woodsFar, roofs, houses);
+        const ground = new Hill(this.hillShape, { x, z, r, depth, h, yaw });
+        shaped(ground, 0).hill = ground;
+        for (const house of houses) shaped(house, house.y);
       }
     }
     chunk.detail = new THREE.Group();
@@ -879,7 +903,8 @@ export class Outskirts {
       this.instances({ group: chunk.lumps }, sp.far, kit.farMat, placed);
       this.instances({ group: chunk.specks }, sp.speck, kit.farMat, placed);
     });
-    this.instances(chunk, this.geo.hill, this.mat.hill, hills);
+    const land = this.instances(chunk, this.geo.hill, this.mat.hill, hills);
+    if (land) land.receiveShadow = true; // his own, when he stands there
     chunk.woodNear = new THREE.Group();
     chunk.woodFar = new THREE.Group();
     chunk.woodNear.visible = false;

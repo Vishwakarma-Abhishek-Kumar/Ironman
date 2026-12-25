@@ -8,6 +8,7 @@ import { MISSILE_FORCE } from './wrecks.js';
 const Z = new THREE.Vector3(0, 0, 1);
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _half = new THREE.Vector3();
 const _c = new THREE.Color();
 const hitInfo = { hit: false };
 
@@ -159,9 +160,11 @@ export class Projectiles {
         dead = true; impact = true;
         this.explode(p, enemies);
       }
-      if (!dead && city.pointInside(p.pos, true)) {
+      // looked at half way too: a bolt covers more in a frame than the depth of a small house
+      const end = dead ? null : city.pointInside(_half.lerpVectors(p.prev, p.pos, 0.5), true) ? _half : city.pointInside(p.pos, true) ? p.pos : null;
+      if (end) {
         dead = true; impact = true;
-        surfacePoint(city, p.prev, p.pos, p.pos);
+        surfacePoint(city, p.prev, end, p.pos);
         if (p.splash) p.pos.addScaledVector(p.dir, -1.5); // out of the wall, where it can be seen
         if (p.splash) this.explode(p, enemies);
         else if (!(p.pos.y < -0.8 && city.splash(p.pos, 0.1))) fx.sparks(p.pos, p.glow, 6);

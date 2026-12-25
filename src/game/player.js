@@ -103,7 +103,8 @@ export class Player {
       this.vel.y -= 30 * dt;
       this.vel.multiplyScalar(Math.exp(-0.8 * dt));
       this.pos.addScaledVector(this.vel, dt);
-      if (this.pos.y < 1) { this.pos.y = 1; this.vel.set(0, 0, 0); }
+      const rest = 1 + city.hillAt(this.pos.x, this.pos.z);
+      if (this.pos.y < rest) { this.pos.y = rest; this.vel.set(0, 0, 0); }
       return;
     }
 
@@ -150,12 +151,14 @@ export class Player {
       this.vel.x = damp(this.vel.x, _t.x * spd * m, 9, dt);
       this.vel.z = damp(this.vel.z, _t.z * spd * m, 9, dt);
       this.vel.y = 0;
+      const x0 = this.pos.x, z0 = this.pos.z;
       this.pos.addScaledVector(this.vel, dt);
       // walls (small sphere at chest height so roofs/floors don't interfere)
       this.pos.y += 0.25 * sc;
       city.collideSphere(this.pos, 0.45 * sc, hitInfo);
       this.pos.y -= 0.25 * sc;
       city.solids.push(this.pos, 0.36 * sc, this.pos.y - foot + 0.3, this.pos.y + 0.9 * sc, this.vel);
+      city.walk(x0, z0, this.pos, this.vel, dt);
       const gy = city.heightAt(this.pos.x, this.pos.z, this.pos.y);
       // there is no walking on water: the boots fire and hold the suit just above it
       if (city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot)) { this.grounded = false; this.vel.y = 0; this.audio.roll(); }
@@ -213,6 +216,7 @@ export class Player {
         this.vel.y = height < 25 ? drop : damp(this.vel.y, drop, 4, dt);
         this.thrust = 0;
       }
+      const above = this.pos.y;
       this.pos.addScaledVector(this.vel, dt);
 
       hitInfo.hit = false;
@@ -256,6 +260,13 @@ export class Player {
         if (!wet && this.vel.y < -32) { this.damage((-this.vel.y - 32) * 0.6, null, true); this.audio.crash(); this.shake += 0.8; this.fx.sparks(this.pos, new THREE.Color(3, 2.2, 1), 20); }
         this.pos.y = gy + foot;
         if (this.vel.y < 0) this.vel.y = 0;
+      }
+      // coming down, but the edge of a roof holds him up with nothing underfoot: on to it, or he would hang there
+      const held = hitInfo.hit && !wet && (this.powerless || V < 0) && this.pos.y > above - dt && this.pos.y - gy - foot >= 0.35;
+      this.heldT = held ? (this.heldT || 0) + dt : 0;
+      if (this.heldT > 0.2) {
+        const way = city.footing(this.pos.x, this.pos.z, this.pos.y, this.pos.y - foot);
+        if (way !== null) { this.pos.x += Math.cos(way) * 3 * dt; this.pos.z += Math.sin(way) * 3 * dt; }
       }
       // land when close to the ground, not climbing and not flying fast
       const hs = Math.hypot(this.vel.x, this.vel.z);

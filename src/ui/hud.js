@@ -300,7 +300,12 @@ export class Hud {
           Math.abs((chunk.cj + 0.5) * city.outskirts.size + city.outskirts.origin - P.pos.z) > reach) continue;
       for (const b of chunk.boxes) {
         const [x, y] = toMap(b.minX, b.minZ);
-        if (Math.abs(x) < S && Math.abs(y) < S) c.fillRect(x, y, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
+        if (b.hill) {
+          const { hill } = b, [hx, hy] = toMap(hill.x, hill.z);
+          c.fillStyle = 'rgba(120,190,130,0.45)';
+          c.beginPath(); c.ellipse(hx, hy, hill.r * k, hill.depth * k, -hill.yaw, 0, Math.PI * 2); c.fill();
+          c.fillStyle = 'rgba(130,175,210,0.8)';
+        } else if (!b.shape && Math.abs(x) < S && Math.abs(y) < S) c.fillRect(x, y, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
       }
     }
     if (city.spire) { const [x, y] = toMap(city.spire.x, city.spire.z); c.fillStyle = '#3fe0ff'; c.fillRect(x - 3, y - 3, 6, 6); }

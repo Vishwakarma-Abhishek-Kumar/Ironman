@@ -25,6 +25,7 @@ const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
 const _r = new THREE.Vector3();
+const _near = new THREE.Vector3();
 const _c = new THREE.Color();
 
 import { applyEnvironment } from '../world/lighting.js';
@@ -346,6 +347,14 @@ export class Game {
     if (this.snapCamera) { this.camOffset.copy(desired); this.snapCamera = false; }
     else this.camOffset.lerp(desired, 1 - Math.exp(-16 * dt));
     this.camera.position.copy(P.pos).add(this.camOffset);
+    // smoothing can leave it trailing through a slope: ride just over the ground instead
+    const buried = this.city.hillAt(this.camera.position.x, this.camera.position.z) + 0.4 - this.camera.position.y;
+    if (buried > 0 && buried < 3) this.camera.position.y += buried;
+    // ...and through a corner: go straight to the clear spot found above
+    if (this.city.pointInside(this.camera.position) && !this.city.pointInside(_near.copy(P.pos).add(desired))) {
+      this.camOffset.copy(desired);
+      this.camera.position.copy(_near);
+    }
     const look = target.addScaledVector(_f, 40);
     this.camera.lookAt(look);
     if (P.shake > 0) {

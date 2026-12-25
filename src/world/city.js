@@ -15,6 +15,7 @@ import { StreetProps } from './streetProps.js';
 import { Tiled } from './tiles.js';
 import { matrix, buildDressing, buildBridges, buildClockTower, buildStadium, buildHarbour, Boats } from './districts.js';
 import { Outskirts } from './outskirts.js';
+import { walkHill, pushOut } from './hills.js';
 import { parkedCars } from './vehicles.js';
 import { makeKit, Sink, building, house } from './buildings.js';
 import { buildPlazas } from './plazas.js';
@@ -58,12 +59,15 @@ export function districtAt(x, z) {
   return Math.hypot(x, z) < 560 ? 'downtown' : 'midtown';
 }
 
+const _way = { x: 0, y: 0, z: 0 };
+
 /**
  * How high a collision box reaches at (x, z). Most are flat-topped. A pitched roof has a `slope`:
  * it falls from `base + rise` at its ridge or point to `base`, `ax` and `az` being one over its
- * half widths (0 along a ridge).
+ * half widths (0 along a ridge). Hills and the houses on them have a `shape` of their own.
  */
 function topAt(b, x, z) {
+  if (b.shape) return b.shape.top(x, z);
   const s = b.slope;
   return s ? s.base + s.rise * Math.max(0, 1 - Math.max(Math.abs(x - s.cx) * s.ax, Math.abs(z - s.cz) * s.az)) : b.maxY;
 }
@@ -103,7 +107,7 @@ export class City {
     const k = Math.round((z + HALF) / PITCH);
     if (river && k >= 0 && k <= N && Math.abs(z - (k * PITCH - HALF)) <= ROAD / 2 && feet > deckAt(x, z) - 1.2) return false;
     for (const b of this.boxesNear(x, z)) {
-      if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && b.maxY > 0 && feet > topAt(b, x, z) - 1.2) return false;
+      if (!b.deck && !b.shape && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && b.maxY > 0 && feet > topAt(b, x, z) - 1.2) return false;
     }
     return true;
   }
@@ -187,7 +191,7 @@ export class City {
   pointInside(p, wet = false) {
     if (p.y <= 0 && !(wet && p.y > WATER_Y && this.waterAt(p.x, p.z, WATER_Y))) return true;
     for (const b of this.boxesNear(p.x, p.z)) {
-      if (p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y < topAt(b, p.x, p.z) && p.y > b.minY) return true;
+      if (p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y < b.maxY && p.y > b.minY && p.y < topAt(b, p.x, p.z)) return true;
     }
     return false;
   }
@@ -196,11 +200,41 @@ export class City {
   heightAt(x, z, y) {
     const deck = deckAt(x, z);
     let h = y === undefined || y > deck - 1.2 ? deck : 0;
-    for (const b of this.boxesNear(x, z)) if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) h = Math.max(h, topAt(b, x, z));
+    for (const b of this.boxesNear(x, z)) {
+      if (b.deck || x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+      if (b.shape && y < b.minY) continue; // some hill houses jut out over the ledge below
+      h = Math.max(h, topAt(b, x, z));
+    }
     return h;
   }
 
-  /** Pushes a sphere out of buildings. Returns {hit, nx, ny, nz} using the deepest contact. */
+  /** Which way to the nearest footing within a step of soles at height `feet`, as an angle, or null. */
+  footing(x, z, y, feet) {
+    for (const far of [0.5, 0.9, 1.3]) {
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4, h = this.heightAt(x + Math.cos(a) * far, z + Math.sin(a) * far, y);
+        if (h > feet - 1 && h < feet + 0.8) return a;
+      }
+    }
+    return null;
+  }
+
+  /** Height of the highest hill at (x, z), or 0. */
+  hillAt(x, z) {
+    let top = 0;
+    for (const b of this.boxesNear(x, z)) if (b.hill) top = Math.max(top, b.hill.top(x, z));
+    return top;
+  }
+
+  /** Someone on foot has stepped from (x0, z0) to pos: hills stop them at cliffs. */
+  walk(x0, z0, pos, vel, dt) {
+    if (!this.boxesNear(pos.x, pos.z).some((b) => b.hill)) return;
+    const hill = (x, z) => this.hillAt(x, z), above = (x, z) => this.heightAt(x, z, pos.y) - hill(x, z);
+    if (above(x0, z0) > 0.05 || above(pos.x, pos.z) > 0.05) return; // on a roof, whatever the ground does below
+    walkHill(hill, (x, z) => above(x, z) < 0.8, x0, z0, pos, vel, dt);
+  }
+
+  /** Pushes a sphere out of buildings and hills. Returns {hit, nx, ny, nz} using the deepest contact. */
   collideSphere(pos, r, out) {
     out.hit = false; out.nx = 0; out.ny = 0; out.nz = 0;
     const ci = this.cellOf(pos.x), cj = this.cellOf(pos.z);
@@ -208,28 +242,10 @@ export class City {
       const list = this.grid.get(this.key(ci + di, cj + dj));
       if (!list) continue;
       for (const b of list) {
-        const qx = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const qz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-        const top = topAt(b, qx, qz), qy = Math.max(b.minY, Math.min(pos.y, top));
-        let dx = pos.x - qx, dy = pos.y - qy, dz = pos.z - qz;
-        let d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= r * r) continue;
-        let d = Math.sqrt(d2);
-        if (d < 1e-4) {
-          // center inside: push out along least-penetration axis
-          const pen = [pos.x - b.minX, b.maxX - pos.x, pos.y - b.minY, top - pos.y, pos.z - b.minZ, b.maxZ - pos.z];
-          let m = 0; for (let k = 1; k < 6; k++) if (pen[k] < pen[m]) m = k;
-          dx = dy = dz = 0;
-          if (m === 0) dx = -1; else if (m === 1) dx = 1; else if (m === 2) dy = -1; else if (m === 3) dy = 1; else if (m === 4) dz = -1; else dz = 1;
-          const push = pen[m] + r;
-          pos.x += dx * push; pos.y += dy * push; pos.z += dz * push;
-          out.hit = true; out.nx = dx; out.ny = dy; out.nz = dz;
-          continue;
-        }
-        dx /= d; dy /= d; dz /= d;
-        const push = r - d;
-        pos.x += dx * push; pos.y += dy * push; pos.z += dz * push;
-        out.hit = true; out.nx = dx; out.ny = dy; out.nz = dz;
+        if (b.shape) { if (!di && !dj) b.shape.collide(pos, r, out); continue; }
+        if (pos.x + r < b.minX || pos.x - r > b.maxX || pos.z + r < b.minZ || pos.z - r > b.maxZ) continue;
+        if (!pushOut(pos, r, b.minX, b.maxX, b.minY, (x, z) => topAt(b, x, z), b.minZ, b.maxZ, _way)) continue;
+        out.hit = true; out.nx = _way.x; out.ny = _way.y; out.nz = _way.z;
       }
     }
     return out;
