@@ -425,6 +425,17 @@ export function buildSuit(def) {
       mats.flame.opacity = 0.45 + thrust * 0.25 + boost * 0.2;
     },
     setFlamesVisible(v) { for (const f of flames) f.mesh.visible = v; },
+    /** Gives the armour its own reflections, so its metal takes them instead of the sky's. */
+    reflect(env, intensity) {
+      const skin = new Set(); // the wearer's materials are shared with every other suit, so leave them
+      if (rig) for (const limb of Object.values(rig.wearer)) limb.traverse((o) => { if (o.isMesh) skin.add(o.material); });
+      root.traverse((o) => {
+        const m = o.material;
+        if (!o.isMesh || !m.isMeshStandardMaterial || skin.has(m)) return;
+        if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
+        m.envMapIntensity = intensity;
+      });
+    },
     /**
      * In play one texel of the sun's shadow map is about 16 cm, so the armour's hundreds of
      * thousands of triangles add nothing to its shadow. One solid per joint casts it instead.

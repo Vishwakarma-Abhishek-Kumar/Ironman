@@ -9,6 +9,7 @@ import { makeGroundMaterial } from './ground.js';
 import { makeWaterMaterial } from './water.js';
 import { StreetLife } from './streetlife.js';
 import { Solids } from './solids.js';
+import { Spots } from './spots.js';
 import { StreetProps } from './streetProps.js';
 import { Tiled } from './tiles.js';
 import { matrix, buildDressing, buildBridges, buildClockTower, buildStadium, buildHarbour, Boats } from './districts.js';
@@ -56,9 +57,20 @@ export function districtAt(x, z) {
   return Math.hypot(x, z) < 560 ? 'downtown' : 'midtown';
 }
 
+/**
+ * How high a collision box reaches at (x, z). Most are flat-topped. A pitched roof has a `slope`:
+ * it falls from `base + rise` at its ridge or point to `base`, `ax` and `az` being one over its
+ * half widths (0 along a ridge).
+ */
+function topAt(b, x, z) {
+  const s = b.slope;
+  return s ? s.base + s.rise * Math.max(0, 1 - Math.max(Math.abs(x - s.cx) * s.ax, Math.abs(z - s.cz) * s.az)) : b.maxY;
+}
+
 export class City {
   constructor(scene, seed = 7) {
     this.solids = new Solids();
+    this.spots = new Spots(); // what can be used on foot
     // the sea ends where the outer chunks begin again
     this.seaEnd = -HALF + Math.ceil((SHORE + 900 + HALF) / (PITCH * 4)) * PITCH * 4;
     this.scene = scene;
@@ -90,7 +102,7 @@ export class City {
     const k = Math.round((z + HALF) / PITCH);
     if (river && k >= 0 && k <= N && Math.abs(z - (k * PITCH - HALF)) <= ROAD / 2 && feet > deckAt(x, z) - 1.2) return false;
     for (const b of this.boxesNear(x, z)) {
-      if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && b.maxY > 0 && feet > b.maxY - 1.2) return false;
+      if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && b.maxY > 0 && feet > topAt(b, x, z) - 1.2) return false;
     }
     return true;
   }
@@ -114,6 +126,9 @@ export class City {
     for (const t of furniture.table) solids.post(t.x, t.z, 0.45, 0.85);
     for (const c of furniture.chair) solids.post(c.x, c.z, 0.24, 0.95);
     for (const b of furniture.bench) solids.block(b.x, b.z, b.yaw, 0.85, 0.3, 0.95);
+    for (const c of furniture.chair) this.spots.add({ kind: 'chair', x: c.x, z: c.z, yaw: c.yaw });
+    for (const b of furniture.bench) this.spots.add({ kind: 'bench', x: b.x, z: b.z, yaw: b.yaw });
+    for (const b of street.items.bench) this.spots.add({ kind: 'bench', x: b.x, z: b.z, yaw: b.yaw, on: lanterns });
     // bridge rails, following the arch
     for (const z of bridges) {
       for (const side of [-1, 1]) {
@@ -135,8 +150,9 @@ export class City {
     );
   }
 
-  addBox(minX, maxX, minZ, maxZ, minY, maxY, keep = true) {
-    const b = { minX, maxX, minZ, maxZ, minY, maxY };
+  addBox(minX, maxX, minZ, maxZ, minY, maxY, keep = true, slope = null) {
+    // a pitched roof comes to its ridge or point over the middle of the box; maxY is that highest point
+    const b = { minX, maxX, minZ, maxZ, minY, maxY, slope: slope && { ...slope, cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2 } };
     if (keep) this.boxes.push(b);
     const i0 = this.cellOf(minX), i1 = this.cellOf(maxX), j0 = this.cellOf(minZ), j1 = this.cellOf(maxZ);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -160,7 +176,7 @@ export class City {
   pointInside(p) {
     if (p.y <= 0) return true;
     for (const b of this.boxesNear(p.x, p.z)) {
-      if (p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y < b.maxY && p.y > b.minY) return true;
+      if (p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y < topAt(b, p.x, p.z) && p.y > b.minY) return true;
     }
     return false;
   }
@@ -169,7 +185,7 @@ export class City {
   heightAt(x, z, y) {
     const deck = deckAt(x, z);
     let h = y === undefined || y > deck - 1.2 ? deck : 0;
-    for (const b of this.boxesNear(x, z)) if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) h = Math.max(h, b.maxY);
+    for (const b of this.boxesNear(x, z)) if (!b.deck && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) h = Math.max(h, topAt(b, x, z));
     return h;
   }
 
@@ -182,15 +198,15 @@ export class City {
       if (!list) continue;
       for (const b of list) {
         const qx = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const qy = Math.max(b.minY, Math.min(pos.y, b.maxY));
         const qz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+        const top = topAt(b, qx, qz), qy = Math.max(b.minY, Math.min(pos.y, top));
         let dx = pos.x - qx, dy = pos.y - qy, dz = pos.z - qz;
         let d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= r * r) continue;
         let d = Math.sqrt(d2);
         if (d < 1e-4) {
           // center inside: push out along least-penetration axis
-          const pen = [pos.x - b.minX, b.maxX - pos.x, pos.y - b.minY, b.maxY - pos.y, pos.z - b.minZ, b.maxZ - pos.z];
+          const pen = [pos.x - b.minX, b.maxX - pos.x, pos.y - b.minY, top - pos.y, pos.z - b.minZ, b.maxZ - pos.z];
           let m = 0; for (let k = 1; k < 6; k++) if (pen[k] < pen[m]) m = k;
           dx = dy = dz = 0;
           if (m === 0) dx = -1; else if (m === 1) dx = 1; else if (m === 2) dy = -1; else if (m === 3) dy = 1; else if (m === 4) dz = -1; else dz = 1;
@@ -309,7 +325,7 @@ export class City {
     const winMat = makeWindowMaterial(this.uniforms);
     this.winMat = winMat;
     this.kit = makeKit(winMat);
-    const sink = new Sink((x, z, w, d, y0, y1) => this.addBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y0, y1));
+    const sink = new Sink((x, z, w, d, y0, y1, slope) => this.addBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y0, y1, true, slope));
     const palette = [0xa9a7a2, 0x8b8781, 0xc2b8a3, 0x6e7178, 0xb59a7f, 0x8f9aa3, 0x585c63, 0x9c6f5a, 0x7d8791, 0xd0ccc2].map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
     const antennas = [];
@@ -368,12 +384,12 @@ export class City {
               // warehouse: long shed with a ridged roof, vents and loading doors
               const h = 9 + rng() * 9, sz = cz + s * inner * 0.26, col = shed[Math.floor(rng() * shed.length)];
               sink.add('body', cx, 0, sz, inner * 0.92, h, inner * 0.4, col);
-              sink.solid(cx, sz, inner * 0.92, inner * 0.4, 0, h);
+              sink.solid(cx, sz, inner * 0.92, inner * 0.4, 0, h + 4, { base: h + 0.5, rise: 3.5, ax: 2 / (inner * 0.92), az: 2 / (inner * 0.4) }); // the walls and the roof on them
               sink.add('cap', cx, h - 0.2, sz, inner * 0.95, 0.7, inner * 0.43, col);
               sink.add('crown', cx, h + 0.5, sz, inner * 0.92, 3.5, inner * 0.4, col);
               for (let v = -2; v <= 2; v++) {
                 sink.add('plant', cx + v * 12, h + 0.5, sz + inner * 0.14, 2.2, 1.8, 2.2);
-                sink.add('door', cx + v * 13, 0, sz + s * (inner * 0.2 + 0.05), 5, 4.5, 0.2);
+                sink.add('door', cx + v * 13, 0, sz + s * (inner * 0.2 + 0.05), 5, 3.5, 0.2); // under the shop signs
               }
               this.roofs.push({ x: cx, y: h + 3, z: sz, w: inner * 0.92, d: inner * 0.4 });
             }
@@ -400,10 +416,14 @@ export class City {
         }
       }
     }
+    for (const f of sink.fronts) this.spots.front(f);
     // each kind of part is tiled, so what is behind the camera or too far to see costs nothing
     this.architecture = Object.entries(sink.parts).map(([kind, items]) => {
       const part = this.kit[kind];
-      return new Tiled(g, items, [{ geometry: part.geometry, material: part.material, shadow: part.shadow, to: part.to }], 832);
+      // A tile is drawn whole, so the trimmings that are only drawn close by get small tiles:
+      // in an 832 m one, a balcony "to 260 m" was still drawn a kilometre away.
+      const size = part.to < 500 ? 208 : part.to < 1000 ? 416 : 832;
+      return new Tiled(g, items, [{ geometry: part.geometry, material: part.material, shadow: part.shadow, to: part.to }], size);
     });
 
     progress(0.45, 'RAISING SKYLINE');
@@ -523,6 +543,7 @@ export class City {
       g.add(mesh);
     }
     for (const [, w, y0, y1] of tiers) this.addBox(cx - w / 2, cx + w / 2, cz - w / 2, cz + w / 2, y0, y1);
+    this.spots.front({ x: cx, z: cz, w: 52, d: 52, yaw: 0 });
     const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
     const cap = new THREE.Mesh(new THREE.ConeGeometry(4.5, 26, 8), steel);
     cap.position.set(cx, H + 13, cz); cap.castShadow = true; g.add(cap);
@@ -539,7 +560,7 @@ export class City {
     this.traffic = new Traffic(this.group, { deck: deckAt, N, PITCH, ROAD, HALF });
     const middle = this.spire;
     const life = new StreetLife(this.group, {
-      PITCH, ROAD, HALF, solids: this.solids, kind: (x, z) => this.blockKind(x, z),
+      PITCH, ROAD, HALF, solids: this.solids, spots: this.spots, kind: (x, z) => this.blockKind(x, z),
       dry: (x, z) => !isRiver(x) || deckAt(x, z) > 0,
     });
     this.people = new Crowd(this.group, {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 // Photo-scanned street furniture from Poly Haven (CC0). Only the nearest copies of each
 // model are drawn, so the detail costs the same however large the city is.
@@ -12,9 +13,22 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** The scans carry far more triangles than ever show: keep the shape, drop the rest. */
+function slim(geometry) {
+  const { index, attributes: { position } } = geometry;
+  if (!index || index.count < 3000) return;
+  const at = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) at.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
+  // down to 15%, or as far as it goes while staying within 0.4% of the original surface
+  const target = Math.floor(index.count * 0.05) * 3;
+  const [kept] = MeshoptSimplifier.simplify(new Uint32Array(index.array), at, 3, target, 0.004);
+  geometry.setIndex(new THREE.BufferAttribute(kept, 1));
+}
+
 /** Returns [{geometry, material}] for the nodes that `keep` accepts, centred on x/z and standing on y=0. */
 async function loadParts(name, keep = () => true) {
   const gltf = await loader.loadAsync(`${BASE}${name}/${name}.gltf`);
+  await MeshoptSimplifier.ready;
   gltf.scene.updateMatrixWorld(true);
   const parts = [];
   const box = new THREE.Box3();
@@ -27,6 +41,7 @@ async function loadParts(name, keep = () => true) {
     if (material.transparent || material.alphaTest > 0) {
       material.transparent = false; material.alphaTest = 0.5; material.side = THREE.DoubleSide;
     }
+    if (!material.alphaTest) slim(geometry); // leaf cards would lose their leaves
     parts.push({ geometry, material });
   });
   const c = box.getCenter(new THREE.Vector3());

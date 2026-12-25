@@ -24,6 +24,7 @@ const BEAM_DRAIN = 9, JET_DRAIN = 12, REEL_DRAIN = 2.5; // energy a second
 const TICK = 0.12; // how often a held beam or flame does its harm
 const REACH = 155; // grapple line
 const SALVO = 6;
+const GUN_HOLD = 0.35; // how long the arm stays up after the last bolt
 const MISSILE_GLOW = 0xffb348; // one off the usual missile's, so these small ones are pooled apart
 const PROBES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 const CAR_MID = 0.85; // height of a car's centre above its wheels
@@ -80,6 +81,7 @@ export class Abilities {
     this.tick = this.jetAcc = this.civT = 0;
     this.ringT = this.crackT = -1;
     this.pose = null; this.poseW = 0; this.angle = 0; this.elev = 0;
+    this.gunT = this.gunW = this.kick = 0;
     for (const { car } of this.lent) car.hidden = false;
     this.lent.length = 0;
     this.removeCar();
@@ -91,6 +93,9 @@ export class Abilities {
 
   /** Both hands full: the game may hold its fire. */
   get carrying() { return this.car?.state === 'held'; }
+
+  /** The left-click bolts wait for this: the right arm is as good as up. */
+  get armed() { return this.gunW >= 0.8; }
 
   /** Damage on its way to the suit. The ward takes three hits whole, and gives power for each. */
   absorb(amount) {
@@ -111,6 +116,8 @@ export class Abilities {
     const G = this.game, P = G.player;
     for (const k in this.cd) this.cd[k] -= dt;
     this.recoverT -= dt; this.strikeT -= dt; this.burstT -= dt; this.throwT -= dt;
+    this.gunT = input.fire && !this.carrying && P.energy >= 0.5 ? GUN_HOLD : this.gunT - dt;
+    P.gunUp = this.gunT > 0 && !G.melee?.move;
     if (!P.alive || P.powerless || G.freezePlayer) { this.cancel(); return; }
 
     if (this.slam) this.stepSlam(dt, input);
@@ -825,7 +832,31 @@ export class Abilities {
       m.root.rotation.y = P.bodyYaw + Math.PI;
     }
     if (this.poseW > 0) this.applyPose(this.pose, this.poseW);
+    this.gunW = clamp(this.gunW + dt * (this.gunT > 0 ? 18 : -6), 0, 1);
+    this.kick = Math.max(0, this.kick - dt * 12);
+    // any other move that has the arms keeps them
+    if (this.gunW > 0 && !name && !this.game.melee?.move) this.aimHand(dt, this.gunW);
     m.root.updateMatrixWorld(true);
+  }
+
+  /** The left-click bolts all leave the right palm, so the right arm comes up and points like a pistol. */
+  aimHand(dt, w) {
+    const P = this.game.player, m = P.model, { arms, torso } = m.joints, a = arms[1];
+    const turn = angleDiff(P.bodyYaw, P.yaw);
+    // walking or sat down, the legs stay as they are and the chest turns to the target; otherwise all of him does
+    if ((P.grounded && P.stride > 0.2) || this.game.errands?.locked) torso.rotation.y += clamp(turn, -1.7, 1.7) * w;
+    else {
+      P.bodyYaw += turn * (1 - Math.exp(-18 * dt * w));
+      m.root.rotation.y = P.bodyYaw + Math.PI;
+    }
+    const mix = (rotation, axis, to) => { rotation[axis] = lerp(rotation[axis], to, w); };
+    // along the line of aim however the suit is leaning, with a jerk back for each bolt
+    mix(a.sh.rotation, 'x', -Math.PI / 2 - P.pitch - P.bodyPitch - this.kick * 0.05);
+    mix(a.sh.rotation, 'z', a.side * 0.02); // the elbow's own shape already carries the hand a little wide
+    mix(a.el.rotation, 'x', -0.05 - this.kick * 0.16);
+    mix(a.el.rotation, 'y', 0);
+    mix(a.hand.rotation, 'x', -1.3); // wrist back, palm to the target
+    if (w > 0.5) a.jet.visible = false; // its flame would otherwise shoot up out of the raised hand
   }
 
   applyPose(name, w) {

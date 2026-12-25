@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/util.js';
+import { FILM_SUN } from './sky.js';
 
 // Walls, windows, shopfronts, roofs and night lights, all painted by shader. Depth is faked:
 // window openings are recessed by shifting along the view ray, and stonework bends the normal.
@@ -17,7 +18,7 @@ export function canvasTexture(w, h, draw) {
 }
 
 // two names for each of the eight kinds of shop: name, board, lettering, face
-const SIGNS = [
+export const SIGNS = [
   [["MARLOWE'S BAKERY", '#3b1f14', '#f1d9a6', 'serif'], ['The Golden Crust', '#e8d9b5', '#5a2d0c', 'script']],
   [['HARBOR LANE BOOKS', '#14261f', '#d9c28a', 'serif'], ['QUILL & FOLIO', '#2a1a1e', '#e6d7c1', 'serif']],
   [['PETROSKI DELI \u00b7 GROCERY', '#7d1c14', '#f6efe0', 'sans'], ['CORNER PANTRY MARKET', '#1e4a2c', '#f3e9cf', 'sans']],
@@ -161,7 +162,9 @@ function drawShops(g) {
         const glass = g.createLinearGradient(x, 64, x + 108, 208);
         glass.addColorStop(0, '#cfe0e2'); glass.addColorStop(0.5, '#7c9698'); glass.addColorStop(1, '#a9bfc0');
         box(x + 7, 65, 106, 142, glass);
-        oval(x + 60, 38, 15, 18, '#d8cdb4'); oval(x + 60, 33, 9, 9, '#4a3424');
+        // a framed price list over each mirror (round things up here read as a pair of eyes)
+        box(x + 30, 14, 60, 34, '#4a2c1a'); box(x + 34, 18, 52, 26, '#cbbfa2');
+        for (const y of [23, 30, 37]) box(x + 40, y, 40, 2.5, '#6a4a36');
       }
       shelf(236);
       for (let x = 24; x < 490; x += r(16, 34)) bottle(x, 236, r(20, 36), pick(['#2f7a7a', '#b8862a', '#8a2f27', '#d8d8d0']));
@@ -278,6 +281,22 @@ varying vec3 vObjN;
 varying float vBaseY;
 varying float vRound;
 `;
+// The clear day's sun, for the shadows painted into windows and the two tones of a wall. SF_FILM is 1
+// in that look only, which draws its fog with a negative near.
+const SUN = /* glsl */`
+#if defined(USE_FOG) && !defined(FOG_EXP2)
+  #define SF_FILM step(fogNear, 0.0)
+#else
+  #define SF_FILM 0.0
+#endif
+const vec3 SF_SUN = vec3(${FILM_SUN.map((v) => v.toFixed(3)).join(', ')});
+// what the sun does to a wall facing n: warm and pale towards it, darker and greyer turned away
+vec3 sfFace(vec3 n){
+  float d = dot(n, SF_SUN);
+  vec3 lit = mix(vec3(1.0), vec3(1.14, 1.06, 0.93), smoothstep(0.05, 0.7, d));
+  return mix(lit, vec3(0.66, 0.665, 0.69), 1.0 - smoothstep(-0.3, 0.1, d));
+}
+`;
 const VERT_BODY = /* glsl */`#include <project_vertex>
   vec4 wp4 = vec4(transformed, 1.0);
   vec3 wn = objectNormal;
@@ -298,7 +317,7 @@ const VERT_BODY = /* glsl */`#include <project_vertex>
   vWPos = wp4.xyz;
   vWNormal = normalize(mat3(modelMatrix) * wn);`;
 
-const COMMON = VERT_HEAD + /* glsl */`
+const COMMON = VERT_HEAD + SUN + /* glsl */`
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vnoise(vec2 p){
   vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -332,6 +351,9 @@ vec3 glowAdd = vec3(0.0);
   vec3 N = normalize(vWNormal);
   float side = 1.0 - step(0.5, abs(N.y));
   vec3 T = normalize(vec3(N.z, 0.0, -N.x) + vec3(1e-5, 0.0, 0.0));
+  // 1 in the film look (clear daytime): only there are walls and glass lifted, so that upper storeys
+  // do not go black, and are the sun's shadows painted on
+  float sfFilm = SF_FILM;
   // buildings.js chooses each building's look and carries it in the instance colour, two per step:
   // red = glass + 2 x bay layout, green = which stone or glass, blue = how dark
   vec3 code = floor((diffuseColor.rgb + 0.5) * 0.5);
@@ -339,6 +361,11 @@ vec3 glowAdd = vec3(0.0);
   float vr = floor(code.r * 0.5);
   vec3 V = normalize(cameraPosition - vWPos);
   vec2 off = clamp(vec2(dot(V, T), V.y) / max(dot(V, N), 0.25), -2.5, 2.5);
+  // the way to the sun per metre of depth, (along the wall, up): shadows fall against it. A wall turned
+  // from the sun keeps only a soft shade under each head.
+  float sunN = dot(N, SF_SUN), sunT = dot(T, SF_SUN);
+  float sunUp = step(0.1, sunN);
+  vec2 sunS = sunUp > 0.5 ? clamp(vec2(sunT, SF_SUN.y) / max(sunN, 0.3), -1.6, 1.6) : vec2(0.0, 0.9);
   float px = max(length(fwidth(vWPos)), 0.001);       // metres per pixel
   float y = vWPos.y;
   float topY = vBaseY + vSize.y;
@@ -385,9 +412,11 @@ vec3 glowAdd = vec3(0.0);
     mull = max(mull, band(q.y, sp, sp + 0.07, px));
     mull = max(mix(mull, 2.0 * rib / cw, farMix), 1.0 - band(u, corner, W - corner, px));
     float span = mix(1.0 - smoothstep(sp - px, sp + px, q.y), sp / 3.9, farMix);
-    vec3 tint = s < 0.5 ? vec3(0.055, 0.13, 0.25) : s < 1.5 ? vec3(0.13, 0.135, 0.13) : s < 2.5 ? vec3(0.06, 0.2, 0.2)
+    // every glass is a blue, a teal or a blue-grey, so that towers stand apart from stone and brick
+    vec3 tint = s < 0.5 ? vec3(0.055, 0.13, 0.25) : s < 1.5 ? vec3(0.1, 0.135, 0.175) : s < 2.5 ? vec3(0.06, 0.2, 0.2)
       : s < 3.5 ? vec3(0.025, 0.032, 0.045) : s < 4.5 ? vec3(0.3, 0.37, 0.46) : s < 5.5 ? vec3(0.085, 0.17, 0.27)
-      : s < 6.5 ? vec3(0.13, 0.18, 0.25) : vec3(0.095, 0.072, 0.05);
+      : s < 6.5 ? vec3(0.13, 0.18, 0.25) : vec3(0.08, 0.074, 0.072);
+    tint = mix(tint, vec3(0.39, 0.45, 0.52), 0.26 * sfFilm); // pale sky in every pane, none a black hole
     float pane = h21(cell + vSeed * 0.07);
     vec3 glass = tint * (0.8 + 0.65 * mix(pane, 0.5, farMix)) * (0.55 + 0.5 * bright);
     // neighbours mirrored in the lower part of the view, open sky above
@@ -395,16 +424,25 @@ vec3 glowAdd = vec3(0.0);
     vec3 R = reflect(-V, normalize(N + bend));
     float skyline = 0.55 * vnoise(R.xz * 7.0 + u * 0.045 + vSeed * 0.013) - 0.12;
     float town = smoothstep(-0.015, 0.015, skyline - R.y - (y - 45.0) * 0.004);
-    glass *= mix(1.3, 0.4 + 0.45 * band(fract(y / 6.3), 0.2, 0.6, px / 6.3), town);
+    glass *= mix(1.3, mix(0.4, 0.62, sfFilm) + mix(0.45, 0.38, sfFilm) * band(fract(y / 6.3), 0.2, 0.6, px / 6.3), town);
+    glass *= mix(vec3(1.0), vec3(1.04, 1.0, 0.96), town * sfFilm); // the town in the glass is stone and brick, only just warm
     // the room behind: ceiling and a few blinds
     vec2 qd = q - off * 2.0;
     float ceilL = smoothstep(3.3, 3.9, qd.y) * (1.0 - farMix) * step(0.5, h21(cell * 2.7 + 1.0));
-    glass = mix(glass, vec3(0.3, 0.29, 0.25), ceilL * 0.35);
-    float blind = step(0.8, h21(cell + 17.0)) * step(3.83 - 2.0 * h21(cell + 5.0), q.y) * (1.0 - farMix);
-    glass = mix(glass, vec3(0.34, 0.33, 0.3), blind * 0.6);
+    glass = mix(glass, vec3(0.26, 0.29, 0.31), ceilL * 0.35);
+    float blind = step(0.8 - 0.1 * sfFilm, h21(cell + 17.0)) * step(3.83 - 2.0 * h21(cell + 5.0), q.y) * (1.0 - farMix);
+    float cloth = h21(cell + 31.0);
+    glass = mix(glass, cloth < 0.5 ? vec3(0.31, 0.33, 0.35) : cloth < 0.78 ? vec3(0.44, 0.39, 0.29) : vec3(0.54, 0.54, 0.51), blind * 0.65);
     glass = mix(glass, tint * 0.45, span);
-    vec3 frame = (k2 < 0.4 ? vec3(0.03, 0.032, 0.036) : k2 < 0.75 ? vec3(0.42, 0.45, 0.47) : vec3(0.2, 0.115, 0.045)) * grain;
+    glass *= 1.0 + 0.2 * sfFilm; // the film look reflects less sky, so the panes make it up
+    // the glass sits behind its frame: the head and the sunward upright throw a hard edge onto it
+    glass *= 1.0 - 0.45 * sfFilm * (1.0 - farMix) * (1.0 - rect(q + sunS * 0.24, vec2(rib, -2.0), vec2(cw - rib, 3.83), px));
+    vec3 frame = (k2 < 0.4 ? vec3(0.03, 0.032, 0.036) : k2 < 0.75 ? vec3(0.42, 0.45, 0.47) : vec3(0.14, 0.11, 0.085)) * grain;
+    frame += vec3(0.02, 0.023, 0.029) * sfFilm;
     diffuseColor.rgb = mix(glass, frame, mull);
+    // under the ledge buildings.js stands on every fourth floor of every other building
+    float shelf = (1.0 - step(0.5, mod(vr, 2.0))) * step(2.5, mod(cell.y, 4.0)) * band(q.y, 3.9 - 0.55 * sunS.y, 4.2, px);
+    diffuseColor.rgb *= 1.0 - 0.5 * shelf * (1.0 - farMix) * sfFilm;
     gGlass = 1.0 - mull;
     gMetal = gGlass * 0.92;
     gRough = mix(0.35, 0.02 + 0.12 * span, gGlass);
@@ -420,6 +458,7 @@ vec3 glowAdd = vec3(0.0);
       : s < 4.0 ? vec3(0.085, 0.042, 0.03) : s < 5.0 ? vec3(0.21, 0.078, 0.04) : s < 6.0 ? vec3(0.14, 0.15, 0.17)
       : s < 7.0 ? vec3(0.66, 0.6, 0.47) : vec3(0.06, 0.042, 0.036);
     stone = mix(stone, diffuseColor.rgb, 0.12) * bright;
+    stone += vec3(0.042, 0.029, 0.021) * sfFilm; // a warm floor: dark brick stays readable in shade
     vec3 dressed = mix(stone, vec3(0.46, 0.4, 0.3), 0.55);
     float brick = step(s, 1.5) + step(2.5, s) * step(s, 4.5) + step(6.5, s);
     float corner = vRound > 0.5 ? 0.0 : min(1.5, W * 0.09);
@@ -442,8 +481,9 @@ vec3 glowAdd = vec3(0.0);
     float every = vr < 2.5 ? 1.0 + mod(vr, 2.0) : 3.0;
     float pd = (fract(gx / every + 0.5) - 0.5) * every * cw;
     float pier = max(band(pd, -0.28, 0.28, px), 1.0 - band(u, corner, W - corner, px)) * (1.0 - farMix);
-    float pierShade = band(pd, 0.28, 0.52, px) * (1.0 - farMix);
-    gBump += T * (pierShade - band(pd, -0.34, -0.14, px) * (1.0 - farMix)) * 0.55;
+    float lee = sfFilm > 0.5 && sunT > 0.0 ? -1.0 : 1.0; // the side of a pier away from the sun
+    float pierShade = band(pd * lee, 0.28, 0.28 + mix(0.24, 0.06 + 0.32 * abs(sunS.x), sfFilm), px) * (1.0 - farMix);
+    gBump += T * (band(pd, 0.28, 0.52, px) - band(pd, -0.34, -0.14, px)) * (1.0 - farMix) * 0.55;
 
     // windows: single or paired lights; squat or tall where no stone hood fixes the head;
     // and on some buildings dark panels join them into upright strips
@@ -455,28 +495,50 @@ vec3 glowAdd = vec3(0.0);
     float across = band(q.x, lo.x, hi.x, px);
     float post = band(q.x, cw * 0.5 - 0.14, cw * 0.5 + 0.14, px) * pair;
     float open = across * band(q.y, lo.y, hi.y, px) * zone * (1.0 - post);
-    // set back in the wall: the head and one jamb are always in shadow
-    vec2 q2 = q - vec2(max(off.x * 0.3, 0.0) + 0.15, min(off.y * 0.3, 0.0) - 0.26);
+    // set back in the wall: the head and one jamb are always in shadow. In the film look the jamb
+    // shown is the one the eye would see, and it and the sill are lit where they face the sun.
+    vec2 q2 = q - mix(vec2(max(off.x * 0.3, 0.0) + 0.15, min(off.y * 0.3, 0.0) - 0.26),
+      vec2(clamp(off.x, -1.5, 1.5) * 0.32, min(off.y * 0.32, 0.0) - 0.16), sfFilm);
     float seen = rect(q2, lo, hi, px);
     float reveal = q2.y > hi.y ? 0.14 : q2.y < lo.y ? 1.25 : 0.3;
+    if (sfFilm > 0.5 && q2.y <= hi.y) reveal = q2.y < lo.y ? 0.8 + 0.85 * sunUp : (q2.x < lo.x) == (sunT > 0.0) ? 0.22 + 1.0 * sunUp : 0.22;
 
     vec2 id = cell + vSeed * 0.031;
-    vec3 glass = vec3(0.028, 0.036, 0.045) * (0.6 + 1.2 * h21(id + 9.1));
-    float drop = h21(id + 4.2);
+    float tone = h21(id + 9.1);
+    vec3 glass = vec3(0.028, 0.036, 0.045) * (0.6 + 1.2 * tone);
+    // in the film look each pane holds some pale sky, most towards its head
+    float up = clamp((q2.y - lo.y) / (hi.y - lo.y), 0.0, 1.0);
+    glass = mix(glass, vec3(0.066, 0.073, 0.084) * (0.5 + 1.2 * tone) * (0.6 + 0.9 * up), sfFilm);
+    float drop = h21(id + 4.2), kind = h21(id + 1.1);
     float blind = step(0.45, drop) * step(hi.y - (hi.y - lo.y) * (drop - 0.3), q2.y);
-    glass = mix(glass, mix(vec3(0.35, 0.3, 0.2), vec3(0.45, 0.45, 0.42), h21(id + 1.1)), blind * 0.8);
+    // some rooms have curtains drawn to the sides instead
+    if (kind > 0.78) blind = step(0.3, drop) * step(hw * (0.3 + 0.5 * drop), abs(q2.x - cw * 0.5));
+    vec3 cloth = kind < 0.22 ? vec3(0.5, 0.45, 0.33) : kind < 0.4 ? vec3(0.45, 0.46, 0.45) : kind < 0.56 ? vec3(0.34, 0.21, 0.1)
+      : kind < 0.68 ? vec3(0.09, 0.16, 0.13) : kind < 0.78 ? vec3(0.6, 0.58, 0.52) : kind < 0.9 ? vec3(0.26, 0.07, 0.045) : vec3(0.42, 0.38, 0.3);
+    cloth *= 1.0 - 0.3 * band(fract(q2.y / 0.16), 0.0, 0.3, px / 0.16) * step(kind, 0.4) * fine; // slats
+    glass = mix(glass, cloth, blind * 0.85);
     float frame = 1.0 - rect(q2, lo + 0.09, hi - 0.09, px);
     frame = max(frame, band(q2.y, head - 1.17, head - 1.07, px));
     frame *= 1.0 - smoothstep(0.12, 0.35, px);
     vec3 frameCol = k3 < 0.45 ? vec3(0.5, 0.47, 0.4) : vec3(0.04, 0.05, 0.045);
     glass = mix(glass, frameCol, frame);
+    // the sun's hard edge across the recess: the head and one jamb shade whatever is in it
+    float sunlit = rect(q2 + sunS * 0.34, lo, hi, px);
+    glass *= mix(1.0, mix(0.34, 1.0 + 0.25 * sunUp, sunlit), sfFilm);
     vec3 opening = mix(stone * grain * reveal, glass, seen);
 
     float near = zone * (1.0 - farMix);
     wall = mix(wall, vec3(0.055, 0.034, 0.02) * grain, across * strip * near);
     float sill = rect(q, vec2(lo.x - 0.14, 0.72), vec2(hi.x + 0.14, 0.95), px) * near;
-    float under = rect(q, vec2(lo.x - 0.1, 0.52), vec2(hi.x + 0.1, 0.72), px) * near;
     float lintel = rect(q, vec2(lo.x - 0.12, 3.2), vec2(hi.x + 0.12, 3.55), px) * near * hooded;
+    // what sill and hood throw on the wall below
+    float under = mix(rect(q, vec2(lo.x - 0.1, 0.52), vec2(hi.x + 0.1, 0.72), px),
+      max(rect(q + sunS * 0.3, vec2(lo.x - 0.14, 0.72), vec2(hi.x + 0.14, 0.95), px) * (1.0 - sill),
+        rect(q + sunS * 0.24, vec2(lo.x - 0.12, 3.2), vec2(hi.x + 0.12, 3.55), px) * (1.0 - lintel) * hooded), sfFilm) * near;
+    // on some buildings every other sill runs on into a ledge (buildings.js stands it off the wall)
+    float ledged = step(1.5, vr) * (1.0 - step(0.5, mod(cell.y, 2.0))) * near;
+    sill = max(sill, band(q.y, 0.72, 0.95, px) * ledged);
+    under = max(under, band(q.y, 0.72 - 0.34 * sunS.y, 0.72, px) * ledged * sfFilm);
     wall *= 1.0 - 0.55 * under;
     wall = mix(wall, dressed * grain * 1.1, lintel);
     wall = mix(wall, dressed * grain * 1.55, sill);
@@ -485,7 +547,7 @@ vec3 glowAdd = vec3(0.0);
     // a dark stone base, belt courses and a heavy top
     float baseZ = ground * (1.0 - smoothstep(8.8 - px, 8.8 + px, y)) * step(18.0, topY);
     float rust = band(fract(y / 0.62), 0.0, 0.12, px / 0.62) * fine;
-    wall = mix(wall, mix(dressed * 0.5, vec3(0.065, 0.058, 0.055), step(0.5, k3)) * grain * (1.0 - 0.35 * rust), baseZ);
+    wall = mix(wall, mix(dressed * 0.5, vec3(0.065, 0.058, 0.055) + vec3(0.035, 0.022, 0.014) * sfFilm, step(0.5, k3)) * grain * (1.0 - 0.35 * rust), baseZ);
     float every2 = 4.0 + vr;
     float beltY = mod(y - 1.0, 3.9 * every2);
     float belt = band(beltY, 0.0, 0.34, px) * step(8.0, y) * (1.0 - farMix);
@@ -493,19 +555,19 @@ vec3 glowAdd = vec3(0.0);
     float crown = 1.0 - smoothstep(1.5 - px, 1.5 + px, fromTop);
     float dentil = band(fromTop, 1.05, 1.5, px) * step(0.5, fract(u / 0.55)) * fine;
     wall = mix(wall, dressed * grain, max(belt, crown));
-    wall *= 1.0 - 0.45 * max(dentil, band(fromTop, 1.5, 2.1, px));
+    wall *= 1.0 - 0.45 * max(dentil, band(fromTop, 1.5, 2.1 + 0.4 * sfFilm, px));
     wall *= 1.0 - 0.4 * band(beltY, 3.9 * every2 - 0.35, 3.9 * every2, px) * (1.0 - farMix);
     gBump += vec3(0.0, belt * 0.5 + crown * band(fromTop, 0.0, 0.5, px) * 0.8, 0.0);
     // the piers run unbroken from the base to the top, over the belts
     float shaft = (1.0 - crown) * (1.0 - baseZ);
-    wall *= 1.0 - 0.45 * pierShade * shaft;
+    wall *= 1.0 - (0.45 + 0.12 * sfFilm) * pierShade * shaft;
     wall = mix(wall, stone * grain * 1.3, pier * shaft);
 
     float tall = mix((head - 0.95) / 3.9, 0.85, strip); // share of a storey that reads dark from afar
     float win = mix(open, (2.0 * hw - 0.28 * pair) / cw * tall * zone, farMix) * (1.0 - crown);
-    vec3 farGlass = vec3(0.05, 0.055, 0.06);
+    vec3 farGlass = mix(vec3(0.05, 0.055, 0.06), vec3(0.09, 0.085, 0.083), sfFilm);
     diffuseColor.rgb = mix(wall, mix(opening, farGlass, farMix), win);
-    gGlass = mix(open * seen * (1.0 - frame) * (1.0 - blind), win, farMix);
+    gGlass = mix(open * seen * (1.0 - frame) * (1.0 - blind) * (1.0 - 0.6 * sfFilm * (1.0 - sunlit)), win, farMix);
     gMetal = gGlass * 0.55;
     gRough = mix(clamp(roughTex * 1.15, 0.65, 1.0), 0.08, gGlass);
     gBump *= 1.0 - open;
@@ -522,14 +584,14 @@ vec3 glowAdd = vec3(0.0);
     if (curtain > 0.5 && topY > 55.0 && y > topY - 11.0) {
       float storey = floor((y - 1.0) / 3.9);
       float louvred = step(topY - 6.5, storey * 3.9 + 4.9) * band(y - 1.0 - storey * 3.9, 0.2, 3.7, px);
-      vec3 slats = vec3(0.075, 0.053, 0.034) * (0.55 + 0.9 * mix(step(0.5, fract(y / 0.42)), 0.5, smoothstep(0.05, 0.2, px)));
+      vec3 slats = vec3(0.055, 0.053, 0.052) * (0.55 + 0.9 * mix(step(0.5, fract(y / 0.42)), 0.5, smoothstep(0.05, 0.2, px)));
       slats = mix(slats, diffuseColor.rgb * 0.6, band(fract(u / 3.2), 0.0, 0.09, px / 3.2));
       diffuseColor.rgb = mix(diffuseColor.rgb, slats, louvred);
       gGlass *= 1.0 - louvred; gMetal = mix(gMetal, 0.3, louvred); gRough = mix(gRough, 0.6, louvred);
       glowAdd *= 1.0 - louvred; gBump *= 1.0 - louvred;
     }
     // towers stand on a darker plinth
-    if (ground > 0.5 && topY > 45.0) diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(12.8 - px, 12.8 + px, y)) * (1.0 - 0.6 * gGlass);
+    if (ground > 0.5 && topY > 45.0) diffuseColor.rgb *= 1.0 - mix(0.45, 0.22, sfFilm) * (1.0 - smoothstep(12.8 - px, 12.8 + px, y)) * (1.0 - 0.6 * gGlass);
     // shopfronts
     if (ground > 0.5 && y < 4.9 && vSize.y > 6.0) {
       float n = max(1.0, floor(W / 5.5));
@@ -605,8 +667,14 @@ vec3 glowAdd = vec3(0.0);
     }
     // soot and rain streaks, heavier toward the street
     float streak = vnoise(vec2(u * 0.9, y * 0.07)) * vnoise(vec2(u * 0.23 + 11.0, y * 0.21));
-    float dirt = (1.0 - 0.45 * streak * (1.0 - 0.6 * gGlass)) * mix(y < 4.9 ? 0.75 : 0.56, 1.0, smoothstep(3.0, 60.0, y));
+    float low = y < 4.9 ? mix(0.75, 0.86, sfFilm) : mix(0.56, 0.72, sfFilm); // how dark it gets near the street
+    float dirt = (1.0 - 0.45 * streak * (1.0 - 0.6 * gGlass)) * mix(low, 1.0 + 0.1 * sfFilm, smoothstep(3.0, 60.0 + 30.0 * sfFilm, y));
     diffuseColor.rgb *= dirt;
+    // the shade a glass tower's cornice throws, and two tones for the whole wall, gentler by the street
+    diffuseColor.rgb *= 1.0 - 0.45 * sfFilm * curtain * sunUp * band(topY - y, 0.5, 0.5 + 0.55 * sunS.y, px);
+    vec3 face = sfFace(N);
+    face = mix(face, vec3(dot(face, vec3(0.333))), gGlass); // glass keeps its own blue
+    diffuseColor.rgb *= mix(vec3(1.0), face, sfFilm * mix(0.35, 1.0, smoothstep(5.0, 30.0, y)));
   }
 }`;
 
@@ -663,7 +731,7 @@ const TRIM_BODY = /* glsl */`#include <color_fragment>
     } else {
       stone *= 1.0 - 0.2 * band(fract(vWPos.y / 0.65), 0.0, 0.07, px / 0.65) * fine;
     }
-    diffuseColor.rgb = stone;
+    diffuseColor.rgb = stone * mix(vec3(1.0), sfFace(N), SF_FILM);
   }
 }`;
 
@@ -701,6 +769,19 @@ function patch(mat, key, uniforms, head, body, more) {
     shader.fragmentShader = frag;
   };
   mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+/** Gives a plain standard material the painted walls' two tones, for the relief that stands on them. */
+export function toneFaces(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = SUN + shader.fragmentShader.replace('#include <lights_physical_fragment>', `{
+      vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+      diffuseColor.rgb *= mix(vec3(1.0), sfFace(n), SF_FILM * 0.75 * (1.0 - abs(n.y)));
+    }
+    #include <lights_physical_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'facade-toned';
   return mat;
 }
 
@@ -754,4 +835,36 @@ export function makeTrimMaterial() {
 /** Pitched and pyramid roofs: courses of tile or slate. */
 export function makeRoofMaterial() {
   return patch(new THREE.MeshStandardMaterial({ metalness: 0.15, roughness: 0.7, flatShading: true }), 'facade-roof', {}, COMMON, ROOF_BODY);
+}
+
+/**
+ * The shop whose front is within `reach` of (px, pz), chosen exactly as the shader above letters
+ * the fascia boards: change one and change the other. f: { x, z, w, d, yaw, round }.
+ * Returns { trade, name, gap, x, z, yaw }, where (x, z) is the point of the front beside (px, pz)
+ * and yaw is the way to stand to face it; null if there is no shop front that near.
+ */
+export function shopAt(f, px, pz, reach) {
+  const cos = Math.cos(f.yaw), sin = Math.sin(f.yaw);
+  // in the building's own frame
+  const lx = (px - f.x) * cos - (pz - f.z) * sin, lz = (px - f.x) * sin + (pz - f.z) * cos;
+  let nx = 0, nz = 0, gap, W, u;
+  if (f.round) {
+    const r = Math.hypot(lx, lz) || 1;
+    gap = r - f.w / 2;
+    nx = lx / r; nz = lz / r;
+    W = Math.PI * f.w;
+    u = (0.5 - Math.atan2(nz, nx) / (Math.PI * 2)) * W;
+  } else {
+    const ox = Math.abs(lx) - f.w / 2, oz = Math.abs(lz) - f.d / 2;
+    if (ox > 0 && oz < -0.3) { gap = ox; nx = Math.sign(lx); W = f.d; u = -nx * lz + W / 2; }
+    else if (oz > 0 && ox < -0.3) { gap = oz; nz = Math.sign(lz); W = f.w; u = nz * lx + W / 2; }
+    else return null;
+  }
+  if (gap < -0.5 || gap > reach) return null;
+  const wx = nx * cos + nz * sin, wz = -nx * sin + nz * cos; // the wall's normal in the world
+  const bay = W / Math.max(1, Math.floor(W / 5.5));
+  const along = f.x * wz - f.z * wx - 0.5 * W + (Math.floor(u / bay) + 0.5) * bay;
+  const trade = (((Math.floor(Math.floor(along / 5.5 + 0.37) * 3 + Math.floor(wx * 2 + wz * 5 + 0.5) + 0.5)) % 8) + 8) % 8;
+  const second = (((Math.abs(wx) >= 0.5 ? 1 : 0) + Math.floor(f.x / 104) + Math.floor(f.z / 104)) % 2 + 2) % 2;
+  return { trade, name: SIGNS[trade][second][0], gap, x: px - wx * gap, z: pz - wz * gap, yaw: Math.atan2(wx, wz) };
 }

@@ -129,3 +129,102 @@ export function boatTypes() {
   const done = (b) => ({ hull: b.hull, fittings: merge(b.fittings) });
   return { river: [done(launch), done(barge)], sea: [done(yacht), done(ferry), done(cargo)] };
 }
+
+// ------------------------------------------------------------------
+// Wake
+// ------------------------------------------------------------------
+const wakeTime = { value: 0 };
+
+/**
+ * For the flat instanced quad each boat trails (48 x 80, bow at z = 8): the dark water under the
+ * hull, white water at the bow, and a tapering V of foam, dense and narrow at the stern, that breaks
+ * into flecks and thin crests as it spreads.
+ */
+export function foamWakeMaterial() {
+  const material = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false });
+  material.onBeforeRender = () => { wakeTime.value = (performance.now() / 1000) % 3600; };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = wakeTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWake;\nvarying vec2 vFoam;\nvarying float vLean;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+vWake = vec2(position.x, 8.0 - position.z); // metres across, and astern of the bow
+vFoam = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xz;
+// which side of the boat the eye is on
+vec3 toEye = cameraPosition - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+vLean = sign(instanceMatrix[0][0]) * toEye.x / max(length(toEye), 1.0);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uTime;
+varying vec2 vWake;
+varying vec2 vFoam;
+varying float vLean;
+float foamNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec4 h = fract(sin(mod(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0)), 289.0)) * 4375.85);
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
+// a soft line of foam: 1 on the line, gone about two widths either side
+float foamLine(float off, float width) {
+  float t = off / width;
+  return exp(-t * t);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float s = vWake.y, x = abs(vWake.x);
+  float span = length(fwidth(vFoam));
+  if (s > 72.0 || x > 6.0 + max(s - 12.0, 0.0) * 0.33) discard;
+  // texture that stays on the water as the boat moves on: small flecks, gathered into looser clumps
+  float flecks = mix(foamNoise(vec2(dot(vFoam, vec2(3.0, 0.9)), dot(vFoam, vec2(-1.1, 1.5))) + uTime * vec2(0.4, -0.6)), 0.5, smoothstep(0.2, 0.6, span));
+  float clumps = mix(foamNoise(vec2(dot(vFoam, vec2(1.1, -0.4)), dot(vFoam, vec2(0.5, 0.65))) - uTime * vec2(0.2, 0.3)), 0.5, smoothstep(0.6, 1.8, span));
+  float sway = foamNoise(vec2(s * 0.3 - uTime * 0.6, vWake.x > 0.0 ? 3.5 : 9.5)) - 0.5;
+  float grain = 0.62 * flecks + 0.38 * clumps;
+  float beam = 3.3 * smoothstep(-2.5, 5.0, s); // half width of the hull, pointed at the bow
+
+  // the V: its arms hug the hull, then open out astern of the stern
+  float run = max(s - 15.5, 0.0);
+  float arm = beam + 0.3 + run * 0.27 + sway * min(run * 0.06, 1.3);
+  float fade = 1.0 - smoothstep(46.0, 70.0, s);
+  // the propeller's wash between them: dense and narrow at the stern, then thinning into flecks
+  float wide = 2.3 + run * 0.13 + sway * min(run * 0.1, 1.2);
+  float astern = smoothstep(14.5, 17.5, s) * fade;
+  float core = (1.0 - smoothstep(wide * 0.25, wide * 1.45, x)) * astern * exp(-run / 16.0);
+  float strew = 0.3 * (1.0 - smoothstep(arm * 0.3, arm, x)) * astern * exp(-run / 22.0);
+  // paler water where the air is still rising, spreading wider than the foam
+  float slick = 0.3 * (1.0 - smoothstep(wide * 0.5, wide * 2.2, x)) * astern * exp(-run / 34.0);
+
+  // the arms themselves: thin broken crests with a dark trough inside each
+  float thick = 0.36 + run * 0.011;
+  float dies = smoothstep(0.0, 3.0, s) * fade * exp(-run / 48.0);
+  float dash = mix(smoothstep(-0.5, 0.8, sin((s - x * 1.6) * 1.5 + sway * 6.0)), 0.55, smoothstep(0.4, 1.5, span));
+  float crest = foamLine(x - arm, thick) * dies * (0.4 + 0.6 * dash);
+  float trough = foamLine(x - arm + thick * 2.2, thick * 1.5) * dies;
+  // faint waves crossing between the arms, which travel with the boat
+  float swell = sin((s + x * x * 0.03) * 0.95) * smoothstep(18.0, 24.0, s) * (1.0 - smoothstep(34.0, 66.0, s)) * (1.0 - smoothstep(arm * 0.6, arm, x));
+  // white water thrown off the bow and sliding down the hull
+  float side = foamLine(x - beam - 0.3 - sway * 0.4, 0.35) * smoothstep(-1.5, 0.5, s) * (1.0 - smoothstep(8.0, 18.0, s));
+
+  // the thinner the foam is, the less of the noise comes through: a sheet breaks into ever smaller
+  // flecks. Too far off to tell them apart, it is an even, faint tone instead.
+  float dense = max(max(core, crest * 0.95), max(strew, side * 0.8));
+  float edge = mix(0.76, 0.24, dense);
+  float broken = mix(smoothstep(edge - 0.13, edge + 0.17, grain), dense, smoothstep(0.25, 0.8, span));
+  float foam = broken * smoothstep(0.0, 0.25, dense) * (0.3 + 0.45 * dense) * (0.6 + 0.8 * flecks);
+  foam = clamp(foam + 0.22 * dense * dense + 0.14 * crest, 0.0, 0.76);
+  // the hull's shadow and mirror image, leaning towards the eye
+  float under = (1.0 - smoothstep(beam * 0.6, beam + 2.4, abs(vWake.x - vLean * 2.2))) * smoothstep(0.0, 3.0, s) * (1.0 - smoothstep(15.0, 22.0, s));
+  // laid one over another: dark water, aerated water, foam
+  float dark = max(0.5 * under, 0.22 * trough + 0.14 * max(-swell, 0.0));
+  float pale = max(slick, 0.1 * max(swell, 0.0));
+  float water = pale + dark * (1.0 - pale);
+  vec3 tone = mix(vec3(0.004, 0.012, 0.022), vec3(0.05, 0.14, 0.23), pale / max(water, 0.001));
+  float alpha = foam + water * (1.0 - foam);
+  if (alpha < 0.012) discard;
+  // the foam is bluer than white so that it stays white under the warm sun
+  diffuseColor.rgb = mix(tone, vec3(0.4, 0.52, 0.66), foam / alpha);
+  diffuseColor.a = alpha;
+}`);
+  };
+  return material;
+}

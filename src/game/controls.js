@@ -31,6 +31,7 @@ export const MANUAL = [
           { keys: 'C / Ctrl', name: 'Descend', text: 'Hold to come down and land.' },
           { keys: 'Shift', name: 'Sprint and boost', text: 'Run on foot, boost in the air.' },
           { id: 'flight', keys: 'F', name: 'Thrusters on or off', text: 'Cut the jets to free-fall, press again to catch yourself.' },
+          { keys: 'Y', name: 'Use', text: 'On foot: order at a shop, stall or cart, sit down, or say hello.' },
         ],
       },
       {
@@ -67,7 +68,7 @@ export const MANUAL = [
       {
         title: 'Suit abilities',
         rows: [
-          { id: 'fire', keys: 'LMB / RMB', name: 'Palm bolts and twin beams', text: 'Left fires bolts. Hold right for two beams.' },
+          { id: 'fire', keys: 'LMB / RMB', name: 'Palm bolts and twin beams', text: 'Left fires bolts from the right palm. Hold right for two beams.' },
           { id: 'corebeam', keys: '1', name: 'Core beam', text: 'A heavy beam from the chest.' },
           { id: 'salvo', keys: '2', name: 'Shoulder salvo', text: 'A volley of small missiles.' },
           { id: 'jets', keys: '3', name: 'Fire jets', text: 'Hold to pour flame ahead. Works while boosting.' },

@@ -9,6 +9,8 @@ const COLUMNS = [
   [100, 0, 104, 20, 4], [-212, 0, -520, 46, 9],
   // tall plumes behind the near blocks
   [-430, 40, -720, 230, 34], [330, 60, -940, 260, 40], [720, 30, -180, 200, 30], [-760, 30, 260, 210, 32],
+  // and among the blocks up the avenue
+  [-160, 30, -620, 210, 26], [180, 30, -1080, 280, 40],
   // and out past the edge of town, where they stand clear against the sky
   [-130, 20, -1650, 420, 60], [-1080, 20, -1150, 380, 55], [3100, 10, -1120, 430, 62],
 ];
@@ -56,18 +58,21 @@ export function createSmoke(scene) {
         // fades in at the vent, out at the top, and away when the camera is inside it
         vAlpha = smoothstep(0.0, 0.1, t) * (1.0 - t) * smoothstep(size * 0.4, size * 1.6, -mvPosition.z);
         #include <fog_vertex>
+        #ifdef USE_FOG
+          vFogRay *= mix(1.0, 0.6, vDark); // far fires stay readable through the haze
+        #endif
       }`,
     fragmentShader: /* glsl */`
       varying vec2 vUv; varying float vAlpha; varying float vSeed; varying float vDark;
       #include <fog_pars_fragment>
       void main(){
         float lump = sin(vUv.x * 4.3 + vSeed) * sin(vUv.y * 3.7 - vSeed * 1.3) * 0.22;
-        float a = smoothstep(1.0, 0.15, length(vUv) + lump) * vAlpha * mix(0.4, 0.46, vDark);
+        float a = smoothstep(1.0, 0.15, length(vUv) + lump) * vAlpha * mix(0.4, 0.66, vDark);
         if (a < 0.004) discard;
-        // warm on the sunward side, cool underneath
+        // a little warm on the sunward side, cool underneath
         float lit = clamp(0.55 + 0.45 * dot(vUv, vec2(-0.6, 0.8)), 0.0, 1.0);
-        vec3 shade = mix(vec3(0.46, 0.49, 0.57), vec3(0.34, 0.33, 0.39), vDark);
-        vec3 sunny = mix(vec3(0.98, 0.86, 0.72), vec3(0.82, 0.65, 0.52), vDark);
+        vec3 shade = mix(vec3(0.46, 0.50, 0.59), vec3(0.23, 0.24, 0.27), vDark);
+        vec3 sunny = mix(vec3(0.95, 0.89, 0.82), vec3(0.60, 0.57, 0.55), vDark);
         gl_FragColor = vec4(mix(shade, sunny, lit), a);
         #include <fog_fragment>
       }`,

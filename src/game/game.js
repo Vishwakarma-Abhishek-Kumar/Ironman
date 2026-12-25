@@ -12,6 +12,8 @@ import { Maneuvers } from './maneuvers.js';
 import { Tricks } from './tricks.js';
 import { Melee } from './melee.js';
 import { Abilities } from './abilities.js';
+import { Errands } from './errands.js';
+import { createFinish } from '../world/finish.js';
 import { damp, clamp, rand, lerp } from '../core/util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -24,6 +26,7 @@ const _r = new THREE.Vector3();
 const _c = new THREE.Color();
 
 import { applyEnvironment } from '../world/lighting.js';
+import { makeStudioEnv } from '../core/studio.js';
 
 export class Game {
   constructor(renderer, audio, input, settings) {
@@ -78,13 +81,16 @@ export class Game {
     this.pickups = new Pickups(s);
     this.rings = new RingCourse(s);
     this.player = new Player(s, this.fx, this.audio);
+    // the armour keeps the studio reflections it was chosen with
+    loadHDR(this.renderer, 'studio_small_03_2k.hdr').then((sky) => this.player.setStudio(sky ? sky.env : makeStudioEnv(this.renderer)));
 
     // the flight manual's moves, in the order they read their keys
     this.maneuvers = new Maneuvers(this);
     this.tricks = new Tricks(this);
     this.melee = new Melee(this);
     this.abilities = new Abilities(this);
-    this.moves = [this.maneuvers, this.tricks, this.melee, this.abilities];
+    this.errands = new Errands(this); // first, so that an open menu gets the number keys
+    this.moves = [this.errands, this.maneuvers, this.tricks, this.melee, this.abilities];
     // a raised guard takes its share of a hit first, and the ward only counts what gets through
     this.player.absorb = (amount, from) => {
       const left = this.melee.absorb(amount, from);
@@ -110,6 +116,7 @@ export class Game {
     if (this.city && this.city.street) this.city.street.setEnabled(q !== 'low');
     this.sun.shadow.mapSize.set(q === 'high' ? 1536 : 1024, q === 'high' ? 1536 : 1024);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    this.sun.shadow.needsUpdate = true; // the new map is empty until drawn, even while paused
   }
 
   // ------------------------------------------------------------
@@ -124,7 +131,7 @@ export class Game {
     this.diff = DIFFICULTY[diffKey] || DIFFICULTY.veteran;
     this.score = 0; this.combo = 0; this.comboT = 0; this.mult = 1;
     this.stats = { kills: 0, rings: 0, shards: 0, shots: 0, hits: 0 };
-    this.fireCd = 0; this.missileCd = 0; this.hand = 0;
+    this.fireCd = 0; this.missileCd = 0; this.pending = false;
     this.lock = null; this.deathT = 0; this.ended = false; this.freezePlayer = false;
     this.timeScale = 1;
     this.running = true; this.paused = false;
@@ -153,6 +160,7 @@ export class Game {
     this.update(1 / 30);
     await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
     this.renderer.render(this.scene, this.camera); // shadow shaders and uploads only happen on a real draw
+    this.finishFrame(); // and the glow builds its own shaders now rather than on the first frame of play
     this.stop();
   }
 
@@ -164,7 +172,7 @@ export class Game {
     this.rings.clear();
     this.fx.clear();
     this.shield.reset();
-    for (const person of [...(this.city.people?.people || []), ...(this.city.people?.life.people || [])]) person.down = person.flee = null;
+    for (const person of [...(this.city.people?.people || []), ...(this.city.people?.life.people || [])]) person.down = person.flee = person.meet = null;
   }
 
   stop() {
@@ -256,6 +264,7 @@ export class Game {
       if (this.deathT > 1.6) { this.timeScale = 1; this.finish(false, 'SUIT OFFLINE'); }
     }
 
+    this.city.people.camera = this.camera; // only the people in view are posed and drawn
     this.city.update(dt, this.clock, this.player.pos);
     this.fx.update(dt);
     this.rain.update(dt, this.camera);
@@ -266,7 +275,11 @@ export class Game {
     const across = _r.crossVectors(this.sunDir, UP).normalize(), along = _w.crossVectors(across, this.sunDir);
     const a = P.pos.dot(across), b = P.pos.dot(along);
     _v.copy(P.pos).addScaledVector(across, Math.round(a / texel) * texel - a).addScaledVector(along, Math.round(b / texel) * texel - b);
-    this.sun.shadow.autoUpdate = P.pos.y < 260;
+    // The shadow map is redrawn every other frame, and not at all from high up. While walking it is
+    // every frame, or the shadow of your own feet would lag behind them.
+    this.sun.shadow.autoUpdate = false;
+    this.shadowTurn = !this.shadowTurn;
+    if (P.pos.y < 260 && (this.shadowTurn || (P.grounded && P.speed > 0.5))) this.sun.shadow.needsUpdate = true;
     this.sun.position.copy(_v).addScaledVector(this.sunDir, 600);
     this.sun.target.position.copy(_v);
 
@@ -367,11 +380,15 @@ export class Game {
     this.aim = aim;
     if (!P.alive) return;
     P.model.root.updateMatrixWorld(true);
-    if (inp.fire && this.fireCd <= 0 && P.energy >= 0.5 && !this.abilities.carrying) {
+    // a shot asked for is held the few frames it takes the arm to come up, so that a tap still fires
+    if (inp.fire) this.pending = true;
+    else if (this.abilities.gunT <= 0) this.pending = false;
+    if (this.pending && this.abilities.armed && this.fireCd <= 0 && P.energy >= 0.5 && !this.abilities.carrying) {
+      this.pending = false;
       this.fireCd = P.stats.fireRate;
       P.energy = Math.max(0, P.energy - 0.4);
-      this.hand ^= 1;
-      const origin = P.model.palms[this.hand].getWorldPosition(new THREE.Vector3());
+      this.abilities.kick = 1;
+      const origin = P.model.palms[1].getWorldPosition(new THREE.Vector3()); // the right palm, every time
       const dir = aim.point.clone().sub(origin).normalize();
       this.proj.spawn({ owner: 'player', pos: origin, dir, speed: 330, damage: P.stats.boltDamage, color: P.def.colors.glow, life: 1.7 });
       this.stats.shots++;
@@ -400,8 +417,16 @@ export class Game {
   }
 
   render(composer) {
-    if (composer) composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (composer) return composer.render();
+    this.renderer.render(this.scene, this.camera);
+    this.finishFrame();
+  }
+
+  /** High quality only: the glow and vignette, laid over the frame just drawn. */
+  finishFrame() {
+    if (this.settings.quality !== 'high') return;
+    this.glow ||= createFinish(this.renderer);
+    this.glow.render();
   }
 
   resize(w, h) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rand, glowColor, clamp } from '../core/util.js';
 import { HALF, CORE, PITCH, SHORE, isRiver, deckAt } from '../world/city.js';
 
@@ -39,6 +40,33 @@ export const MODES = [
   },
 ];
 
+/** An upright power cell: a blue-hot rod in blue glass, steel ends, and a soft glow all round. */
+function energyCell() {
+  const cell = new THREE.Group();
+  const add = (geometry, material) => cell.add(new THREE.Mesh(geometry, material));
+  const light = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+  add(new THREE.CylinderGeometry(0.13, 0.13, 0.86, 12), new THREE.MeshBasicMaterial({ color: glowColor(0x3fb0ff, 1.1) }));
+  add(new THREE.CylinderGeometry(0.3, 0.3, 0.86, 20, 1, true), light(0x1f7dff, 0.55));
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa4b5, metalness: 0.9, roughness: 0.3 });
+  // caps and rings are merged, so a cell costs five draws however many parts it shows
+  add(mergeGeometries([-1, 1].flatMap((end) => [
+    new THREE.CylinderGeometry(0.34, 0.34, 0.16, 20).translate(0, end * 0.5, 0),
+    new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12).translate(0, end * 0.63, 0),
+  ])), steel);
+  add(mergeGeometries([-0.2, 0.2].map((y) => new THREE.TorusGeometry(0.4, 0.025, 6, 32).rotateX(Math.PI / 2).translate(0, y, 0))), light(0x7fd0ff, 0.9));
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const c = canvas.getContext('2d'), fade = c.createRadialGradient(32, 32, 2, 32, 32, 32);
+  fade.addColorStop(0, 'rgba(50,150,255,0.55)'); fade.addColorStop(0.4, 'rgba(35,120,255,0.24)'); fade.addColorStop(1, 'rgba(30,110,255,0)');
+  c.fillStyle = fade; c.fillRect(0, 0, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.setScalar(2.8);
+  cell.add(glow);
+  return cell;
+}
+
 // ------------------------------------------------------------------
 // Pickups (shards + repair cells)
 // ------------------------------------------------------------------
@@ -51,18 +79,19 @@ export class Pickups {
     this.repairGeo = new THREE.IcosahedronGeometry(0.9, 0);
     this.repairMat = new THREE.MeshBasicMaterial({ color: glowColor(0x22e070, 1.3) });
     this.haloGeo = new THREE.TorusGeometry(1.8, 0.08, 6, 32);
-    this.cellGeo = new THREE.CylinderGeometry(0.4, 0.4, 1.2, 12);
-    this.cellMat = new THREE.MeshBasicMaterial({ color: glowColor(0x2f6bff, 1) });
-    this.capMat = new THREE.MeshBasicMaterial({ color: 0x1b2130 });
+    this.cell = energyCell();
     this.powerT = 0;
   }
   add(type, pos) {
     const g = new THREE.Group();
-    const [geo, mat] = type === 'repair' ? [this.repairGeo, this.repairMat] : type === 'power' ? [this.cellGeo, this.cellMat] : [this.shardGeo, this.shardMat];
-    const core = new THREE.Mesh(geo, type === 'power' ? [mat, this.capMat, this.capMat] : mat);
-    const halo = new THREE.Mesh(this.haloGeo, mat);
-    if (type === 'power') halo.scale.setScalar(0.45);
-    g.add(core, halo);
+    let core, halo = null;
+    if (type === 'power') g.add(core = this.cell.clone());
+    else {
+      const [geo, mat] = type === 'repair' ? [this.repairGeo, this.repairMat] : [this.shardGeo, this.shardMat];
+      core = new THREE.Mesh(geo, mat);
+      halo = new THREE.Mesh(this.haloGeo, mat);
+      g.add(core, halo);
+    }
     g.position.copy(pos);
     this.scene.add(g);
     const p = { type, mesh: g, core, halo, pos: g.position, alive: true, t: Math.random() * 10, life: type === 'repair' ? 20 : Infinity };
@@ -73,9 +102,15 @@ export class Pickups {
     for (const p of this.list) {
       if (!p.alive) continue;
       p.t += dt; p.life -= dt;
-      p.core.rotation.y += dt * 2; p.core.rotation.x += dt * 0.7;
-      p.halo.rotation.x = Math.PI / 2 + Math.sin(p.t) * 0.4; p.halo.rotation.y += dt;
-      p.core.position.y = Math.sin(p.t * 2) * 0.4;
+      p.core.rotation.y += dt * 2;
+      if (p.halo) {
+        p.core.rotation.x += dt * 0.7;
+        p.halo.rotation.x = Math.PI / 2 + Math.sin(p.t) * 0.4; p.halo.rotation.y += dt;
+        p.core.position.y = Math.sin(p.t * 2) * 0.4;
+      } else { // an energy cell stays upright and only breathes
+        p.core.position.y = Math.sin(p.t * 2) * 0.15;
+        p.core.scale.setScalar(1 + Math.sin(p.t * 5) * 0.04);
+      }
       if (p.life <= 0) { this.remove(p); continue; }
       if (player.alive && p.pos.distanceTo(player.pos) < 4.5 + player.radius) { this.remove(p); onCollect(p); }
     }

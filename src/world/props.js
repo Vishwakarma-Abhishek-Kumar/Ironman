@@ -147,7 +147,10 @@ export function plantTrees(group, list) {
   list.forEach(([x, z, s], k) => {
     const kind = speciesOf(x, z);
     _q.setFromAxisAngle(UP, k * 2.4);
-    by[kind].push({ x, z, matrix: new THREE.Matrix4().compose(_p.set(x, 0, z), _q, _s.setScalar(s)), color: kit.greens[kind][k % kit.greens[kind].length] });
+    // no two quite the same shape: some broad and low, some narrow and tall
+    const v = Math.abs(Math.sin(x * 39.35 + z * 11.14) * 24634.63) % 1, u = (v * 7.31) % 1;
+    const wide = s * (0.78 + 0.46 * v), tall = s * (0.8 + 0.42 * u);
+    by[kind].push({ x, z, matrix: new THREE.Matrix4().compose(_p.set(x, 0, z), _q, _s.set(wide, tall, wide)), color: kit.greens[kind][k % kit.greens[kind].length] });
   });
   const tiled = [];
   kit.species.forEach((sp, kind) => {
@@ -155,9 +158,10 @@ export function plantTrees(group, list) {
     if (!items.length) return;
     tiled.push(new Tiled(group, items, [
       { geometry: sp.near, material: sp.leaf, to: 210, shadow: true },
-      { geometry: sp.far, material: kit.farMat, from: 210, to: 1500 },
-    ], 416));
-    tiled.push(new Tiled(group, items.map(({ x, z, matrix }) => ({ x, z, matrix })), [{ geometry: sp.trunk, material: sp.bark, to: 300, shadow: true }], 416));
+      { geometry: sp.far, material: kit.farMat, from: 210, to: 420 },
+      { geometry: sp.speck, material: kit.farMat, from: 420, to: 1500 }, // a few pixels high by now
+    ], 208));
+    tiled.push(new Tiled(group, items.map(({ x, z, matrix }) => ({ x, z, matrix })), [{ geometry: sp.trunk, material: sp.bark, to: 300, shadow: true }], 208));
   });
   return { update: (focus) => { for (const t of tiled) t.update(focus); } };
 }

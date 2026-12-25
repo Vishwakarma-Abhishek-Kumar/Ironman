@@ -32,7 +32,14 @@ export class Player {
     this.alive = true;
     this.time = 0;
     this.shake = 0;
+    this.perk = null; // { kind, t } from something bought on foot
+    this.studio = null; // the Hangar's reflections, which the armour wears in play too
+    this.gloss = 0.9;
   }
+
+  setStudio(env) { this.studio = env; this.shine(); }
+  setGloss(level) { this.gloss = level; this.shine(); }
+  shine() { if (this.studio && this.model) this.model.reflect(this.studio, this.gloss); }
 
   setSuit(def) {
     if (this.model) { this.scene.remove(this.model.root); this.model.dispose(); }
@@ -41,7 +48,7 @@ export class Player {
     this.model.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(this.model.root);
     const model = this.model; // plates arrive later; their shadow then comes from simple stand-ins
-    model.ready.then(() => model.castWithStandIns());
+    model.ready.then(() => { model.castWithStandIns(); this.shine(); });
     this.stats = deriveStats(def);
     this.radius = this.stats.radius;
   }
@@ -53,7 +60,8 @@ export class Player {
     this.hp = this.stats.maxHp; this.energy = this.stats.maxEnergy;
     this.alive = true; this.fly = 0; this.bankAngle = 0; this.bodyPitch = 0;
     this.rollT = 0; this.rollDir = 1; this.rollCd = 0;
-    this.lastHit = -10; this.powerless = false; this.boostLock = 0; this.boosting = false; this.thrust = 0;
+    this.perk = null;
+    this.lastHit = -10; this.powerless = false; this.boostLock = 0; this.boosting = false; this.thrust = 0; this.gunUp = false;
     this.hurt = 0; this.shake = 0; this.time = 0;
     this.distance = 0; this.topSpeed = 0;
     this.bodyYaw = yaw; this.walkPhase = 0; this.stride = 0; this.running = false;
@@ -118,7 +126,8 @@ export class Player {
     if (this.grounded) this.energy = Math.min(S.maxEnergy, this.energy + WALK_REGEN * dt);
     else {
       const thrusting = Math.abs(input.forward) + Math.abs(input.strafe) + Math.abs(input.vertical) > 0.05;
-      this.energy = Math.max(0, this.energy - (thrusting ? FLY_DRAIN : HOVER_DRAIN) * dt - (this.boosting ? BOOST_DRAIN * dt : 0));
+      const thrift = this.perk?.kind === 'thrift' ? 0.65 : 1;
+      this.energy = Math.max(0, this.energy - ((thrusting ? FLY_DRAIN : HOVER_DRAIN) + (this.boosting ? BOOST_DRAIN : 0)) * thrift * dt);
     }
 
     this.rollCd -= dt;
@@ -131,9 +140,12 @@ export class Player {
       const spd = (run ? 8.5 : 2.6) * (sc > 1.2 ? 0.85 : 1);
       _t.copy(_h).multiplyScalar(F).addScaledVector(_r, St);
       const m = Math.min(1, _t.length());
+      let back = false;
       if (m > 0.05) {
         _t.normalize();
-        this.bodyYaw = dampAngle(this.bodyYaw, Math.atan2(-_t.x, -_t.z), 12, dt);
+        // backing off while shooting: keep facing the target and step backwards
+        back = !!this.gunUp && _t.dot(_h) < -0.3;
+        this.bodyYaw = dampAngle(this.bodyYaw, back ? this.yaw : Math.atan2(-_t.x, -_t.z), 12, dt);
       }
       this.vel.x = damp(this.vel.x, _t.x * spd * m, 9, dt);
       this.vel.z = damp(this.vel.z, _t.z * spd * m, 9, dt);
@@ -153,7 +165,7 @@ export class Player {
       this.stride = Math.min(1, hs / 2.2);
       this.running = run && hs > 4.5;
       // radians of gait cycle per metre: ~1.9 m per walking cycle, ~4 m per running cycle
-      this.walkPhase += (hs * dt * (this.running ? 1.55 : 3.5)) / sc;
+      this.walkPhase += ((back ? -1 : 1) * hs * dt * (this.running ? 1.55 : 3.5)) / sc;
       this.thrust = 0;
       this.fly = damp(this.fly, 0, 8, dt);
       if (V > 0 && this.energy >= TAKEOFF_MIN) { // take off
@@ -174,7 +186,7 @@ export class Player {
       _t.addScaledVector(_fw, fwdIn * a * bm);
       _t.addScaledVector(UP, V * a * 0.85);
       this.vel.addScaledVector(_t, dt);
-      const maxS = this.boosting ? S.maxSpeed * 2.1 : S.maxSpeed;
+      const maxS = (this.boosting ? S.maxSpeed * 2.1 : S.maxSpeed) * (this.perk?.kind === 'swift' ? 1.15 : 1);
       let k = (a * bm) / maxS;
       const idle = Math.abs(F) + Math.abs(V) < 0.05 && !this.boosting;
       if (idle) k *= 1.7;
@@ -314,6 +326,7 @@ export class Player {
     if (!crash && this.absorb) amount = this.absorb(amount, from);
     if (amount <= 0) return;
     if (this.rollT > 0 && !crash) amount *= 0.35;
+    if (this.perk?.kind === 'guard') amount *= 0.75;
     this.hp -= amount;
     this.lastHit = this.time;
     this.hurt = Math.min(1, this.hurt + amount / 25);

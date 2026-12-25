@@ -59,3 +59,29 @@ export function pick(test) {
   return out;
 }
 export const hidden = (list) => [() => list.forEach((o) => { o.visible = false; }), () => list.forEach((o) => { o.visible = true; })];
+
+/**
+ * The real frame rate while the game runs itself (start a flight first), with where each frame goes:
+ * game logic, the drawing call, and the data re-sent to the graphics card.
+ */
+export async function live(ms = 5000) {
+  const { game: g, renderer: R } = window.__sf, gl = R.getContext();
+  let bytes = 0, draws = 0, drawMs = 0, updateMs = 0, last = 0, on = true;
+  const frames = [];
+  const tick = (t) => { if (last) frames.push(t - last); last = t; if (on) requestAnimationFrame(tick); };
+  const send = gl.bufferSubData.bind(gl);
+  gl.bufferSubData = (...a) => { bytes += a.length > 4 && a[4] ? a[4] * a[2].BYTES_PER_ELEMENT : a[2].byteLength; send(...a); };
+  const render = R.render, update = g.update;
+  R.render = function (...a) { const t = performance.now(); render.apply(this, a); if (a[0] === g.scene) { drawMs += performance.now() - t; draws++; } };
+  g.update = function (...a) { const t = performance.now(); update.apply(this, a); updateMs += performance.now() - t; };
+  requestAnimationFrame(tick);
+  await sleep(ms);
+  on = false; delete gl.bufferSubData; R.render = render; delete g.update;
+  const sorted = [...frames].sort((a, b) => a - b);
+  return {
+    fps: +(1000 / (frames.reduce((s, x) => s + x, 0) / frames.length)).toFixed(1),
+    median: +sorted[sorted.length >> 1].toFixed(1),
+    drawMs: +(drawMs / draws).toFixed(1), updateMs: +(updateMs / draws).toFixed(1),
+    uploadMB: +(bytes / draws / 1048576).toFixed(2), height: R.domElement.height,
+  };
+}

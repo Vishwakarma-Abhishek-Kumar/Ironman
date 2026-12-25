@@ -65,7 +65,7 @@ async function take(g, renderer, file, shot) {
       const p = props.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
       if (!p) return 'none found';
       const ox = Math.sin(p.yaw), oz = Math.cos(p.yaw); // towards the road
-      const [out, side] = shot.job === 'shelter' ? [3, 5.5] : [7, 4];
+      const [out, side] = shot.job === 'shelter' ? [3, 5.5] : shot.job === 'works' ? [2.6, 6] : [7, 4];
       cam = [p.x + ox * out + oz * side, 3.1, p.z + oz * out - ox * side];
       look = [p.x, 1.1, p.z];
     } else {
@@ -87,11 +87,15 @@ async function take(g, renderer, file, shot) {
   c.position.set(...cam); c.lookAt(...look);
   c.aspect = W / H; c.fov = fov; c.near = 0.3; c.updateProjectionMatrix();
   g.sky.follow(c);
+  c.updateMatrixWorld(); // the crowd is posed for this camera, as it would be for the player's
+  g.city.people.camera = c;
+  g.city.people.update(0, g.player.pos, g.city.traffic.clock);
   // the suit stays out of the pictures that are not about it
   g.player.model.root.visible = file.endsWith('-hero');
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
   const t0 = performance.now();
   renderer.render(g.scene, c);
+  g.finishFrame(); // the glow of High quality, as in play
   renderer.getContext().finish();
   const ms = performance.now() - t0;
   const { calls, triangles } = renderer.info.render;

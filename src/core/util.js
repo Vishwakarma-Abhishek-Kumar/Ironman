@@ -43,6 +43,20 @@ export function fmtTime(s) {
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
+/**
+ * After refilling an instanced mesh: send only the instances in use. Without a range the whole
+ * buffer goes to the graphics card again, which for the crowd was megabytes a frame.
+ */
+export function uploadUsed({ count, instanceMatrix, instanceColor }) {
+  if (!count) return; // nothing is drawn, and an empty range would mean "everything"
+  for (const [a, length] of [[instanceMatrix, count * 16], [instanceColor, count * 3]]) {
+    if (!a) continue;
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, length);
+    a.needsUpdate = true;
+  }
+}
+
 export function glowColor(hex, boost = 2.2) {
   return new THREE.Color(hex).multiplyScalar(boost);
 }

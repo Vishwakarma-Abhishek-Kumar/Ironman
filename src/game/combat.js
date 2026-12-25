@@ -270,10 +270,11 @@ export class Enemies {
 
   spawnTurret(roof, diff) {
     const parts = this.kit.turret();
-    parts.mesh.position.set(roof.x, roof.y, roof.z);
+    const y = roof.stand ?? roof.y; // on top of the roof slab, not sunk into it
+    parts.mesh.position.set(roof.x, y, roof.z);
     const hp = 70 * diff.hp;
     const e = this.add({ type: 'turret', ...parts, radius: 3.4, hp, maxHp: hp, fireCd: rand(1, 3), burst: 0, dmg: 7, score: 250, target: true });
-    e.aimPos = new THREE.Vector3(roof.x, roof.y + 3, roof.z);
+    e.aimPos = new THREE.Vector3(roof.x, y + 3, roof.z);
     return e;
   }
 

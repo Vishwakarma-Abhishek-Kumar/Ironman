@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/util.js';
-import { treeKit } from './vegetation.js';
+import { treeKit, lawnTexture } from './vegetation.js';
+import { makeOverlayMaterial } from './ground.js';
 
 // Furnishes the paved plaza and square: planters with shrubs, kiosks, market stalls, benches,
 // bollards and a few trees. Each block is one merged mesh plus instanced shrubs and tree crowns,
 // swapped for a handful of boxes further off. The middle (the player's spawn, the glowing ring,
-// the clock tower) and a 14 m walkway from each side stay clear.
+// the clock tower) and a 14 m walkway from each side stay clear. Underneath it all lies painted
+// paving that follows the same plan, and the parks get their painted lawns here too.
 
 const FAR = 110;  // beyond this from a block's centre, only the simple shapes
 const GONE = 340; // and beyond this nothing
+const CORE = 71;  // the paved middle of a block, inside the sidewalks (ground.js)
 
 const STONE = 0x9d978c, COPING = 0xbdb6a8, SOIL = 0x2e2219, IRON = 0x23272c, WOOD = 0x8a5f38;
 const DARKWOOD = 0x4a3324, BARK = 0x5a4330, CREAM = 0xe6dcc4, GLASS = 0x10171d, LEAF = 0x48702f;
@@ -17,6 +20,8 @@ const AWNINGS = [0xa8322a, 0x1f5c8a, 0x2f6b45, 0xc4862a, 0x6d3a6e];
 const KIOSKS = [0x23483a, 0x6e2723, 0x1f3550];
 const FRUIT = [0xc0281f, 0xe07b16, 0x6fa326, 0xe6c22a, 0x6b2a58];
 const BLOOMS = [0xe0486c, 0xf0bc30, 0xb568d6, 0xf2eee4].map((c) => new THREE.Color(c));
+// summer greens only: the autumn tones of the city's trees turn to pale paper in the open square
+const PLAZA_GREENS = [0x3f6a35, 0x4b7438, 0x376036, 0x55793a].map((c) => new THREE.Color(c));
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Color();
@@ -82,11 +87,166 @@ function instances(geometry, material, list) {
   return mesh;
 }
 
+/**
+ * The paving of a plaza, painted to the furnishing plan below: two broad walks crossing, a star
+ * inlay round the middle, brick floors under the markets, planted beds and lawns elsewhere.
+ * Canvas metres are measured from the middle of the block, x east and y south.
+ */
+function pavingTexture() {
+  const S = 1024, H = CORE / 2;
+  const rng = mulberry32(61);
+  const rand = (a, b) => a + rng() * (b - a);
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.scale(S / CORE, S / CORE); g.translate(H, H);
+  const rect = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x, y, w, h); };
+  const disc = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  const soft = (x, y, r, rgb, alpha) => {
+    const f = g.createRadialGradient(x, y, 0, x, y, r);
+    f.addColorStop(0, `rgba(${rgb},${alpha})`); f.addColorStop(1, `rgba(${rgb},0)`);
+    rect(x - r, y - r, r * 2, r * 2, f);
+  };
+  const JOINT = 'rgba(42,35,26,0.45)';
+  /** Courses of stones over a rectangle, joints broken. */
+  const flags = (x0, y0, w, h, len, depth, [r, gr, b], spread) => {
+    for (let y = y0; y < y0 + h - 0.01; y += depth) {
+      const d = Math.min(depth, y0 + h - y);
+      for (let x = x0 - rand(0, len); x < x0 + w;) {
+        const l = len * rand(0.7, 1.3), k = Math.round(rand(-spread, spread));
+        const a = Math.max(x, x0), z = Math.min(x + l, x0 + w);
+        if (z > a) {
+          rect(a, y, z - a, d, `rgb(${r + k},${gr + k},${b + k})`);
+          rect(a, y, 0.08, d, JOINT);
+          rect(a, y, z - a, 0.08, JOINT);
+        }
+        x += l;
+      }
+    }
+  };
+  /** A bed of soil, low leafy cover and one kind of flower, inside a stone kerb. */
+  const bed = (x, y, w, h) => {
+    rect(x - 0.5, y - 0.5, w + 1, h + 1, 'rgba(24,18,12,0.45)'); // shade at the foot of the kerb
+    rect(x - 0.35, y - 0.35, w + 0.7, h + 0.7, '#bfb6a2');
+    for (let t = 0.9; t < w; t += 0.9) for (const v of [y - 0.35, y + h]) rect(x + t, v, 0.07, 0.35, JOINT);
+    for (let t = 0.9; t < h; t += 0.9) for (const u of [x - 0.35, x + w]) rect(u, y + t, 0.35, 0.07, JOINT);
+    rect(x, y, w, h, '#3a2c1d');
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    for (let i = 0; i < w * h * 0.5; i++) soft(x + rand(0, w), y + rand(0, h), rand(0.5, 1.6), pick(['62,82,40', '40,56,30', '84,86,44']), 0.55);
+    // many small leaves with soil showing between them: large round clumps looked like lily pads
+    for (let i = 0; i < w * h * 9; i++) {
+      disc(x + rand(0, w), y + rand(0, h), rand(0.08, 0.2), pick(['#1f3018', '#304825', '#3d552a', '#4a5c2c', '#5b7431']));
+    }
+    const bloom = pick(['#b85062', '#c99b32', '#d8d1be', '#8c6298']);
+    for (let k = 0; k < Math.max(1, Math.round((w * h) / 12)); k++) {
+      const px = x + rand(0.6, w - 0.6), py = y + rand(0.6, h - 0.6);
+      for (let i = 0; i < 12; i++) disc(px + rand(-0.5, 0.5), py + rand(-0.4, 0.4), 0.09, bloom);
+    }
+    g.strokeStyle = 'rgba(14,10,6,0.6)'; g.lineWidth = 0.36; g.strokeRect(x, y, w, h); // the kerb's inner face
+    g.restore();
+  };
+
+  // old flags underneath, patched and weathered
+  flags(-H, -H, CORE, CORE, 1.6, 1.18, [116, 108, 95], 7);
+  for (let i = 0; i < 70; i++) soft(rand(-H, H), rand(-H, H), rand(2, 9), pick(['40,32,22', '222,204,166', '126,84,56']), rand(0.14, 0.3));
+
+  // four quarters, each drawn outwards from the middle
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      g.save(); g.scale(sx, sz);
+      if (sx * sz < 0) { // the market floor, brick with a stone border
+        rect(9.6, 10.6, 17.8, 16.3, '#574e42');
+        flags(10, 11, 17, 15.5, 0.9, 0.45, [132, 88, 66], 14);
+        for (let i = 0; i < 26; i++) soft(rand(11, 26), rand(12, 25), rand(0.6, 2.2), '38,28,18', rand(0.14, 0.32));
+      } else { // a cobbled round for the kiosk and two little lawns
+        disc(21, 21, 5.4, '#584f43'); disc(21, 21, 5, '#a0957f'); disc(21, 21, 3.4, '#8a806c'); disc(21, 21, 3, '#988d78');
+        bed(10.5, 19.6, 6.2, 4.8);
+        bed(19.6, 10.5, 4.8, 6.2);
+      }
+      // planting along the outer edges, open where people come through
+      bed(10.5, 30.4, 10, 3.6); bed(23.8, 30.4, 10.2, 3.6);
+      bed(30.4, 10.5, 3.6, 10); bed(30.4, 23.8, 3.6, 6.2);
+      // the shade and fallen leaves under the trees
+      for (const [x, z] of sx * sz < 0 ? [[28.3, 9.5], [9.5, 28.3]] : [[27, 13], [13, 27], [27, 27]]) {
+        soft(x, z, 2.8, '30,26,14', 0.42);
+        for (let i = 0; i < 40; i++) disc(x + rand(-2.2, 2.2), z + rand(-2.2, 2.2), rand(0.05, 0.11), pick(['rgba(96,110,46,0.7)', 'rgba(150,118,52,0.7)']));
+      }
+      g.restore();
+    }
+  }
+
+  // the two walks: big pale slabs between lines of dark setts
+  flags(-7, -H, 14, CORE, 2.3, 1.75, [148, 139, 122], 5);
+  flags(-H, -7, CORE, 14, 2.3, 1.75, [148, 139, 122], 5);
+  for (const s of [-1, 1]) {
+    for (const [from, len] of [[-H, H - 7], [7, H - 7]]) {
+      rect(s * 7 - 0.3, from, 0.6, len, '#5a5043'); rect(from, s * 7 - 0.3, len, 0.6, '#5a5043');
+      rect(s * 4.8 - 0.14, from, 0.28, len, '#8c5c44'); rect(from, s * 4.8 - 0.14, len, 0.28, '#8c5c44');
+    }
+  }
+
+  // the middle: ring of setts, pale band, a wheel of wedges and an eight-point star
+  disc(0, 0, 19.4, '#554c40'); disc(0, 0, 18.3, '#a69b85');
+  g.strokeStyle = JOINT; g.lineWidth = 0.09;
+  g.beginPath();
+  for (let k = 0; k < 72; k++) {
+    const a = (k / 72) * Math.PI * 2;
+    g.moveTo(Math.cos(a) * 17, Math.sin(a) * 17); g.lineTo(Math.cos(a) * 18.3, Math.sin(a) * 18.3);
+  }
+  g.stroke();
+  disc(0, 0, 17, '#565048'); disc(0, 0, 15.2, '#9b917d');
+  for (let k = 0; k < 24; k += 2) {
+    g.fillStyle = '#827866'; g.beginPath(); g.moveTo(0, 0);
+    g.arc(0, 0, 15.2, (k / 24) * Math.PI * 2, ((k + 1) / 24) * Math.PI * 2); g.fill();
+  }
+  for (const [r, w] of [[15.2, 0.3], [10.6, 0.6], [4.2, 0.4]]) {
+    g.strokeStyle = '#584e41'; g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke();
+  }
+  const star = (long, short, turn, fill) => {
+    g.fillStyle = fill; g.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = turn + (k / 8) * Math.PI * 2, r = k % 2 ? short : long;
+      g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    g.fill();
+  };
+  star(9.4, 2.6, Math.PI / 4, '#5f574a');
+  star(10.3, 2.6, 0, '#8e5a40');
+  disc(0, 0, 2.6, '#5a5044'); disc(0, 0, 2, '#a89d86');
+
+  // weather over all of it: broad shade, stains, gum and litter
+  for (let i = 0; i < 40; i++) soft(rand(-H, H), rand(-H, H), rand(2, 8), pick(['36,28,18', '214,196,160']), rand(0.08, 0.16));
+  for (let i = 0; i < 90; i++) soft(rand(-H, H), rand(-H, H), rand(0.3, 1.2), '34,26,16', rand(0.1, 0.28));
+  for (let i = 0; i < 1400; i++) disc(rand(-H, H), rand(-H, H), rand(0.04, 0.09), pick(['rgba(34,30,24,0.4)', 'rgba(190,180,158,0.35)']));
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 16;
+  return t;
+}
+
+/** Lays the painted paving on the plazas and dresses the park lawns that city.js set down. */
+function paintGround(city, spots) {
+  // the lawns are one instanced plane per park, laid before this is called
+  const parks = city.parks.length - spots.length;
+  const lawn = city.group.children.find((o) => o.isInstancedMesh && o.geometry.type === 'PlaneGeometry' && o.count === parks);
+  if (lawn) lawn.material = makeOverlayMaterial(lawnTexture(), { variants: true, strength: 0.7, roughness: 1 });
+
+  const paving = new THREE.InstancedMesh(new THREE.PlaneGeometry(CORE, CORE).rotateX(-Math.PI / 2), makeOverlayMaterial(pavingTexture(), { strength: 0.6, roughness: 0.93 }), spots.length);
+  const m = new THREE.Matrix4();
+  spots.forEach((p, i) => paving.setMatrixAt(i, m.makeTranslation(p.x, 0.02, p.z)));
+  paving.receiveShadow = true;
+  paving.computeBoundingSphere();
+  city.group.add(paving);
+}
+
 /** Furnishes the block centred on `at`. */
 function furnish(city, at, shared, seed) {
   const { kit, shrub, solid: stuff, proxy } = shared;
   const rng = mulberry32(seed);
   const parts = [], simple = [], shade = [], glow = [], shrubs = [], crowns = [];
+  let planted = 0;
   // people who already stand about talking here keep their spot
   const standing = (city.people?.people || []).filter((p) => p.act === 'chat' && Math.abs(p.x - at.x) < 40 && Math.abs(p.z - at.z) < 40);
 
@@ -107,7 +267,7 @@ function furnish(city, at, shared, seed) {
     shrubs.push([new THREE.Matrix4().compose(
       new THREE.Vector3(cx + x * c + z * n, y, cz - x * n + z * c),
       new THREE.Quaternion().setFromAxisAngle(UP, rng() * 6.28),
-      new THREE.Vector3(s, s * 0.9, s)), color || kit.greens[0][Math.floor(rng() * kit.greens[0].length)]]);
+      new THREE.Vector3(s, s * 0.9, s)), color || kit.greens[0][Math.floor(rng() * 5)]]); // the summer greens
   };
   const bloom = () => BLOOMS[Math.floor(rng() * BLOOMS.length)];
 
@@ -154,22 +314,27 @@ function furnish(city, at, shared, seed) {
 
   const tree = (x, z) => {
     if (!put(x, z, rng() * 6.28, 1.2)) return;
-    const s = 0.8 + rng() * 0.2, oak = kit.species[0];
+    const s = 0.8 + rng() * 0.2;
+    // all oaks, the fullest crown there is, each drawn a little broader or taller than the last
+    const sp = kit.species[0];
+    const v = (++planted * 0.618 + seed * 0.137) % 1;
+    const wide = s * (1.04 + 0.2 * v), tall = s * (1.1 - 0.18 * v);
+    const tone = PLAZA_GREENS[Math.floor(rng() * PLAZA_GREENS.length)];
     add(new THREE.CylinderGeometry(1.15, 1.15, 0.04, 12).translate(0, 0.02, 0), IRON);
     add(new THREE.CircleGeometry(0.75, 10).rotateX(-Math.PI / 2).translate(0, 0.05, 0), SOIL);
-    add(oak.trunk.clone().scale(s, s, s), BARK);
-    crowns.push([new THREE.Matrix4().compose(new THREE.Vector3(cx, 0, cz), new THREE.Quaternion().setFromAxisAngle(UP, yaw), new THREE.Vector3(s, s, s)),
-      kit.greens[0][Math.floor(rng() * kit.greens[0].length)]]);
+    add(sp.trunk.clone().scale(wide, tall, wide), BARK);
+    crowns.push([new THREE.Matrix4().compose(new THREE.Vector3(cx, 0, cz), new THREE.Quaternion().setFromAxisAngle(UP, yaw), new THREE.Vector3(wide, tall, wide)), tone]);
     cast(tube(0.34 * s, 0.19 * s, 4.4 * s, 5));
     cast(new THREE.IcosahedronGeometry(2.3 * s, 0).translate(0, 5.1 * s, 0));
     dim(tube(0.34 * s, 0.19 * s, 4.4 * s, 4), BARK);
-    dim(oak.speck.clone().scale(s, s, s), 0x6a9a44);
+    dim(sp.speck.clone().scale(wide, tall, wide), tone);
     city.solids.tree(at.x + cx, at.z + cz, s);
   };
 
   /** Faces local +z. */
   const stall = (x, z, turn, color) => {
     if (!put(x, z, turn, 1.7)) return;
+    city.spots.add({ kind: 'stall', x: at.x + cx, z: at.z + cz, yaw });
     for (const sx of [-1.25, 1.25]) {
       add(box(0.07, 2.32, 0.07, sx, 0, 0.7), DARKWOOD);
       add(box(0.07, 2.58, 0.07, sx, 0, -0.7), DARKWOOD);
@@ -205,6 +370,7 @@ function furnish(city, at, shared, seed) {
   /** A news and coffee kiosk, serving from local +z. */
   const kiosk = (x, z, turn, color) => {
     if (!put(x, z, turn, 1.9)) return;
+    city.spots.add({ kind: 'kiosk', x: at.x + cx, z: at.z + cz, yaw });
     add(box(2.75, 0.15, 2.35), 0x55524d);
     add(box(2.5, 2.3, 2.1, 0, 0.15, 0), color);
     add(box(1.95, 1.08, 0.03, 0, 1.11, 1.055), CREAM);
@@ -232,6 +398,7 @@ function furnish(city, at, shared, seed) {
   /** Sitters face local +z. */
   const bench = (x, z, turn) => {
     if (!put(x, z, turn, 1)) return;
+    city.spots.add({ kind: 'bench', x: at.x + cx, z: at.z + cz, yaw });
     for (const sx of [-0.85, 0.85]) {
       for (const sz of [-0.24, 0.2]) add(box(0.08, 0.45, 0.08, sx, 0, sz), IRON);
       add(box(0.08, 0.05, 0.54, sx, 0.4, -0.02), IRON);
@@ -322,5 +489,7 @@ export function buildPlazas(city) {
     solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }),
     proxy: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), // only the sun sees it
   };
-  return city.parks.filter((p) => p.plaza || p.square).map((at, i) => furnish(city, at, shared, 41 + i * 7));
+  const spots = city.parks.filter((p) => p.plaza || p.square);
+  paintGround(city, spots);
+  return spots.map((at, i) => furnish(city, at, shared, 41 + i * 7));
 }

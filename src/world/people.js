@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry32 } from '../core/util.js';
+import { mulberry32, uploadUsed } from '../core/util.js';
 import { Tiled } from './tiles.js';
 import { matrix } from './districts.js';
 
@@ -28,9 +28,38 @@ const _limb = new THREE.Matrix4();
 const _fore = new THREE.Matrix4();
 const _foot = new THREE.Matrix4();
 const _hips = new THREE.Matrix4();
+const _frustum = new THREE.Frustum();
+const _clip = new THREE.Matrix4();
+const _ball = new THREE.Sphere();
 const _hsl = {};
 
 const SHOULDER = 0.212, HIP = 0.1; // how far out from the middle the arms and legs are hung
+const UPPER = 0.29, GRIP = 0.345;  // shoulder to elbow, elbow to the middle of a closed hand
+const HANDY = new Set(['ride', 'drill', 'vendor', 'dig']); // whose hands have something to be on
+const _aim = new THREE.Vector3();
+const _turned = new THREE.Quaternion();
+
+/**
+ * Turns one arm so that its hand closes on (x, y, z), in the figure's own space: the elbow
+ * bends by as much as the distance asks, then the shoulder swings the whole arm onto it.
+ */
+function reach(pose, j, chest, x, y, z, out) {
+  const s = j ? 1 : -1;
+  // the same point as the leaning, turning upper body sees it, measured from the shoulder
+  _aim.set(x - pose.shift, y - 0.99, z).applyQuaternion(_turned.setFromEuler(_e.set(pose.lean, pose.twist, pose.sway)).invert());
+  _aim.x -= s * SHOULDER * chest; _aim.y += 0.99 - 1.395;
+  const d = Math.min(UPPER + GRIP - 0.004, Math.max(0.12, _aim.length()));
+  _aim.setLength(d);
+  const bend = (d * d - UPPER * UPPER - GRIP * GRIP) / (2 * UPPER * GRIP);
+  const vy = -(UPPER + GRIP * bend), most = Math.sqrt(Math.max(0, 1 - bend * bend));
+  const sin = Math.min(most, Math.max(-most, (-s * (_aim.x + vy * Math.sin(s * out))) / (Math.cos(s * out) * GRIP)));
+  const cos = Math.sqrt(1 - sin * sin), vx = -s * GRIP * sin;
+  const elbow = -Math.acos(Math.min(1, Math.max(-1, bend / (cos || 1))));
+  // the elbow goes out as far as asked, unless a nearly straight arm would then miss sideways
+  const a = -Math.acos(Math.min(1, Math.max(-1, _aim.x / Math.hypot(vx, vy)))) - Math.atan2(vy, vx);
+  pose.arm[j] = Math.atan2(_aim.z, _aim.y) - Math.atan2(-GRIP * cos * Math.sin(elbow), vx * Math.sin(a) + vy * Math.cos(a));
+  pose.elbow[j] = elbow; pose.out[j] = s * a; pose.cross[j] = Math.asin(sin);
+}
 
 const washed = new Map();
 /** Everyday clothes: the palette's colour, greyer and a little darker. High-visibility gear skips this. */
@@ -249,7 +278,7 @@ const even = (n) => Array.from({ length: n }, (_, i) => (i / n) * TAU);
 const torsoAngles = (e) => mirrored([0, e / 2, e, e + 0.13, 0.82, 1.2, 1.57, 1.98, 2.45, 2.85, Math.PI]);
 const TORSO_A = torsoAngles(0.3);
 // height, half width, depth to the front and to the back, and where its middle lies
-const TORSO = [[1.548, 0.054, 0.052, 0.05, -0.008], [1.528, 0.086, 0.066, 0.066, -0.01], [1.502, 0.147, 0.08, 0.085, -0.012],
+const TORSO = [[1.548, 0.062, 0.058, 0.062, -0.011], [1.528, 0.092, 0.07, 0.074, -0.011], [1.502, 0.147, 0.08, 0.085, -0.012],
   [1.475, 0.2, 0.094, 0.101, -0.012], [1.448, 0.23, 0.104, 0.112, -0.01], [1.415, 0.228, 0.118, 0.116, -0.006], [1.38, 0.204, 0.129, 0.116, 0],
   [1.33, 0.184, 0.137, 0.113, 0.004], [1.29, 0.173, 0.133, 0.106, 0.006], [1.245, 0.163, 0.119, 0.1, 0.004], [1.21, 0.156, 0.112, 0.097, 0.003],
   [1.17, 0.149, 0.107, 0.093, 0.002], [1.14, 0.146, 0.104, 0.093, 0], [1.105, 0.145, 0.102, 0.095, 0], [1.07, 0.147, 0.104, 0.098, 0],
@@ -405,6 +434,9 @@ function sculptTorso(g) {
     return t;
   };
   surface(g, TORSO_A, rows, paint, torsoBind, shade);
+  // closed in from the top ring to inside the neck, so that the neck leaves the collar in one clean line
+  const inner = rows[0].map(([x, y, z]) => [x * 0.6, y - 0.002, -0.012 + (z + 0.012) * 0.6]);
+  surface(g, TORSO_A, [inner, rows[0]], () => [Z.TOP, 0.5], torsoBind);
   // the two points of a collar, lying on the chest
   for (const s of [-1, 1]) {
     poly(g, [[0.008, 1.502], [0.036, 1.534], [0.07, 1.5], [0.03, 1.47]].map(([x, y]) => [s * x, y, chest(x, y) + 0.008]), [0, 0.4, 1], Z.SHIRT, 1, torsoBind);
@@ -495,7 +527,8 @@ function sculptHead(g) {
   };
   surface(g, HEAD_A, rows, paint, head, shade);
   const A = even(9);
-  surface(g, A, [[1.65, 0.049], [1.6, 0.055], [1.565, 0.059], [1.532, 0.066], [1.5, 0.078]].map(([y, r]) => oval(A, 0, y, -0.014, r, r)),
+  // the neck stays well inside the collar: where the two surfaces crossed, the neckline came out torn
+  surface(g, A, [[1.65, 0.049], [1.6, 0.052], [1.565, 0.05], [1.532, 0.05], [1.5, 0.05]].map(([y, r]) => oval(A, 0, y, -0.012, r, r)),
     () => [Z.SKIN, 0.82], ([, y]) => (y >= 1.6 ? [2, 2, 1] : y <= 1.51 ? [1, 1, 1] : [2, 1, (y - 1.51) / 0.09]), (x, y) => (y > 1.56 ? 0.7 : 1));
 
   const skull = (x, y) => { const [rx, fore, , z] = lookup(HEAD, y); return z + fore * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2)); };
@@ -525,30 +558,64 @@ function sculptHead(g) {
   patch(0, 1.628, [[-0.023, 0.0032], [0, 0.0008], [0.023, 0.0032], [0.023, 0.0018], [0, -0.0012], [-0.023, 0.0018]], 0.0042, Z.FIXED, [0.09, 0.032, 0.028]);
 }
 
-/** A covering over the skull down to a hairline; also the rider's helmet. */
+/**
+ * A covering over the skull down to a hairline; also the rider's helmet. Hair is fuller on one
+ * side of a parting, thins out to nothing at its edge and is streaked from the crown down.
+ */
 function shell(line, thick, zone, bumps = 0, rag = 0) {
-  const g = blank(), top = 1.822 + thick;
+  const g = blank(), top = 1.822 + thick, gloss = zone === Z.HAT;
   const at = (a, t, tuck) => {
-    const f = front(a);
+    const f = front(a), side = gloss ? 0 : Math.sin(a);
     let i = 0;
     while (i + 2 < line.length && line[i + 1][0] < f) i++;
     const [a0, y0] = line[i], [a1, y1] = line[i + 1];
     // a ragged edge: locks reaching down between others drawn back
-    const lock = rag && rag * (noise(a * 5, 2, thick * 90) - 0.5 + (HEAD_A.indexOf(a) % 2 ? -0.4 : 0.4));
-    const low = y0 + (y1 - y0) * Math.min(1, (f - a0) / (a1 - a0)) + lock;
+    const lock = rag && rag * (f > 2.2 ? 0.3 : 1) * (noise(a * 5, 2, thick * 90) - 0.5 + (HEAD_A.indexOf(a) % 2 ? -0.4 : 0.4)); // neater at the nape
+    const sweep = side * 0.016 * Math.max(0, 1 - f / 1.3); // the fringe swept across the brow
+    const low = y0 + (y1 - y0) * Math.min(1, (f - a0) / (a1 - a0)) + lock + sweep;
     if (t === 0) return [0, top, -0.008];
     const y = top - (top - low) * t + tuck;
     const [rx, fore, aft, z] = lookup(HEAD, Math.min(1.815, Math.max(1.66, y)));
     const drop = Math.max(0, 1.66 - y), c = Math.cos(a);
-    const grow = tuck ? -0.005 - drop * 0.1 : thick * (t === 1 ? 0.6 : 1) * (1 + bumps * (noise(a, t, 3) - 0.4));
+    const taper = gloss ? (t === 1 ? 0.6 : 1) : t === 1 ? 0.18 : t > 0.8 ? 0.72 : 1;
+    const grow = tuck ? -0.005 - drop * 0.1 : thick * taper * (1 + 0.55 * side) * (1 + bumps * (noise(a, t, 3) - 0.4));
     return [Math.sin(a) * (rx + grow + drop * 0.12), y, z + c * ((c > 0 ? fore : aft) + grow) - drop * 0.2 * Math.max(0, 0.4 - c)];
   };
   const rows = [0, 0.1, 0.24, 0.42, 0.62, 0.82, 1].map((t) => HEAD_A.map((a) => at(a, t, 0)));
   rows.push(HEAD_A.map((a) => at(a, 1, 0.002)));
-  const gloss = zone === Z.HAT;
-  surface(g, HEAD_A, rows, () => [zone, 1], ([, y]) => (y >= 1.6 ? [2, 2, 1] : [2, 1, 0.5 + 0.5 * smooth((y - 1.5) / 0.1)]),
-    (x, y, z) => (gloss ? 1 : (0.62 + 0.72 * noise(x * 9, y * 7, z * 9)) * (0.78 + 0.22 * smooth((y - 1.6) / 0.18))));
+  const curls = bumps > 1;
+  const strand = (x, y, z, a) => {
+    const tone = curls ? 0.62 + 0.72 * noise(x * 9, y * 7, z * 9) : 0.6 + 0.66 * noise(a * 13, x > 0 ? 1 : 2, 5);
+    return tone * (0.78 + 0.22 * smooth((y - 1.6) / 0.18)) + 0.32 * Math.max(0, 1 - Math.abs(y - 1.778) / 0.03); // light along the crown
+  };
+  // a helmet has a pale stripe front and back
+  surface(g, HEAD_A, rows, (y, a) => (gloss && (a < 0.15 || a > 2.8) ? [Z.FIXED, 0.62] : [zone, 1]),
+    ([, y]) => (y >= 1.6 ? [2, 2, 1] : [2, 1, 0.5 + 0.5 * smooth((y - 1.5) / 0.1)]), gloss ? undefined : strand);
   return g;
+}
+
+/** Loose ends of a fringe lying on the forehead, so that the hairline is not one clean rim. */
+function wisps(g) {
+  const lie = ([x, y]) => { const [rx, fore, , z] = lookup(HEAD, y); return [x, y, z + fore * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2)) + 0.011]; };
+  for (const [tone, ...points] of [[1.15, [-0.052, 1.776], [-0.014, 1.781], [-0.062, 1.73]], [0.8, [-0.016, 1.78], [0.022, 1.781], [-0.03, 1.744]],
+    [1, [0.028, 1.778], [0.058, 1.766], [0.066, 1.728]]]) poly(g, points.map(lie), [0, 0.3, 1], Z.HAIR, tone, rigid(2));
+}
+
+/** A visor pushed up over the brow and straps buckled under the chin. */
+function strapUp(g) {
+  const on = (a, y) => { const [rx, fore, , z] = lookup(HEAD, y); return [Math.sin(a) * (rx + 0.043), y, z + Math.cos(a) * (fore + 0.043)]; };
+  const spread = [-1, -0.62, -0.3, 0, 0.3, 0.62, 1];
+  for (let i = 0; i + 1 < spread.length; i++) {
+    const a = spread[i], b = spread[i + 1], facing = [Math.sin((a + b) / 2), 0.3, Math.cos((a + b) / 2)];
+    poly(g, [on(a, 1.736), on(b, 1.736), on(b, 1.772), on(a, 1.772)], facing, Z.FIXED, i === 2 ? [0.11, 0.18, 0.3] : [0.014, 0.022, 0.038], rigid(2));
+  }
+  const line = [[0.096, 1.7, -0.01], [0.074, 1.632, 0.022], [0.048, 1.592, 0.07], [0.002, 1.576, 0.084]];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [x0, y0, z0] = line[i], [x1, y1, z1] = line[i + 1];
+      poly(g, [[s * x0, y0, z0 - 0.007], [s * x1, y1, z1 - 0.007], [s * x1, y1, z1 + 0.007], [s * x0, y0, z0 + 0.007]], [s, -0.3, 0.3], Z.FIXED, 0.012, rigid(2));
+    }
+  }
 }
 
 /** A hat: rings [y, half width, front, back] over the crown. */
@@ -573,9 +640,10 @@ function figureKit() {
   sculptHead(body);
 
   const hair = {
-    crop: shell(LINES.crop, 0.009, Z.HAIR, 0.5, 0.018), long: shell(LINES.long, 0.018, Z.HAIR, 0.35, 0.038), curly: shell(LINES.curly, 0.027, Z.HAIR, 1.2, 0.028),
-    bun: shell(LINES.neat, 0.01, Z.HAIR, 0.3, 0.012), tail: shell(LINES.neat, 0.012, Z.HAIR, 0.3, 0.015),
+    crop: shell(LINES.crop, 0.008, Z.HAIR, 0.8, 0.024), long: shell(LINES.long, 0.016, Z.HAIR, 0.5, 0.055), curly: shell(LINES.curly, 0.027, Z.HAIR, 1.2, 0.036),
+    bun: shell(LINES.neat, 0.009, Z.HAIR, 0.45, 0.018), tail: shell(LINES.neat, 0.011, Z.HAIR, 0.45, 0.022),
   };
+  for (const g of [hair.crop, hair.long, hair.bun, hair.tail]) wisps(g);
   const lock = () => [Z.HAIR, 0.92], A = even(8), strand = (x, y, z) => 0.8 + 0.4 * noise(x * 9, y * 7, z * 9);
   surface(hair.bun, A, [[1.816, 0.003], [1.806, 0.031], [1.775, 0.046], [1.744, 0.033], [1.732, 0.003]].map(([y, r]) => oval(A, 0, y, -0.116, r, r)), lock, rigid(2), strand);
   surface(hair.tail, A, [[1.775, 0.008, -0.1], [1.748, 0.034, -0.128], [1.69, 0.04, -0.142], [1.6, 0.031, -0.14], [1.52, 0.018, -0.134], [1.475, 0.002, -0.13]]
@@ -590,6 +658,7 @@ function figureKit() {
   dome(helmet, [[1.872, 0.003, 0.003, 0.003], [1.864, 0.05, 0.057, 0.064], [1.838, 0.084, 0.095, 0.108], [1.8, 0.099, 0.111, 0.123], [1.757, 0.102, 0.115, 0.126],
     [1.75, 0.119, 0.14, 0.144], [1.742, 0.116, 0.136, 0.14], [1.75, 0.084, 0.095, 0.106]], Z.HAT);
   const crash = shell(LINES.crash, 0.031, Z.HAT);
+  strapUp(crash);
 
   const glasses = blank(), rim = (x0, x1, y0, y1) => poly(glasses, [[x0, y0, 0.103], [x1, y0, 0.103], [x1, y1, 0.103], [x0, y1, 0.103]], [0, 0, 1], Z.FIXED, 0.012, rigid(2));
   for (const s of [-1, 1]) {
@@ -720,7 +789,7 @@ class Figures {
     const kit = this.kit, riding = P.act === 'ride', seated = P.act === 'sit';
     const skirted = L.skirt && !riding && !seated, coated = L.coat && !riding && !seated, packed = L.pack && !riding && !seated;
     const style = L.hairdo === 'cap' || (P.hat && L.hairdo === 'curly') ? 'crop' : P.hat && (L.hairdo === 'bun' || L.hairdo === 'long') ? 'tail' : L.hairdo;
-    const onPhone = (L.style === 2 || L.style === 5) && ['walk', 'shop', 'cross', 'chat', 'queue', 'buy'].includes(P.act);
+    const onPhone = !!P.meet || ((L.style === 2 || L.style === 5) && ['walk', 'shop', 'cross', 'chat', 'queue', 'buy'].includes(P.act));
     const worn = this.worn[i] = [
       kit.body, kit.hair[style], P.hat ? (riding ? kit.crash : kit.helmet) : L.hairdo === 'cap' && kit.cap,
       L.glasses && kit.glasses, skirted && kit.skirt, coated && kit.coat, packed && kit.pack, P.apron && kit.apron, onPhone && kit.phone,
@@ -763,6 +832,11 @@ class Figures {
     index.fill(i * this.V, f, (i + 1) * this.I);
     this.changed(this.col, i * this.V * 3, this.V * 3);
     this.changed(this.geometry.index, i * this.I, this.I);
+  }
+
+  /** Puts the parts together again, when what somebody is holding has changed. */
+  redress(P) {
+    if (this.slots[P.slot] === P) this.dress(P.slot, P, P.look);
   }
 
   /** Where one bone of the person in place i has got to this frame. */
@@ -989,9 +1063,10 @@ export class Crowd {
       new THREE.BoxGeometry(0.17, 0.27, 0.014).translate(0, 1.245, 0.137),
       loft([[1.06, 0.179, 0.122], [1.015, 0.188, 0.13]], 8), // the tie round the waist
     ]);
+    const wood = new THREE.Color(0x9a6a3c), steel = new THREE.Color(0x8d939b);
     const shovel = merge([
-      new THREE.CylinderGeometry(0.018, 0.018, 1, 5).translate(0, 0.5, 0),
-      new THREE.BoxGeometry(0.19, 0.24, 0.018).translate(0, 1.08, 0),
+      shade(new THREE.CylinderGeometry(0.018, 0.018, 1, 5).translate(0, 0.5, 0), wood.r, wood.g, wood.b),
+      shade(new THREE.BoxGeometry(0.19, 0.24, 0.018).translate(0, 1.08, 0), steel.r, steel.g, steel.b),
     ]);
     const bag = merge([new THREE.BoxGeometry(0.13, 0.28, 0.3).translate(0, -0.5, 0), new THREE.TorusGeometry(0.08, 0.012, 4, 8, Math.PI).rotateY(Math.PI / 2).translate(0, -0.36, 0)]);
     const dog = merge([
@@ -1033,7 +1108,7 @@ export class Crowd {
       hats: make(helmet, SPARE, 0.45, both),
       // riders wear a deep, glossy moped helmet, not a hard hat
       crash: make(new THREE.SphereGeometry(0.142, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.6).rotateX(-0.22).scale(1, 1, 1.1).translate(0, 1.722, -0.008), 40, 0.18, both),
-      bands: make(bands, 120, 0.3, { emissive: 0x55585c }), aprons: make(apron, 60), shovels: make(shovel, 40, 0.6),
+      bands: make(bands, 120, 0.3, { emissive: 0x55585c }), aprons: make(apron, 60), shovels: make(shovel, 40, 0.6, tinted),
       scooters: make(this.life.scooter, 40),
     };
     this.parts.scooters.material = this.life.material;
@@ -1127,17 +1202,16 @@ export class Crowd {
         for (let j = 0; j < 2; j++) {
           if (pose.arm[j] < -0.15 && pose.cross[j] < 1) { pose.arm[j] = -0.1; pose.elbow[j] = -2.2; pose.cross[j] = 0.65; }
         }
-      } else if (P.act === 'dig') {
+      } else if (P.act === 'dig') { // bent to the work, one foot forward; hold() puts the hands on the shovel
         const stroke = Math.sin(t * 2.6);
-        pose.lean = 0.45 + stroke * 0.28;
-        pose.hip[0] = -0.35; pose.knee[0] = 0.4; pose.hip[1] = 0.15; pose.knee[1] = 0.15; // one foot forward
-        pose.arm[0] = -0.85 - stroke * 0.45; pose.arm[1] = -0.55 - stroke * 0.55;
-        pose.elbow[0] = -0.4; pose.elbow[1] = -0.7; pose.nod = 0.15;
-      } else if (P.act === 'drill') {
+        pose.lean = 0.55 + stroke * 0.12; pose.twist = -0.12; pose.y = -0.06;
+        pose.hip[0] = -0.5; pose.knee[0] = 0.6; pose.hip[1] = 0.2; pose.knee[1] = 0.3;
+        pose.splay[0] = pose.splay[1] = 0.06; pose.nod = 0.2;
+      } else if (P.act === 'drill') { // weight over the tool, knees giving; hold() puts the hands on its grips
         const shake = Math.sin(t * 34) * (Math.sin(t * 0.45) > -0.3 ? 1 : 0);
-        pose.lean = 0.2 + shake * 0.012; pose.y = shake * 0.012;
-        pose.hip[0] = -0.22; pose.knee[0] = 0.26; pose.hip[1] = 0.1; pose.knee[1] = 0.06; pose.splay[0] = pose.splay[1] = 0.07;
-        pose.arm[0] = pose.arm[1] = -0.55; pose.elbow[0] = pose.elbow[1] = -0.75 + shake * 0.06; pose.nod = 0.2;
+        pose.lean = 0.24 + shake * 0.012; pose.y = -0.03 + shake * 0.012;
+        pose.hip[0] = -0.36; pose.knee[0] = 0.45; pose.hip[1] = 0.12; pose.knee[1] = 0.2; pose.splay[0] = pose.splay[1] = 0.1;
+        pose.nod = 0.32;
       } else { // chat: take turns speaking with the hands, the others nod
         const speaking = Math.floor(t * 0.28) % P.group === P.turnTaking;
         if (speaking) {
@@ -1169,11 +1243,12 @@ export class Crowd {
     pose.roll = over * 0.08;
     pose.sway = -over * 0.055 + Math.sin(t * 0.37) * 0.015;
     pose.splay[0] = pose.splay[1] = 0.02 + (L.style % 3) * 0.02;
-    pose.splay[side] += 0.06;
-    pose.knee[side] = 0.32; pose.hip[side] = -0.17; // the other leg idle, its foot turned out
+    pose.splay[side] += 0.08;
+    pose.knee[side] = 0.4; pose.hip[side] = -0.23; // the other leg idle, its foot turned out
     pose.toe = 0.1 + Math.abs(L.face) * 0.35;
-    pose.turn = Math.sin(t * 0.23) * Math.sin(t * 0.11) * 0.9 + L.face * 0.4;
-    pose.tilt = L.face * 0.14 + Math.sin(t * 0.31) * 0.04;
+    pose.twist = L.face * 0.22; // chest not quite square to the hips, the head partly back again
+    pose.turn = Math.sin(t * 0.23) * Math.sin(t * 0.11) * 0.9 + L.face * 0.25;
+    pose.tilt = L.face * 0.18 + Math.sin(t * 0.31) * 0.04;
     pose.lean = (L.style - 3) * 0.012 + Math.sin(t * 1.6) * 0.006; // breathing
     if (L.style === 0) { // arms folded
       for (let j = 0; j < 2; j++) { pose.arm[j] = -0.2; pose.elbow[j] = -1.5 - j * 0.22; pose.cross[j] = 1.45; pose.out[j] = 0.14; }
@@ -1189,9 +1264,9 @@ export class Crowd {
       pose.turn *= 0.3;
     } else if (L.style === 6 && !L.skirt) { // hands in pockets
       for (let j = 0; j < 2; j++) { pose.arm[j] = 0.08; pose.elbow[j] = -0.35; pose.cross[j] = 0.35; pose.out[j] = 0.07; }
-    } else { // loose
-      pose.arm[0] = 0.06 + L.face * 0.1; pose.arm[1] = -0.12; pose.elbow[0] = -0.24; pose.elbow[1] = -0.42;
-      pose.out[0] = pose.out[1] = 0.12;
+    } else { // loose, one arm swung a little forward and more bent than the other
+      pose.arm[0] = 0.12 + L.face * 0.15; pose.arm[1] = -0.24; pose.elbow[0] = -0.3; pose.elbow[1] = -0.68;
+      pose.out[0] = 0.17; pose.out[1] = 0.11; pose.cross[1] = 0.16;
     }
     if (P.bag) { pose.arm[0] = 0.04; pose.elbow[0] = -0.12; pose.cross[0] = 0; pose.out[0] = 0.15; }
   }
@@ -1211,7 +1286,7 @@ export class Crowd {
     const coat = plain && !skirt && P.act !== 'jog' && h(20) < 0.45;
     return (P.look = {
       top: P.vest ? P.top : mute(P.top), apron: P.apron && mute(P.apron), bag: P.bag && mute(P.bag),
-      hat: P.act === 'ride' ? mute(P.hat) : P.hat, // hard hats stay bright
+      hat: P.hat, // hard hats and crash helmets stay bright, so that neither passes for hair
       shoes: P.vest ? SHOES[1] : mute(fits[Math.floor(h(1) * fits.length)]),
       style: of(STYLES, 3, 2), wide, chest, hip, hairdo,
       tall: v === undefined ? 0.95 + h(4) * 0.1 : of(HEIGHTS, 3, 4) / P.scale,
@@ -1244,6 +1319,29 @@ export class Crowd {
     pose.out[0] = pose.out[1] = 0.04; // broader shoulders, the same handlebars
     pose.lean = 0.12;
     pose.nod = -0.08;
+  }
+
+  /**
+   * Puts the hands of whoever is working or riding on what they hold. Only for those in view.
+   * Where the shovel lies is left in this.haft and this.blade, in the figure's own space.
+   */
+  hold(P, pose, L, tall, wide) {
+    if (!HANDY.has(P.act)) return;
+    // a point so far across, up and ahead in metres from the feet, as the unscaled figure sees it
+    const at = (j, x, y, z, out) => reach(pose, j, L.chest, x / wide, (y - pose.y * P.scale) / tall, z / wide, out);
+    if (P.act === 'ride') for (let j = 0; j < 2; j++) at(j, j ? 0.27 : -0.27, P.floor + 1.05, 0.49, 0.22); // handlebar grips
+    else if (P.act === 'drill') for (let j = 0; j < 2; j++) at(j, j ? 0.235 : -0.235, 1.0, 0.48, 0.3); // the jackhammer's
+    else if (P.act === 'vendor') { // over the near edge of the counter, one hand stirring, one now and then lifted
+      const t = this.t + P.offset, serve = Math.max(0, Math.sin(t * 0.5)) ** 4;
+      at(0, -0.2 + Math.sin(t * 2.6) * 0.05, 1.11, 0.45 + Math.cos(t * 2.6) * 0.04, 0.3);
+      at(1, 0.2, 1.1 + serve * 0.18, 0.4 + serve * 0.08, 0.3);
+    } else if (P.act === 'dig') { // one hand on the end of the shaft, the other a third of the way down
+      const stroke = Math.sin((this.t + P.offset) * 2.6);
+      const haft = (this.haft ??= new THREE.Vector3()).set(-0.14, 1.1 - 0.06 * stroke, 0.12 + 0.08 * stroke);
+      const blade = (this.blade ??= new THREE.Vector3()).set(0.24, 0.12 + Math.max(0, -stroke) * 0.12, 0.95 + 0.1 * stroke);
+      reach(pose, 0, L.chest, haft.x, haft.y, haft.z, 0.35);
+      reach(pose, 1, L.chest, haft.x + (blade.x - haft.x) * 0.3, haft.y + (blade.y - haft.y) * 0.3, haft.z + (blade.z - haft.z) * 0.3, 0.22);
+    }
   }
 
   /** Legs and arms of someone on the move. */
@@ -1327,11 +1425,31 @@ export class Crowd {
     return { who: best, point: new THREE.Vector3(best.atX, bestY, best.atZ) };
   }
 
+  /** Stops someone to take a picture of whoever is standing at `at`. */
+  greet(P, at, seconds) {
+    P.meet = { t: seconds, x: P.atX, z: P.atZ, yaw: Math.atan2(at.x - P.atX, at.z - P.atZ) };
+    P.flee = null;
+    this.figures.redress(P);
+  }
+
+  /** Standing still, facing them, with the phone held up in both hands. */
+  photographing(P, dt, pose) {
+    const M = P.meet;
+    this.still(pose);
+    pose.x = M.x; pose.z = M.z; pose.yaw = M.yaw; pose.y = 0;
+    pose.hip[0] = pose.hip[1] = 0; pose.knee[0] = pose.knee[1] = 0.04;
+    this.stance(P, pose, this.t + P.offset);
+    pose.arm[0] = -1.05; pose.elbow[0] = -1.45; pose.cross[0] = 0.75; pose.out[0] = 0.1;
+    pose.arm[1] = -1.3; pose.elbow[1] = -1.35; pose.cross[1] = 0.5; pose.out[1] = 0.1;
+    pose.turn = pose.tilt = pose.lean = pose.twist = 0; pose.nod = 0.04;
+    if ((M.t -= dt) <= 0) { P.meet = null; this.figures.redress(P); }
+  }
+
   /** Knocks someone down, facing away from where it came from, and scatters those around. */
   fell(P, from) {
     if (P.down) return false;
     P.down = { t: 0, x: P.atX, y: Math.max(0, P.atY), floor: (P.floor || 0) / P.scale, z: P.atZ, yaw: Math.atan2(from.x - P.atX, from.z - P.atZ) };
-    P.flee = null;
+    P.flee = P.meet = null;
     this.panic(P.down, 40);
     return true;
   }
@@ -1352,6 +1470,7 @@ export class Crowd {
       const dx = P.atX - at.x, dz = P.atZ - at.z;
       if (Math.abs(dx) > radius || Math.abs(dz) > radius || Math.hypot(dx, dz) > radius) continue;
       const across = Math.abs(dx) > Math.abs(dz);
+      P.meet = null;
       P.flee = { t: 5 + Math.random() * 4, x: P.flee?.x || 0, z: P.flee?.z || 0, dx: across ? Math.sign(dx) : 0, dz: across ? 0 : Math.sign(dz) || 1 };
       if (P.half !== undefined) { // go round the block whichever way leads away
         const k = Math.floor(P.s / (P.half * 2)) % 4;
@@ -1365,8 +1484,17 @@ export class Crowd {
     this.t += dt;
     const M = this.parts, figures = this.figures, frame = ++this.frame;
     const low = !focus || (focus.y || 0) < HEIGHT;
+    // who the camera can see: the rest go on living, but are not posed or drawn
+    const view = this.camera;
+    if (view) _frustum.setFromProjectionMatrix(_clip.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+    const seen = view ? (x, y, z) => {
+      _ball.center.set(x, y + 1, z);
+      _ball.radius = 4 + 0.15 * _ball.center.distanceTo(view.position); // room for a shadow and a turn of the head
+      return _frustum.intersectsSphere(_ball);
+    } : null;
     // who gets the full figure is settled from where everyone was a moment ago
-    if (focus) figures.choose(low ? this.drawn : [], focus, frame, (P) => P.look || this.look(P));
+    const shown = !low ? [] : seen ? this.drawn.filter((P) => seen(P.atX, P.atY, P.atZ)) : this.drawn;
+    if (focus) figures.choose(shown, focus, frame, (P) => P.look || this.look(P));
     this.drawn.length = 0;
     if (focus) for (const t of this.tiles) t.update(focus);
     this.life.update(focus);
@@ -1381,8 +1509,9 @@ export class Crowd {
       if (focus && (ax - focus.x) ** 2 + (az - focus.z) ** 2 > RANGE * RANGE) continue;
       if (P.down) this.lie(P, dt, pose);
       else {
-        this.routine(P, dt, clock, pose);
-        if (P.flee) this.run(P, dt, pose);
+        this.routine(P, P.meet ? 0 : dt, clock, pose); // whoever has stopped for a picture stays put
+        if (P.meet) this.photographing(P, dt, pose);
+        else if (P.flee) this.run(P, dt, pose);
       }
       const fallen = !!P.down;
       P.atX = pose.x; P.atY = pose.y * P.scale; P.atZ = pose.z;
@@ -1390,6 +1519,7 @@ export class Crowd {
       if (!fallen && focus && Math.abs(pose.x - focus.x) < 6 && Math.abs(pose.z - focus.z) < 6) {
         this.near.push({ x: pose.x, z: pose.z, r: 0.28, y0: pose.y, y1: pose.y + 1.75, who: P });
       }
+      if (seen && P.hd !== frame && !seen(pose.x, P.atY, pose.z)) continue;
 
       const L = P.look || this.look(P);
       _q.setFromAxisAngle(UP, pose.yaw);
@@ -1400,6 +1530,8 @@ export class Crowd {
       if (fallen) _q.multiply(_tip.setFromAxisAngle(RIGHT, -pose.tip));
       const tall = P.scale * (riding ? 1 : L.tall), wide = P.scale * L.wide;
       _m.compose(_p.set(pose.x, pose.y * P.scale + (fallen ? pose.tip * 0.1 : 0), pose.z), _q, _s.set(wide, tall, wide));
+      const working = !fallen && !P.flee && !P.meet;
+      if (working) this.hold(P, pose, L, tall, wide);
 
       const skirted = L.skirt && !riding && P.act !== 'sit', coated = L.coat && !riding && P.act !== 'sit';
       // close by, only the bones are noted here; further off, the pieces are placed
@@ -1488,12 +1620,13 @@ export class Crowd {
           put(M.forearms, _fore, L.short && !P.hat && !riding ? P.skin : L.top);
           put(M.hands, _fore, P.skin);
         }
-        if (P.act === 'dig' && !fallen && j === 1) {
-          // the shaft runs from the hands to the blade in the hole
-          _a.set(0, -0.33, 0).applyMatrix4(_fore);
-          _b.set(0, 0.06, 0.95 + Math.sin((this.t + P.offset) * 2.6) * 0.15).applyQuaternion(_q).add(_p.set(pose.x, 0, pose.z)).sub(_a);
+        if (P.act === 'dig' && working && j === 1) {
+          // the shaft runs through both hands to the blade in the hole, a little past the upper one
+          _a.copy(this.haft).applyMatrix4(_m);
+          _b.copy(this.blade).applyMatrix4(_m).sub(_a);
           const length = _b.length();
-          put(M.shovels, _n.compose(_a, _q.setFromUnitVectors(UP, _b.divideScalar(length)), _s.set(1, length / 1.08, 1)), SHOES[1]);
+          _a.addScaledVector(_b.divideScalar(length), -0.07);
+          put(M.shovels, _n.compose(_a, _q.setFromUnitVectors(UP, _b), _s.set(1, (length + 0.07) / 1.08, 1)), WHITE);
           _q.setFromAxisAngle(UP, pose.yaw);
         }
         if (P.bag && !fallen && (j === 0 || P.twoBags)) {
@@ -1515,9 +1648,6 @@ export class Crowd {
     }
 
     figures.flush(frame);
-    for (const mesh of Object.values(M)) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-    }
+    for (const mesh of Object.values(M)) uploadUsed(mesh);
   }
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glowColor, mulberry32 } from '../core/util.js';
 import { matrix } from './districts.js';
-import { makeTrimMaterial, makeRoofMaterial, makeAwningMaterial, makeBladeMaterial, canvasTexture } from './facade.js';
+import { makeTrimMaterial, makeRoofMaterial, makeAwningMaterial, makeBladeMaterial, canvasTexture, toneFaces } from './facade.js';
 
 // Architecture assembled from a small kit of instanced parts: podiums, setbacks, round and
 // octagonal towers, cornices, crowns, rooftop plant, shopfronts and chimneys. Every part is a
@@ -15,8 +15,9 @@ const SIGN = colors([0x3fe0ff, 0xff5fa8, 0xffc24a, 0x7dff9a, 0xff6b4a, 0xffffff]
 const COPPER = colors([0x3f7f6f, 0x5a3a2c, 0x363d48, 0x6e5c3a]);
 const SLATE = colors([0x3a3d44, 0x4a3a32, 0x55302a, 0x2e3436, 0x6a4030]);
 
-// ribs and floor bands that stand off glass towers
-const FRAMES = colors([0xcfc8b8, 0x9aa2aa, 0x33373d, 0xa8865a]);
+// ribs, floor bands and parapets of glass towers: cool metal, against the warm stone around them
+const FRAMES = colors([0xc3cad3, 0x9aa2aa, 0x33373d, 0x8c7a62]);
+const GLASS_TRIM = colors([0xa6afba, 0x87909b, 0x4d5866, 0x3f434a, 0x768596]);
 const WALLS = new Set(['body', 'round', 'octagon']);
 
 /** A building's look. The shader (facade.js) reads it from the wall colour, the relief from here. */
@@ -47,7 +48,7 @@ const CELL = 128;        // the grid that walls are filed under
 const SIDES = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const STONE = [[0.21, 0.072, 0.042], [0.37, 0.24, 0.13], [0.44, 0.39, 0.3], [0.11, 0.062, 0.045], // as in the shader
   [0.27, 0.12, 0.06], [0.18, 0.2, 0.22], [0.52, 0.53, 0.52], [0.07, 0.058, 0.055]];
-const METAL = [[0.36, 0.37, 0.38], [0.2, 0.21, 0.23], [0.05, 0.055, 0.062], [0.19, 0.13, 0.07]];
+const METAL = [[0.36, 0.37, 0.38], [0.2, 0.21, 0.23], [0.05, 0.055, 0.062], [0.16, 0.125, 0.09]];
 const IRON = [[0.035, 0.038, 0.042], [0.12, 0.045, 0.028]];
 const CASING = [[0.42, 0.43, 0.42], [0.3, 0.28, 0.23], [0.19, 0.2, 0.21]];
 
@@ -98,15 +99,22 @@ function dressFace(b, s, face) {
     const corner = 0.25, n = Math.max(1, Math.floor((W - 2 * corner) / (1.5 + 0.3 * v))), cw = (W - 2 * corner) / n;
     const sill = v % 2 ? 1.4 : 0.92;
     const from = Math.max(lo, 4.9); // clear of the shopfronts
-    for (let i = 0; i <= n && hi > from; i += 2) at(box, corner + i * cw, from, v < 2 ? 0.09 : 0.3, hi - from, v < 2 ? 0.18 : 0.34, metal);
+    for (let i = 0; i <= n && hi > from; i += 2) at(box, corner + i * cw, from, v < 2 ? 0.12 : 0.34, hi - from, v < 2 ? 0.26 : 0.42, metal);
     for (let k = Math.max(s * 6, Math.ceil((from - 1) / STOREY)); k < s * 6 + 6 && 1 + k * STOREY + sill < hi; k++) {
       at(box, W / 2, 1 + k * STOREY + sill - 0.04, W, 0.12, 0.13, metal);
+    }
+    // a pilaster up each corner, and on every other building a deep ledge each fourth floor
+    const pale = metal.map((c) => c * 0.5 + 0.2);
+    for (const u of [0.3, W - 0.3]) if (hi > from) at(coarse, u, from, 0.7, hi - from, 0.45, pale);
+    for (let k = s * 6; v % 2 === 0 && k < s * 6 + 6; k++) {
+      const y = 1 + k * STOREY;
+      if (k % 4 === 0 && y >= from && y < hi - 1) at(coarse, W / 2, y, W + 0.6, 0.32, 0.55, pale);
     }
   } else {
     const paint = STONE[st.stone], shade = 0.74 + 0.17 * st.shade;
     const stone = paint.map((c, i) => (c * 0.88 + (i === 0 ? b.base.r : i === 1 ? b.base.g : b.base.b) * 0.12) * shade);
     const dressed = stone.map((c, i) => c * 0.45 + [0.46, 0.4, 0.3][i] * 0.55);
-    const soot = (y) => 0.9 * (0.72 + 0.28 * THREE.MathUtils.smoothstep(y, 3, 48));
+    const soot = (y) => 0.9 * (0.72 + 0.36 * THREE.MathUtils.smoothstep(y, 3, 75));
     const k0 = soot((lo + hi) / 2);
     const corner = Math.min(1.5, W * 0.09);
     const n = Math.max(1, Math.floor((W - 2 * corner) / (2.6 + 0.4 * v))), cw = (W - 2 * corner) / n;
@@ -116,7 +124,7 @@ function dressFace(b, s, face) {
     const from = Math.max(lo, top >= 18 ? 8.8 : 4.9), to = Math.min(hi, top - 1.5);
     if (to - from > 1) {
       if (!b.fins) for (let i = 0; i <= n; i += every) at(coarse, corner + i * cw, from, 0.46, to - from, 0.46, stone, k0 * 1.14);
-      for (const u of [(corner - 0.3) / 2, W - (corner - 0.3) / 2]) at(coarse, u, from, corner + 0.3, to - from, 0.3, stone, k0 * 1.05);
+      for (const u of [(corner - 0.3) / 2, W - (corner - 0.3) / 2]) at(coarse, u, from, corner + 0.3, to - from, 0.45, stone, k0 * 1.05);
     }
     // belt courses every few floors
     for (let m = 1, y; (y = 1 + STOREY * every2 * m) < Math.min(hi, top - 2); m++) {
@@ -132,9 +140,11 @@ function dressFace(b, s, face) {
     for (let k = kFrom; k <= kTo; k++) {
       const y = 1 + k * STOREY;
       if (y + 0.7 < b.y0) continue;
+      const ledged = v >= 2 && k % 2 === 0; // as the shader paints it: the sills run on into one ledge
+      if (ledged) at(coarse, W / 2, y + 0.73, W + 0.5, 0.22, 0.34, dressed, soot(y) * 1.1);
       for (let i = 0; i < n; i++) {
         const u = corner + (i + 0.5) * cw;
-        at(box, u, y + 0.74, hw * 2 + 0.32, 0.2, 0.26, dressed, soot(y) * 1.1);
+        if (!ledged) at(box, u, y + 0.74, hw * 2 + 0.32, 0.2, 0.26, dressed, soot(y) * 1.1);
         if (v % 2 === 0) at(box, u, y + 3.2, hw * 2 + 0.26, 0.32, 0.18, dressed, soot(y) * 1.05);
         if (dice() < 0.11) at(box, u + (dice() - 0.5) * hw, y + 0.95, 0.74, 0.48, 0.46, CASING[Math.floor(dice() * 3)]);
       }
@@ -189,7 +199,7 @@ class Relief extends THREE.Object3D {
     const box = unit();
     box.setIndex(Array.from(box.index.array.slice(0, 30))); // no back face: it is against the wall
     box.clearGroups();
-    const solid = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+    const solid = toneFaces(new THREE.MeshStandardMaterial({ roughness: 0.9 }));
     const iron = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.4 });
     this.pools = [pool(box, solid, 14000), pool(escapeGeometry(), iron, 500), pool(awning.geometry, awning.material, 500)];
     this.add(...this.pools);
@@ -360,7 +370,6 @@ export function makeKit(windowMaterial) {
       ]),
       material: trim, to: 260,
     },
-    pillar: { geometry: prism(8), material: trim, to: 320 },
     canopy: { geometry: unit(), material: metal, to: 450 },
     duct: { geometry: new THREE.CylinderGeometry(0.5, 0.5, 1, 5).translate(0, 0.5, 0), material: metal, to: 300 },
   };
@@ -370,15 +379,19 @@ export function makeKit(windowMaterial) {
   return kit;
 }
 
-/** Collects parts by kind. `solid(x, z, w, d, y0, y1)` registers collision. */
+/** Collects parts by kind. `solid(x, z, w, d, y0, y1, slope)` registers collision; `slope` is for a pitched roof. */
 export class Sink {
   constructor(solid) {
     this.solid = solid;
     this.parts = {};
+    this.fronts = []; // ground floors the shader lines with shops
   }
 
   add(kind, x, y, z, w, h, d, color, yaw = 0) {
-    if (WALLS.has(kind)) color = dressWall(color, x, z, y + h);
+    if (WALLS.has(kind)) {
+      color = dressWall(color, x, z, y + h);
+      if (y < 0.5 && h > 6) this.fronts.push({ x, z, w, d, yaw, round: kind !== 'body' });
+    }
     (this.parts[kind] ??= []).push({ x, z, matrix: matrix(x, y, z, w, h, d, yaw), color });
   }
 }
@@ -394,8 +407,8 @@ function shopfront(sink, rng, x, z, w, d) {
     const span = across * (0.3 + rng() * 0.4), shift = (rng() - 0.5) * (across - span) * 0.8;
     const [ax, az] = at(shift, 0.65);
     sink.add('awning', ax, 3.3, az, span, 1, 1.4, pick(AWNING), yaw);
-    const [sx, sz] = at(shift + span * 0.5, 0.65); // across the pavement, clear of the lettered fascia
-    sink.add('sign', sx, 4.3, sz, 1.1, 0.56, 1, pick(SIGN), yaw + Math.PI / 2);
+    const [sx, sz] = at(shift + span * 0.5, 0.65); // hung above the lettered fascia, never across a name
+    sink.add('sign', sx, 5.15, sz, 1.1, 0.56, 1, pick(SIGN), yaw + Math.PI / 2);
     const [dx, dz] = at(shift - span * 0.2, 0.06);
     sink.add('door', dx, 0, dz, 1.8, 2.8, 0.15, undefined, yaw);
   }
@@ -416,18 +429,20 @@ function balconies(sink, rng, x, z, w, d, h, color) {
   }
 }
 
-/** A way in: steps, a flat canopy on two pillars and a tall door. */
+/**
+ * A way in: a step, a tall door and a shallow hood over it. All of it stays under the lettered
+ * fascia (3.62 to 4.45 m), and there are no pillars: standing out from the wall, they cut the names.
+ */
 function entrance(sink, rng, x, z, w, d, color) {
   const [nx, nz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][Math.floor(rng() * 4)];
   const yaw = Math.atan2(nx, nz), out = (nz ? d : w) / 2;
   const at = (along, off) => [x + nx * (out + off) + nz * along, z + nz * (out + off) - nx * along];
   const [sx, sz] = at(0, 0.9);
   sink.add('cap', sx, 0, sz, 7, 0.3, 1.8, color, yaw);
-  const [cx, cz] = at(0, 1.2);
-  sink.add('canopy', cx, 4.4, cz, 7.4, 0.3, 2.6, undefined, yaw);
-  for (const s of [-3.2, 3.2]) { const [px, pz] = at(s, 2.2); sink.add('pillar', px, 0, pz, 0.45, 4.4, 0.45, color); }
+  const [cx, cz] = at(0, 0.5);
+  sink.add('canopy', cx, 3.42, cz, 4.4, 0.18, 1, undefined, yaw);
   const [dx, dz] = at(0, 0.08);
-  sink.add('door', dx, 0, dz, 3.4, 3.6, 0.18, undefined, yaw);
+  sink.add('door', dx, 0, dz, 3.4, 3.5, 0.18, undefined, yaw);
 }
 
 /**
@@ -469,9 +484,13 @@ function rooftop(sink, rng, x, y, z, w, d, trim) {
   }
 }
 
+// How far a roof slab stands above the walls under it. The collision goes up with it, so that
+// boots rest on the roof that is drawn.
+const SLAB = 0.8;
+
 /** A band a little wider than the walls, casting a line of shade; on a roof, with a parapet wall round it. */
 function cornice(sink, x, y, z, w, d, color, parapet = true) {
-  sink.add('cap', x, y - 0.5, z, w + 0.9, 1.3, d + 0.9, color);
+  sink.add('cap', x, y - 0.5, z, w + 0.9, 0.5 + SLAB, d + 0.9, color);
   if (!parapet) return;
   for (const s of [-1, 1]) {
     sink.add('cap', x, y + 0.8, z + s * (d / 2 + 0.2), w + 0.8, 0.75, 0.4, color);
@@ -505,11 +524,12 @@ function brace(sink, x, z, w, d, y0, y1) {
  */
 export function building(sink, rng, x, z, w, d, h, color) {
   const pick = (list) => list[Math.floor(rng() * list.length)];
-  const trim = pick(TRIM);
   const st = styleOf(x, z);
+  const trim = pick(st.glass && h > 34 ? GLASS_TRIM : TRIM); // the two lists are one length, so the dice fall as before
   const block = (kind, bw, bd, y0, bh, hit = 1) => {
     sink.add(kind, x, y0, z, bw, bh, bd, color);
-    sink.solid(x, z, bw * hit, bd * hit, y0, y0 + bh);
+    // every square block is capped by a slab; as wide as the walls only, so it never hangs over the street
+    sink.solid(x, z, bw * hit, bd * hit, y0, y0 + bh + (kind === 'body' ? SLAB : 0));
     if (kind !== 'body') return null;
     brace(sink, x, z, bw, bd, y0, y0 + bh);
     return relief?.wall(x, z, bw, bd, y0, y0 + bh, color);
@@ -537,6 +557,7 @@ export function building(sink, rng, x, z, w, d, h, color) {
       }
     }
     sink.add('roundCap', x, h, z, r * 0.8, 3, r * 0.8, trim);
+    sink.solid(x, z, r * 0.67, r * 0.67, h, h + 3);
     sink.add('mast', x, h + 3, z, 1.4, 8 + rng() * 18, 1.4);
     top = h + 3; tw = td = r * 0.7; flat = false;
   } else if (tall && roll < 0.62) {
@@ -553,7 +574,7 @@ export function building(sink, rng, x, z, w, d, h, color) {
     if (rng() < 0.45) {
       const peak = 8 + rng() * 16;
       sink.add('crown', x, h + 0.8, z, tw * 0.8, peak, td * 0.8, pick(COPPER));
-      sink.solid(x, z, tw * 0.45, td * 0.45, h, h + peak * 0.7);
+      sink.solid(x, z, tw * 0.8, td * 0.8, h, h + 0.8 + peak, { base: h + 0.8, rise: peak, ax: 2 / (tw * 0.8), az: 2 / (td * 0.8) });
       sink.add('mast', x, h + peak, z, 0.8, 6 + rng() * 10, 0.8);
       top = h + peak * 0.7; flat = false;
     }
@@ -587,7 +608,7 @@ export function building(sink, rng, x, z, w, d, h, color) {
   }
   if (tall && rng() < 0.7) entrance(sink, rng, x, z, w, d, trim);
   else shopfront(sink, rng, x, z, w, d);
-  return { x, y: top, z, w: tw, d: td, flat };
+  return { x, y: top, z, w: tw, d: td, flat, stand: flat ? top + SLAB : top };
 }
 
 /** A low house or walk-up: gabled, hipped or flat-roofed, with chimneys and, often, a shop below. */
@@ -611,8 +632,15 @@ export function house(sink, rng, x, z, w, d, h, color, tile) {
       sink.add('gable', x, h + 0.3, z, (turn ? d : w) * 1.04, peak * 0.85, (turn ? w : d) * 1.06, roof, turn ? Math.PI / 2 : 0);
     } else sink.add('crown', x, h + 0.3, z, w * 1.06, peak, d * 1.06, roof);
   }
-  sink.solid(x, z, w, d, 0, h);
-  sink.solid(x, z, w / 2, d / 2, h, h + peak * 0.7);
+  if (style < 0.5) {
+    sink.solid(x, z, w, d, 0, h + SLAB);
+    sink.solid(x, z, w / 2, d / 2, h, h + peak * 0.7); // the penthouse
+  } else {
+    // walls and pitched roof as one, following the gable or pyramid drawn above
+    const gabled = style < 0.8, rise = gabled ? peak * 0.85 : peak, turn = w < d;
+    const ax = gabled && !turn ? 0 : 2 / (w * 1.06), az = gabled && turn ? 0 : 2 / (d * 1.06);
+    sink.solid(x, z, w, d, 0, h + 0.3 + rise, { base: h + 0.3, rise, ax, az });
+  }
   for (let i = 0; i < 2; i++) {
     if (rng() < 0.4) continue;
     sink.add('fin', x + (rng() - 0.5) * w * 0.55, h, z + (rng() - 0.5) * d * 0.55, 1.1, peak * 0.85, 1.1, TRIM[2]);

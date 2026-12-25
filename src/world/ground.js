@@ -54,8 +54,8 @@ function roadTexture(PITCH, ROAD) {
   const stain = (axis, a, o, rx, ry, rgb, alpha) => onRoad(axis, a, o, () => soft(l, 0, 0, rx, ry, rgb, alpha), l);
 
   // ---- asphalt: one even surface, its tone only just varying ----
-  rect(g, 0, 0, PITCH, PITCH, '#3b3d40');
-  const tone = () => (rng() < 0.55 ? '14,15,17' : '108,106,100');
+  rect(g, 0, 0, PITCH, PITCH, '#48433d');
+  const tone = () => (rng() < 0.55 ? '18,15,12' : '124,113,98');
   for (let i = 0; i < 400; i++) stain(i % 2, rand(0, PITCH), rand(-half, half), rand(2, 6), rand(0.6, 1.8), tone(), rand(0.015, 0.04));
 
   // wheel paths and the oil line between them: faint, broken, wandering, weaker over the junctions
@@ -65,7 +65,7 @@ function roadTexture(PITCH, ROAD) {
         for (let a = rand(0, 3); a < PITCH; a += rand(2.5, 6)) {
           const junction = a < half || a > PITCH - half;
           const alpha = rand(0.02, track ? 0.08 : 0.05) * (junction ? 0.4 : 1);
-          stain(axis, a, lane + track + rand(-0.18, 0.18), rand(3, 8), rand(0.3, 0.65), '10,10,12', alpha);
+          stain(axis, a, lane + track + rand(-0.18, 0.18), rand(3, 8), rand(0.3, 0.65), '16,12,9', alpha);
         }
       }
     }
@@ -75,7 +75,7 @@ function roadTexture(PITCH, ROAD) {
   // repairs: saw-cut rectangles squared to the lane, flat new asphalt inside a bitumen seal
   for (let i = 0; i < 16; i++) {
     const w = rand(2, 7), h = rand(1.2, 2.6);
-    const fill = rng() < 0.7 ? '#333539' : '#44464a';
+    const fill = rng() < 0.7 ? '#3d3833' : '#544e46';
     const across = [-9, -3, 3, 9][Math.floor(rng() * 4)] + rand(-0.4, 0.4);
     onRoad(i % 2, rand(half + 8, PITCH - half - 8), across, () => {
       rect(g, -w / 2, -h / 2, w, h, fill);
@@ -84,7 +84,7 @@ function roadTexture(PITCH, ROAD) {
 
   // bus lanes: both kerbside lanes of the north-south streets, in worn terracotta
   const busFrom = half + 5;
-  for (const o of [6.15, -11.35]) onRoad(1, busFrom, o, () => rect(g, 0, 0, PITCH - busFrom * 2, 5.2, 'rgba(104,62,54,0.38)'));
+  for (const o of [6.15, -11.35]) onRoad(1, busFrom, o, () => rect(g, 0, 0, PITCH - busFrom * 2, 5.2, 'rgba(126,70,46,0.38)'));
 
   // oil drips, a few, where engines idle short of the junctions
   for (const axis of [0, 1]) {
@@ -93,7 +93,7 @@ function roadTexture(PITCH, ROAD) {
         const a = rng() < 0.5 ? rand(17, 32) : rand(PITCH - 32, PITCH - 17);
         const r = rand(0.05, 0.18);
         const rx = r * rand(1, 1.8), alpha = rand(0.06, 0.16);
-        onRoad(axis, a, lane + rand(-0.35, 0.35), () => soft(g, 0, 0, rx, r, '6,6,8', alpha));
+        onRoad(axis, a, lane + rand(-0.35, 0.35), () => soft(g, 0, 0, rx, r, '10,8,6', alpha));
       }
     }
   }
@@ -117,7 +117,7 @@ function roadTexture(PITCH, ROAD) {
     walk(0, 0, course, Math.floor(rand(12, across ? 34 : 50)), 0.42);
     onRoad(i % 2, rand(16, PITCH - 16), across ? rand(-half, 2) : rand(-half + 1, half - 1), () => {
       for (const [x0, y0, x1, y1, a] of segs) {
-        g.strokeStyle = `rgba(12,12,13,${a})`; g.lineWidth = 0.012 + a * 0.035;
+        g.strokeStyle = `rgba(17,13,10,${a})`; g.lineWidth = 0.012 + a * 0.035;
         g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
       }
     });
@@ -127,8 +127,8 @@ function roadTexture(PITCH, ROAD) {
   for (let i = 0; i < 14; i++) {
     const r = i < 9 ? 0.45 : 0.16, turn = rng() * Math.PI;
     onRoad(i % 2, rand(19, PITCH - 19), (rng() < 0.5 ? -1 : 1) * (rng() < 0.5 ? 2.7 : 8.2) + rand(-0.6, 0.6), () => {
-      dot(0, 0, r * 1.3, r * 1.3, 'rgba(24,24,26,0.28)'); // collar of newer tar
-      dot(0, 0, r * 1.12, r * 1.12, '#212123');
+      dot(0, 0, r * 1.3, r * 1.3, 'rgba(30,25,20,0.28)'); // collar of newer tar
+      dot(0, 0, r * 1.12, r * 1.12, '#252220');
       dot(0, 0, r, r, '#46443f');
       g.rotate(turn);
       for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) {
@@ -235,11 +235,11 @@ function roadTexture(PITCH, ROAD) {
       x += len;
     }
   };
-  rect(g, half, half, inner, inner, '#74726d');
+  rect(g, half, half, inner, inner, '#7a7266');
   alongKerb(() => {
     g.beginPath(); g.moveTo(half, 0); g.lineTo(far, 0); g.lineTo(far - WALK, WALK); g.lineTo(half + WALK, WALK); g.clip();
     const depth = (WALK - 0.4) / 4;
-    for (let k = 0; k < 4; k++) lay(half, far, 0.4 + k * depth, depth, 116, 2);
+    for (let k = 0; k < 4; k++) lay(half, far, 0.4 + k * depth, depth, 118, 4);
     g.strokeStyle = JOINT; g.lineWidth = 0.07;
     g.beginPath(); g.moveTo(half, 0); g.lineTo(half + WALK, WALK); g.moveTo(far, 0); g.lineTo(far - WALK, WALK); g.stroke();
   });
@@ -264,19 +264,34 @@ function roadTexture(PITCH, ROAD) {
 
   // ---- block interior: flags in running bond, divided into courts by bands of dark setts ----
   const c0 = half + WALK, c1 = c0 + core, course = core / 60;
-  for (let k = 0; k < 60; k++) lay(c0, c1, c0 + k * course, course, 108, 4);
+  for (let k = 0; k < 60; k++) lay(c0, c1, c0 + k * course, course, 115, 5);
+  // Seen from the air: courts paved in their own time, relaid patches and broad weathering.
+  g.save(); g.beginPath(); g.rect(c0, c0, core, core); g.clip();
+  const COURTS = ['132,80,54,0.34', '214,196,156,0.22', null, '54,44,34,0.24', '214,196,156,0.2', '132,80,54,0.3', '54,44,34,0.2', null, '156,136,92,0.28'];
+  COURTS.forEach((fill, k) => { if (fill) rect(g, c0 + (k % 3) * core / 3, c0 + Math.floor(k / 3) * core / 3, core / 3, core / 3, `rgba(${fill})`); });
+  for (let i = 0; i < 80; i++) {
+    const w = rand(2.5, 9), rows = Math.floor(rand(2, 7));
+    const fill = rng() < 0.5 ? `rgba(46,36,26,${rand(0.1, 0.24)})` : `rgba(226,210,176,${rand(0.08, 0.2)})`;
+    rect(g, c0 + rand(0, core - w), c0 + course * Math.floor(rand(0, 60 - rows)), w, course * rows, fill);
+  }
+  for (let i = 0; i < 90; i++) {
+    soft(g, c0 + rng() * core, c0 + rng() * core, rand(3, 10), rand(2, 8), rng() < 0.55 ? '40,32,22' : '218,200,162', rand(0.1, 0.24));
+  }
+  g.restore();
   for (let k = 0; k <= 3; k++) {
     const v = c0 + k * core / 3 - 0.35;
-    rect(g, v, c0, 0.7, core, '#514d47'); rect(g, c0, v, core, 0.7, '#514d47');
+    rect(g, v, c0, 0.7, core, '#584f43'); rect(g, c0, v, core, 0.7, '#584f43');
     for (let t = c0; t < c1; t += 0.45) { rect(g, t, v, 0.035, 0.7, JOINT); rect(g, v, t, 0.7, 0.035, JOINT); }
   }
   for (let i = 0; i < 60; i++) { const x = c0 + rng() * core, y = c0 + rng() * core; soft(g, x, y, rand(0.3, 1.2), rand(0.3, 1), '27,23,18', rand(0.03, 0.08)); }
+  // No planting is painted here: shop doors open straight onto this paving, and flat beds on it
+  // read as lily ponds. Parks and plazas lay their own ground over this tile.
 
   // ---- gutter, kerb and drains ----
   const GUTTER = 0.5;
   const drains = [half + 5.6, PITCH / 2 + 7, far - 5.6]; // clear of the crossings
   alongKerb(() => {
-    rect(g, half - GUTTER, -GUTTER, inner + GUTTER * 2, GUTTER, '#55544f'); // concrete pan
+    rect(g, half - GUTTER, -GUTTER, inner + GUTTER * 2, GUTTER, '#5a554b'); // concrete pan
     rect(g, half - GUTTER, -GUTTER - 0.04, inner + GUTTER * 2, 0.05, 'rgba(12,12,12,0.5)'); // seam with the asphalt
     for (let x = half + 1.2; x < far; x += 3) rect(g, x, -GUTTER, 0.04, GUTTER, 'rgba(20,19,17,0.55)');
     // silt washed along the pan and spilling over onto the road
@@ -285,7 +300,7 @@ function roadTexture(PITCH, ROAD) {
     for (const x of drains) {
       soft(g, x, -0.35, 1.1, 0.5, '16,13,10', 0.3);
       rect(g, x - 0.62, -0.58, 1.24, 0.58, '#6e6c65'); // frame
-      rect(g, x - 0.53, -0.5, 1.06, 0.45, '#121213');
+      rect(g, x - 0.53, -0.5, 1.06, 0.45, '#15120f');
       for (let k = -0.47; k < 0.45; k += 0.135) rect(g, x + k, -0.48, 0.06, 0.41, '#55534e');
     }
   });
@@ -318,8 +333,11 @@ function roadTexture(PITCH, ROAD) {
   return tex;
 }
 
+let grains;
+const grainTextures = () => (grains ??= makeGrain());
+
 /** Tiling aggregate: a speckled grey (mean 0.5) and the normal map of the same stones. */
-function grainTextures() {
+function makeGrain() {
   const S = 512;
   const rng = mulberry32(77);
   const h = new Float32Array(S * S);
@@ -377,8 +395,43 @@ float gRoad = 1.0 - step(${(ROAD / 2).toFixed(1)}, min(gEdge.x, gEdge.y));
 float gFine = texture2D(grainMap, gM / ${GRAIN_M.toFixed(1)}).r - 0.5;
 float gMid = texture2D(grainMap, mat2(0.8, 0.6, -0.6, 0.8) * gM / 11.0).r - 0.5;
 diffuseColor.rgb *= (1.0 + gFine * mix(0.55, 1.15, gRoad) + gMid * 0.15) * (0.95 + 0.1 * gNoise(gM / 9.0));`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * clamp(mix(0.93, 0.8, gRoad) - gFine * 0.25, 0.08, 1.0);`);
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * clamp(mix(0.95, 0.9, gRoad) - gFine * 0.25, 0.08, 1.0);`);
   };
   mat.customProgramCacheKey = () => 'street-ground';
+  return mat;
+}
+
+/**
+ * Painted ground laid just above the street surface (lawns, plaza paving), with the same fine
+ * grain in world metres. With `variants` the map is two layouts side by side, and each instance
+ * takes one of them, turned its own way, so no two neighbouring blocks look alike.
+ */
+export function makeOverlayMaterial(map, { strength = 0.6, roughness = 0.95, variants = false } = {}) {
+  const { grain } = grainTextures();
+  const mat = new THREE.MeshStandardMaterial({ map, roughness, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  const pick = variants ? `
+float gPick = floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 8.0);
+vec2 gUv = vMapUv - 0.5;
+if (mod(gPick, 4.0) >= 2.0) gUv = vec2(gUv.y, -gUv.x);
+if (mod(gPick, 2.0) >= 1.0) gUv = -gUv;
+vMapUv = vec2((gUv.x + 0.5 + step(4.0, gPick)) * 0.5, gUv.y + 0.5);` : '';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.grainMap = { value: grain };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGroundM;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+vec4 gAt = vec4(position, 1.0);
+#ifdef USE_INSTANCING
+gAt = instanceMatrix * gAt;${pick}
+#endif
+vGroundM = (modelMatrix * gAt).xz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D grainMap;\nvarying vec2 vGroundM;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+float gFine = texture2D(grainMap, vGroundM / 2.0).r - 0.5;
+float gMid = texture2D(grainMap, mat2(0.8, 0.6, -0.6, 0.8) * vGroundM / 11.0).r - 0.5;
+diffuseColor.rgb *= 1.0 + gFine * ${strength.toFixed(2)} + gMid * 0.2;`);
+  };
+  mat.customProgramCacheKey = () => `ground-overlay-${variants}-${strength}`;
   return mat;
 }

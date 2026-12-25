@@ -22,23 +22,30 @@ export const TIME_PRESETS = {
   },
 };
 
+// Sun of the film look (clear daytime), behind the left shoulder of the usual view so that the faces
+// towards it are lit too. TIME_PRESETS.day.sunDir stays the one for fog and rain.
+export const FILM_SUN = [-0.72, 0.5, 0.48];
+
 // Colours below are screen (sRGB) values, the space fog is mixed in.
-const HAZE = 'vec3(0.69, 0.72, 0.77)';
-const HAZE_SUN = 'vec3(0.93, 0.79, 0.64)';
-const DAY_SUN = `normalize(vec3(${TIME_PRESETS.day.sunDir.join(', ')}))`;
+export const FILM_HAZE = [0.8, 0.79, 0.785]; // a near-neutral smoke; lighting.js gives the fog the same colour
+const HAZE = `vec3(${FILM_HAZE.join(', ')})`;
+const HAZE_SUN = 'vec3(0.92, 0.85, 0.75)';
+const DAY_SUN = `normalize(vec3(${FILM_SUN.join(', ')}))`;
 const GRADE = /* glsl */`
   vec3 sfGrade(vec3 c){
     c = clamp(c, 0.0, 1.0);
-    c += 0.4 * c * (1.0 - c) * (1.0 - c); // opens the shadows; black stays black, so glows are unaffected
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
+    c += 0.38 * c * (1.0 - c) * (1.0 - c); // opens the shadows; black stays black, so glows are unaffected
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.34);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 0.86);
-    return c * mix(vec3(0.99, 1.0, 1.01), vec3(1.05, 1.0, 0.93), smoothstep(0.08, 0.75, l));
+    c = mix(vec3(l), c, 0.94);
+    // amber in the light, near neutral in the shade; what is already blue (glass, water) stays cool
+    vec3 warm = mix(vec3(1.012, 0.998, 0.978), vec3(1.065, 1.004, 0.9), smoothstep(0.15, 0.65, l));
+    return c * mix(warm, vec3(0.985, 1.0, 1.012), smoothstep(0.03, 0.15, c.b - c.r));
   }`;
 
 // Fog for every material. A negative fogNear selects the film look: haze that thickens with
-// distance, lies in the low ground, turns from blue to pale and glows towards the sun, plus a
-// warm/cool grade.
+// distance, lies in the low ground, turns from blue-grey to neutral pale and glows towards the sun,
+// plus a warm/cool grade.
 // fogFar is then the distance scale. A positive fogNear keeps plain linear fog.
 THREE.ShaderChunk.fog_pars_vertex = /* glsl */`
 #ifdef USE_FOG
@@ -71,9 +78,11 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     if (fogNear < 0.0) {
       float sfDist = length(vFogRay);
       float sfLow = exp(- max(cameraPosition.y + vFogRay.y * 0.75, 0.0) / 150.0);
-      float sfAmount = min(1.0 - exp(- max(sfDist - 140.0, 0.0) / fogFar * (0.3 + 1.1 * sfLow)), 0.95);
+      float sfAmount = min(1.0 - exp(- max(sfDist - 90.0, 0.0) / fogFar * (0.3 + 1.1 * sfLow)), 0.95);
+      // all haze before the camera's far plane (6000), or the clipped ground draws a line against the sky
+      sfAmount = mix(sfAmount, 1.0, smoothstep(3000.0, 5800.0, sfDist));
       float sfSun = pow(max(dot(vFogRay / max(sfDist, 0.001), ${DAY_SUN}) * 0.5 + 0.5, 0.0), 3.0);
-      vec3 sfHaze = mix(vec3(0.50, 0.59, 0.75), fogColor, sfAmount); // blue at mid range, pale far off
+      vec3 sfHaze = mix(vec3(0.6, 0.605, 0.625), fogColor, sfAmount); // cool grey at mid range, pale smoke far off
       gl_FragColor.rgb = mix(sfGrade(gl_FragColor.rgb), mix(sfHaze, ${HAZE_SUN}, sfSun), sfAmount);
     } else {
       gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));
@@ -90,10 +99,11 @@ export function dayEnvironment(renderer) {
       varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir);
-        vec3 col = mix(vec3(0.58, 0.57, 0.60), vec3(0.24, 0.33, 0.52), pow(clamp(d.y, 0.0, 1.0), 0.45));
-        col = mix(col, vec3(0.30, 0.27, 0.24), smoothstep(0.0, -0.15, d.y));
+        // cool overhead and at the horizon, so that glass mirrors blue-grey and shade stays cool
+        vec3 col = mix(vec3(0.66, 0.70, 0.78), vec3(0.34, 0.48, 0.74), pow(clamp(d.y, 0.0, 1.0), 0.45));
+        col = mix(col, vec3(0.25, 0.235, 0.23), 1.0 - smoothstep(-0.15, 0.0, d.y));
         float s = max(dot(d, ${DAY_SUN}), 0.0);
-        col += vec3(1.0, 0.55, 0.25) * (pow(s, 6.0) * 0.45 + pow(s, 200.0) * 6.0);
+        col += vec3(1.0, 0.66, 0.40) * (pow(s, 6.0) * 0.45 + pow(s, 200.0) * 6.0);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -151,24 +161,29 @@ export class Sky {
           float h = max(d.y, 0.0);
           float s = dot(d, ${DAY_SUN}) * 0.5 + 0.5;
           vec3 haze = mix(${HAZE}, ${HAZE_SUN}, pow(s, 3.0));
-          vec3 col = mix(vec3(0.66, 0.70, 0.76), vec3(0.26, 0.39, 0.56), smoothstep(0.08, 0.75, h));
+          vec3 col = mix(vec3(0.81, 0.82, 0.84), vec3(0.52, 0.65, 0.83), smoothstep(0.05, 0.6, h)); // pale blue above
           vec2 uv = d.xz / (h + 0.16);
           float n = fbm(uv * vec2(0.9, 1.9) + 3.7);
-          float cloud = smoothstep(0.47, 0.80, n) * smoothstep(0.02, 0.2, h);
+          float cloud = smoothstep(0.45, 0.85, n) * smoothstep(0.02, 0.2, h);
           float lit = clamp((n - fbm((uv + vec2(-0.09, 0.15)) * vec2(0.9, 1.9) + 3.7)) * 3.5 + 0.45, 0.0, 1.0);
-          col = mix(col, mix(vec3(0.43, 0.42, 0.50), vec3(1.0, 0.80, 0.61), lit), cloud * 0.85);
-          col = mix(col, haze, exp(- h * 10.0));
-          // heaped cloud standing on the horizon, sunlit on top
+          col = mix(col, mix(vec3(0.69, 0.70, 0.75), vec3(0.92, 0.89, 0.85), lit), cloud * 0.65); // thin, pale veils
+          col = mix(col, haze, exp(- h * 4.5));
+          // a faint bank of cloud standing on the horizon, sunlit on top
           if (h < 0.28) {
             float az = atan(d.x, d.z) * 0.1591549;
             float low = ring(vec2(az * 18.0, h * 17.0), 18.0);
             float bank = low * 0.65 + ring(vec2(az * 47.0, h * 44.0), 47.0) * 0.35;
             float cover = smoothstep(0.46, 0.68, bank - h * 0.8) * smoothstep(0.0, 0.045, h) * (1.0 - smoothstep(0.17, 0.28, h));
             float top = clamp((low - ring(vec2(az * 18.0, h * 17.0 + 0.5), 18.0)) * 2.5 + 0.45, 0.0, 1.0);
-            vec3 tone = mix(vec3(0.55, 0.58, 0.69), mix(vec3(0.91, 0.87, 0.84), vec3(1.0, 0.82, 0.62), s * s), top);
-            col = mix(col, tone, cover * 0.85);
+            vec3 tone = mix(vec3(0.68, 0.70, 0.74), mix(vec3(0.87, 0.85, 0.83), vec3(0.93, 0.86, 0.76), s * s), top);
+            col = mix(col, tone, cover * 0.55);
           }
-          return col + vec3(1.0, 0.72, 0.4) * (pow(max(s, 0.0), 40.0) * 0.45);
+          // a faint warm wash up the sun's side of the sky: the sun itself is mostly behind the view.
+          // Nothing of it, or of the sun, at the horizon, which has to stay the fog's colour.
+          float side = dot(d.xz, normalize(${DAY_SUN}.xz)) / max(length(d.xz), 0.001) * 0.5 + 0.5;
+          col = mix(col, vec3(0.91, 0.86, 0.78), side * smoothstep(0.0, 0.1, h) * exp(- h * 2.0) * 0.5);
+          // the sun through the haze; kept under the luminance the glow pass picks up
+          return mix(col, vec3(0.95, 0.89, 0.77), pow(max(s, 0.0), 8.0) * 0.75 * smoothstep(0.0, 0.12, h));
         }
         float h31(vec3 p){ p = fract(p*0.3183099+.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         void main(){

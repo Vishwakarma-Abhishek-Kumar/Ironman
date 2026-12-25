@@ -139,6 +139,7 @@
       <div><span class="hk-keys"><kbd>Shift</kbd></span><span>Sprint · Boost</span></div>
       <div><span class="hk-keys"><kbd>Space</kbd><kbd>C</kbd></span><span>Up · Down</span></div>
       <div><span class="hk-keys"><kbd>F</kbd></span><span>Thrusters</span></div>
+      <div><span class="hk-keys"><kbd>Y</kbd></span><span>Shop · Sit · Talk</span></div>
       <div><span class="hk-keys"><kbd>A</kbd><kbd>A</kbd></span><span>Roll (or D D)</span></div>
       <div><span class="hk-keys"><kbd>LMB</kbd><kbd>RMB</kbd></span><span>Bolts · Beams</span></div>
       <div><span class="hk-keys"><kbd>J</kbd><kbd>K</kbd></span><span>Melee · Guard</span></div>
@@ -147,10 +148,14 @@
       <p><kbd>H</kbd> full flight manual</p>
     </div>
     <div class="hud-power" id="powerWarn" role="status" hidden></div>
+    <button class="use-prompt" id="usePrompt" type="button" hidden><kbd>Y</kbd><span id="useText"></span></button>
+    <div class="use-menu" id="useMenu" hidden></div>
+    <div class="say" id="sayBubble" hidden></div>
     <div class="hud-bl">
       <div class="hud-suit" id="hudSuit">VANGUARD</div>
       <div class="bar hp"><label>ARMOR</label><div class="track"><i id="hpFill"></i></div><span class="mono" id="hpText">100</span></div>
       <div class="bar en"><label>ENERGY</label><div class="track"><i id="enFill"></i></div><span class="mono" id="enText">100</span></div>
+      <div class="hud-perk" id="hudPerk"></div>
     </div>
     <div class="hud-br">
       <div class="spd"><span class="mono" id="hudSpeed">0</span><small>KM/H</small></div>

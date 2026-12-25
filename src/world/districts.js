@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { boatTypes } from './boats.js';
+import { boatTypes, foamWakeMaterial } from './boats.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, glowColor } from '../core/util.js';
 
@@ -187,7 +187,8 @@ export function buildBridges(parent, city, { minX, maxX, lines, road, rise }) {
     for (const x of [cx - 18, cx + 18]) {
       for (const s of [-1, 1]) {
         const tz = z + s * (edge + 1.25);
-        city.addBox(x - 1.4, x + 1.4, tz - 1.15, tz + 1.15, -3, style[k] === 1 ? 14 : rise(cx) + 17.5, false);
+        const pointed = style[k] === 1; // a gatehouse wears a slate point, 12.9 up to 16.3
+        city.addBox(x - 1.4, x + 1.4, tz - 1.15, tz + 1.15, -3, pointed ? 16.3 : rise(cx) + 17.5, false, pointed ? { base: 12.9, rise: 3.4, ax: 1 / 1.7, az: 1 / 1.44 } : null);
       }
       if (style[k] === 2) city.addBox(x - 0.4, x + 0.4, z - edge, z + edge, rise(cx) + 15.6, rise(cx) + 16.8, false);
     }
@@ -413,7 +414,7 @@ export function buildHarbour(parent, city, { shore, half }) {
 function buildPier(parent, shore) {
   const rng = mulberry32(31);
   const LENGTH = 340, TOP = 2;
-  const timber = weathered(0xffffff, { roughness: 0.9 }), dark = weathered(0x3a2b1f), concrete = weathered(0x8a857a);
+  const timber = weathered(0xffffff, { roughness: 0.9 }), dark = weathered(0x3a2b1f), pile = weathered(0x59422e);
   const iron = std(0x23282c, { metalness: 0.65, roughness: 0.45 });
   const tones = [0x80684e, 0x6e5942, 0x8d765a, 0x5f4c3a, 0x776350].map((c) => new THREE.Color(c));
   const planks = [], beams = [];
@@ -433,18 +434,20 @@ function buildPier(parent, shore) {
     beams.push([matrix(shore + LENGTH / 2, 0.35, s * 14.05, LENGTH, 0.35, 0.25)]);
   }
   beams.push([matrix(shore + LENGTH + 0.1, 0.6, 0, 0.4, 1.5, 28.4)]);
-  instances(parent, unit, dark, beams);
+  // one waling just over the water ties the outer legs together
+  for (const s of [-1, 1]) beams.push([matrix(shore + LENGTH / 2, -0.55, s * 14.1, LENGTH - 8, 0.3, 0.3)]);
 
-  const piles = [], caps = [], fenders = [], bollards = [];
+  const piles = [], bollards = [];
   for (let x = shore + 8; x < shore + LENGTH; x += 8) {
-    for (const z of [-13.6, -5, 5, 13.6]) piles.push([matrix(x, -4, z)]);
-    caps.push([matrix(x, -0.45, 0, 1, 0.55, 29)]);
-    for (const s of [-1, 1]) fenders.push([matrix(x, -1.1, s * 14.35, 0.45, 2.9, 0.4)]);
+    for (const z of [-5, 5]) piles.push([matrix(x, -4, z)]);
+    // the outer legs are tarred timber, standing proud of the sides from the water (at -1.2) to
+    // the edge beam: tucked under the deck they were lost in its shadow, and it seemed to hang
+    for (const s of [-1, 1]) piles.push([matrix(x, -4, s * 14.1, 1.05, 1.3, 1.05)]);
+    beams.push([matrix(x, -0.45, 0, 0.7, 0.55, 28.2)]);
     if ((x - shore) % 16 === 8) for (const s of [-1, 1]) bollards.push([matrix(x, TOP, s * 13)]);
   }
-  instances(parent, new THREE.CylinderGeometry(0.42, 0.5, 4.2, 10).translate(0, 2.1, 0), concrete, piles);
-  instances(parent, unit, concrete, caps);
-  instances(parent, unit, dark, fenders, false);
+  instances(parent, unit, dark, beams);
+  instances(parent, new THREE.CylinderGeometry(0.42, 0.5, 4.2, 10).translate(0, 2.1, 0), pile, piles);
   instances(parent, mergeGeometries([
     new THREE.CylinderGeometry(0.2, 0.28, 0.6, 10).translate(0, 0.3, 0),
     new THREE.CylinderGeometry(0.34, 0.3, 0.18, 10).translate(0, 0.66, 0),
@@ -488,12 +491,14 @@ function buildSeaWall(parent, { shore, half, jettyZ }) {
   const copings = [], buttresses = [], posts = [], rails = [], paving = [], rocks = [];
   const clear = (z) => Math.abs(z) > 17 && Math.abs(z - jettyZ) > 9;
   for (let z = -half - 600; z < half + 600; z += 4) {
+    // the paving runs on past the pier and jetty, and its first row runs into the foot of the wall:
+    // any gap there shows the dark ground beneath as a black sliver
+    for (let k = 0; k < 4; k++) paving.push([matrix(shore - (k ? 4.6 + k * 2.4 : 4.35), -0.4, z, k ? 2.32 : 2.81, 0.2 + rng() * 0.012, k ? 3.92 : 4)]);
     if (!clear(z)) continue;
     copings.push([matrix(shore, 1.72, z, 6.5, 0.24, 3.94)]);
     posts.push([matrix(shore + 2.8, 1.96, z, 0.12, 1.05, 0.12)]);
     for (const y of [2.5, 2.95]) rails.push([matrix(shore + 2.8, y, z, 0.07, 0.07, 4)]);
     for (const s of [-1, 1]) buttresses.push([matrix(shore + s * 3.15, -1.6, z, 0.45, 3.32, 0.9)]);
-    for (let k = 0; k < 4; k++) paving.push([matrix(shore - 4.6 - k * 2.4, -0.4, z, 2.32, 0.2 + rng() * 0.012, 3.92)]);
   }
   for (let z = -half - 600; z < half + 600; z += 2.2) {
     if (!clear(z)) continue;
@@ -516,44 +521,6 @@ function buildSeaWall(parent, { shore, half, jettyZ }) {
   instances(parent, unit, iron, rails, false);
   instances(parent, unit, face, paving, false);
   instances(parent, new THREE.IcosahedronGeometry(1, 0), rock, rocks, false);
-}
-
-/** Foam: two arms spreading in a V from the bow, ripples between them and churned water astern. */
-function wakeMaterial() {
-  const time = { value: 0 };
-  const material = new THREE.MeshLambertMaterial({ color: 0x8fa0a6, transparent: true, depthWrite: false });
-  material.onBeforeRender = () => { time.value = (performance.now() / 1000) % 3600; };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWake;\nvarying vec2 vFoam;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-vWake = position.xz;
-vFoam = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xz;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-uniform float uTime;
-varying vec2 vWake;
-varying vec2 vFoam;
-float foamNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  vec4 h = fract(sin(mod(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0)), 289.0)) * 4375.85);
-  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
-}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-{
-  float s = 8.0 - vWake.y, x = abs(vWake.x);
-  float n = 0.5 * foamNoise(vFoam * 1.8 + uTime * 0.7) + 0.5 * foamNoise(vFoam * 4.5 - uTime * 1.3);
-  float arm = 0.5 + s * 0.27 + (n - 0.5) * (0.6 + s * 0.04);
-  float crest = exp(-pow((x - arm) / (0.35 + s * 0.035), 2.0)) * smoothstep(0.0, 2.0, s) * (1.0 - smoothstep(10.0, 46.0, s));
-  float astern = max(s - 16.0, 0.0);
-  float wash = (1.0 - smoothstep(1.2 + astern * 0.05, 3.0 + astern * 0.11, x)) * smoothstep(14.5, 17.5, s) * exp(-astern / 14.0) * (1.0 - smoothstep(56.0, 79.0, s));
-  float ripple = pow(0.5 + 0.5 * sin((s - x * 1.7) * 1.25 - uTime * 4.0), 5.0) * (1.0 - smoothstep(arm - 1.5, arm, x)) * smoothstep(8.0, 18.0, s) * exp(-s / 28.0);
-  diffuseColor.a = clamp((crest * 0.9 + wash * 0.8 + ripple * 0.3) * smoothstep(0.34, 0.74, n), 0.0, 0.36);
-}`);
-  };
-  return material;
 }
 
 // The barge and the container ship get their own fittings over the plain hulls from boats.js.
@@ -682,7 +649,7 @@ export class Boats {
     // the sea: out beyond the end of the pier, the jetty and the lighthouse
     for (let i = 0; i < 8; i++) lane(shore + 390 + i * 42, 3, 5 + rng() * 8, i % 2 ? 1 : -1, () => 1 + rng() * 2.4);
     // the foam runs from the bow, at z = 8, back 80 metres
-    this.wake = new THREE.InstancedMesh(new THREE.PlaneGeometry(48, 80).rotateX(-Math.PI / 2).translate(0, 0, -32), wakeMaterial(), this.boats.length);
+    this.wake = new THREE.InstancedMesh(new THREE.PlaneGeometry(48, 80).rotateX(-Math.PI / 2).translate(0, 0, -32), foamWakeMaterial(), this.boats.length);
     this.wake.frustumCulled = false;
     parent.add(this.wake);
     // one tinted hull and one set of fittings per kind of boat
