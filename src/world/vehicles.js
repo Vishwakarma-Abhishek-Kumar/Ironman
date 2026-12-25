@@ -837,6 +837,7 @@ export function carKit() {
     far: [...Object.values(CARS).map(farCar), farBus()],
     civil: Object.keys(CARS).length,
     size: [{ hl: 2.35, hw: 1, h: 1.52 }, { hl: 2.35, hw: 1, h: 1.86 }, { hl: 2.45, hw: 1, h: 1.94 }, { hl: 2.45, hw: 1, h: 1.79 }, { hl: 5.3, hw: 1.3, h: 3.2 }],
+    axles: [...Object.values(CARS).map((c) => ({ z: c.wheels[1], r: c.r })), { z: BUS.wheels[1], r: BUS.r }], // the front one
     sign: taxiSign(),
     shadow: contactShadow(),
     materials: {
@@ -925,20 +926,27 @@ export class Fleet {
 export function parkedCars(group, items) {
   const kit = carKit(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const placed = items.map((c, i) => ({
-    x: c.x, z: c.z, type: i % kit.civil, color: kit.colors[(i * 5) % kit.colors.length],
+    x: c.x, y: 0, z: c.z, yaw: c.yaw, ...kit.size[i % kit.civil], type: i % kit.civil, color: kit.colors[(i * 5) % kit.colors.length],
     matrix: new THREE.Matrix4().compose(new THREE.Vector3(c.x, 0, c.z), q.setFromAxisAngle(up, c.yaw), one),
   }));
   const counts = kit.types.map((_, t) => placed.filter((c) => c.type === t).length);
   const fleet = new Fleet(group, counts, { lit: false, nearMax: 48 });
   const last = new THREE.Vector3(1e9, 0, 0);
   return {
+    cars: placed,
+    shown: [], // those drawn: the ones a shot can hit
+    refresh() { last.x = 1e9; }, // one has gone, or come back
     update(focus) {
       if (last.distanceToSquared(focus) < 36) return;
       last.copy(focus);
+      this.shown.length = 0;
       fleet.begin();
       for (const c of placed) {
+        if (c.gone) continue;
         const d2 = (c.x - focus.x) ** 2 + (c.z - focus.z) ** 2;
-        if (focus.y < 320 && d2 < 340 * 340) fleet.add(c.type, c.matrix, c.color, d2 + focus.y ** 2 < 70 * 70);
+        if (focus.y >= 320 || d2 >= 340 * 340) continue;
+        this.shown.push(c);
+        fleet.add(c.type, c.matrix, c.color, d2 + focus.y ** 2 < 70 * 70);
       }
       fleet.end();
     },

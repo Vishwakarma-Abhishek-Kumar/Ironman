@@ -29,6 +29,7 @@ export const MANUAL = [
           { keys: 'Mouse / ↑ ↓ ← →', name: 'Steer and aim', text: 'Look around and aim.' },
           { keys: 'Space', name: 'Lift off', text: 'Tap to take off, hold to climb.' },
           { keys: 'C / Ctrl', name: 'Descend', text: 'Hold to come down and land.' },
+          { keys: 'Space', name: 'Tear a net', text: 'Tap fast when S.H.I.E.L.D. has you under one.' },
           { keys: 'Shift', name: 'Sprint and boost', text: 'Run on foot, boost in the air.' },
           { id: 'flight', keys: 'F', name: 'Thrusters on or off', text: 'Cut the jets to free-fall, press again to catch yourself.' },
           { keys: 'Y', name: 'Use', text: 'On foot: order at a shop, stall or cart, sit down, or say hello.' },

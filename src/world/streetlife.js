@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mulberry32 } from '../core/util.js';
 import { blobShadow } from './people.js';
+import { cartWares, makeWareMaterial } from './wares.js';
 
 // The part of the crowd that follows the player. Blocks are peopled as they come near, from
 // their position alone, and emptied once left behind: passers-by wherever the designed city
@@ -13,6 +14,8 @@ const REACH = 300;      // blocks closer than this are peopled (inside the crowd
 const DROP = 370;       // and emptied beyond this
 const PER_FRAME = 3;    // new blocks a frame
 const RIDERS = 26;
+const WARES_FAR = 30;  // beyond this a cart's goods are only lumps of colour
+const WARES_GONE = 110; // and beyond this not drawn at all
 const RIDE_REACH = 260; // a rider further off than this is sent round to a road nearby
 const RIDER_LANE = 6.4; // metres from the middle of the road: between traffic and parked cars
 
@@ -242,12 +245,6 @@ function pieces() {
         tint(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 8, 1, false, -PI / 2, PI).rotateX(PI / 2).scale(1, 0.65, 1).translate(x, 2.28, 0.505), hex),
       ];
     }),
-    // a crate of fruit, pots with lids, bottles and a stack of cups
-    box(0.46, 0.09, 0.4, -0.55, 1.08, 0, 0x7a5532),
-    ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ball(0.07, -0.69 + (i % 3) * 0.14, 1.16, -0.12 + Math.floor(i / 3) * 0.12, [0xf08a1d, 0xe8b820, 0xc8362a][Math.floor(i / 3)])),
-    ...[-0.08, 0.24].flatMap((x) => [rod(0.13, 0.17, x, 1.12, -0.05, 0xaeb4ba), rod(0.14, 0.025, x, 1.215, -0.05, 0x5b6066), ball(0.03, x, 1.25, -0.05, 0x141518)]),
-    ...[0, 1, 2].map((i) => rod(0.033, 0.22, 0.48 + i * 0.09, 1.145, 0.18, [0x2f7d4f, 0xc8362a, 0xe3a22d][i])),
-    rod(0.05, 0.2, 0.7, 1.135, -0.12, 0xf4f4ef),
   ];
   const steel = 0x9aa0a6, frame = 0x3b3f46;
   const [fringe, patch] = trench();
@@ -419,6 +416,24 @@ export class StreetLife {
       group.add(m);
       return [name, m];
     }));
+    // what lies on the carts, shown cart by cart so that only those near and in view cost much
+    this.wares = cartWares();
+    this.wareSkin = makeWareMaterial();
+    this.shelves = new THREE.Group();
+    group.add(this.shelves);
+  }
+
+  /** One cart's goods: the full shapes close to, lumps of colour further off. */
+  shelf() {
+    const lod = new THREE.LOD();
+    [this.wares.near, this.wares.far].forEach((geometry, level) => {
+      const mesh = new THREE.Mesh(geometry, this.wareSkin);
+      mesh.receiveShadow = true;
+      lod.addLevel(mesh, level * WARES_FAR, 0.05);
+    });
+    lod.addLevel(new THREE.Object3D(), WARES_GONE);
+    this.shelves.add(lod);
+    return lod;
   }
 
   person(rng, act, props) {
@@ -598,6 +613,12 @@ export class StreetLife {
         const mesh = this.meshes[p.name];
         if (counts[p.name] >= mesh.instanceMatrix.count) continue;
         _q.setFromAxisAngle(UP, p.yaw);
+        if (p.name === 'cart') {
+          const shelf = this.shelves.children[counts.cart] ?? this.shelf();
+          shelf.position.set(p.x, 0, p.z);
+          shelf.rotation.y = p.yaw;
+          shelf.visible = true;
+        }
         mesh.setMatrixAt(counts[p.name]++, _m.compose(_p.set(p.x, 0, p.z), _q, _one));
         const size = FOOTPRINT[p.name];
         if (size && counts.shadow < this.meshes.shadow.instanceMatrix.count) {
@@ -610,9 +631,11 @@ export class StreetLife {
       mesh.count = counts[name];
       mesh.instanceMatrix.needsUpdate = true;
     }
+    for (const shelf of this.shelves.children.slice(counts.cart)) shelf.visible = false;
   }
 
   setVisible(on) {
     for (const m of Object.values(this.meshes)) m.visible = on;
+    this.shelves.visible = on;
   }
 }

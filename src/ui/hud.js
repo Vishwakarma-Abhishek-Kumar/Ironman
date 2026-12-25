@@ -79,7 +79,7 @@ export class Hud {
     this.setW('en', this.el.enFill, (P.energy / S.maxEnergy) * 100);
     this.set('enT', this.el.enText, String(Math.floor(P.energy)));
     const S_ = game.shield;
-    const wanted = S_.level ? `${S_.level}|${S_.losing ? Math.ceil(S_.losing) : ''}` : '';
+    const wanted = S_.level ? `${S_.level}|${S_.losing ? Math.ceil(S_.losing) : ''}|${S_.charge}` : '';
     if (this.cache.wanted !== wanted) {
       this.cache.wanted = wanted;
       const el = document.getElementById('wanted');
@@ -87,9 +87,10 @@ export class Hud {
       el.classList.toggle('losing', !!S_.losing);
       document.getElementById('wantedStars').textContent = '★'.repeat(S_.level) + '☆'.repeat(3 - S_.level);
       document.getElementById('wantedText').textContent = S_.losing ? `LOSING THEM · ${Math.ceil(S_.losing)}` : 'S.H.I.E.L.D. IS HUNTING YOU';
+      document.getElementById('wantedWhy').textContent = S_.charge;
     }
 
-    const power = P.powerless ? (P.overWater ? 'NO POWER · DRIFTING ASHORE' : 'NO POWER · EMERGENCY LANDING')
+    const power = P.netted ? '' : P.powerless ? (P.overWater ? 'NO POWER · DRIFTING ASHORE' : 'NO POWER · EMERGENCY LANDING')
       : P.energy < TAKEOFF_MIN && P.grounded ? 'POWER DRAINED · COLLECT THE BLUE CELLS'
       : P.energy < S.maxEnergy * 0.25 ? 'LOW POWER · POWER IS DRAINING' : '';
     if (this.cache.pw !== power) {
@@ -140,6 +141,7 @@ export class Hud {
       const cell = game.pickups.nearestPower(game.player.pos);
       if (cell) markers.push({ pos: cell.pos, kind: 'power' });
     }
+    if (game.net.threat) markers.push({ pos: game.net.threat, kind: 'net' }); // which way the net is coming from
     cam.getWorldDirection(_d);
     for (const m of markers) {
       _p.copy(m.pos);

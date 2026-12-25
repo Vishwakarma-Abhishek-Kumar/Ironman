@@ -5,26 +5,40 @@ import { N, PITCH, ROAD, BLOCK, HALF, SHORE, RIVER_X } from './city.js';
 // The river and sea surface: dark blue-grey water broken by moving wind ripples, small and sharp
 // near the eye and calmer far off. It mirrors the sky more towards the horizon, and near bridges,
 // banks and piers it mirrors and is shaded by them. All of that is worked out from where they stand:
-// no extra passes.
+// no extra passes. Close by it also shows the waves worked out in waves.js.
 
 const time = { value: 0 };
 const clock = () => { time.value = (performance.now() / 1000) % 3600; };
 
-export function makeWaterMaterial() {
+/** Where the banks, bridges and shore are, for a shader. */
+export const seaPlaces = () => Object.entries({ SEA_N: N, SEA_PITCH: PITCH, SEA_ROAD: ROAD, SEA_WIDE: BLOCK / 2, SEA_HALF: HALF, SEA_SHORE: SHORE, SEA_RIVER: RIVER_X })
+  .map(([name, value]) => `const float ${name} = ${value.toFixed(1)};`).join('\n');
+
+/**
+ * `waves` holds the uniforms of waves.js. `near` is the finely cut square that rises and falls with
+ * them; the rest of the water leaves a hole for it.
+ */
+export function makeWaterMaterial(waves, near = false) {
   const material = new THREE.MeshStandardMaterial({ color: 0x0b2236, roughness: 0.16, metalness: 0 });
   material.onBeforeRender = clock;
-  const places = Object.entries({ SEA_N: N, SEA_PITCH: PITCH, SEA_ROAD: ROAD, SEA_WIDE: BLOCK / 2, SEA_HALF: HALF, SEA_SHORE: SHORE, SEA_RIVER: RIVER_X })
-    .map(([name, value]) => `const float ${name} = ${value.toFixed(1)};`).join('\n');
+  material.customProgramCacheKey = () => (near ? 'water-near' : 'water');
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time;
+    Object.assign(shader.uniforms, { uTime: time, ...waves });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSea;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSea;\nuniform sampler2D uWaves;\nuniform vec4 uWin;')
+      // brought level at the rim, where the water that keeps still begins
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${near ? `
+        vec2 waveAt = ((modelMatrix * vec4(position, 1.0)).xz - uWin.xy) * uWin.z, rim = min(waveAt, 1.0 - waveAt);
+        transformed.y += texture2D(uWaves, waveAt).r * smoothstep(0.004, 0.09, min(rim.x, rim.y));` : ''}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSea = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uTime;
 varying vec3 vSea;
-${places}
+uniform sampler2D uWaves;
+uniform vec4 uWin;
+uniform float uWaveCell, uRain;
+${seaPlaces()}
 float seaHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -37,6 +51,18 @@ vec3 seaNoise(vec2 p) {
   float a = seaHash(i), b = seaHash(i + vec2(1, 0)), c = seaHash(i + vec2(0, 1)), d = seaHash(i + vec2(1, 1));
   float k = a - b - c + d;
   return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
+}
+// rings that raindrops leave: three lots of patches, each with one drop at a time, somewhere new each time
+vec2 seaDrops(vec2 p) {
+  vec2 sum = vec2(0.0);
+  for (float i = 0.0; i < 3.0; i++) {
+    vec2 q = p / 1.1 + i * vec2(0.37, 0.61), id = floor(q) + i * 57.0;
+    float turn = uTime * 1.25 + seaHash(id) * 9.0, age = fract(turn), k = floor(turn);
+    vec2 d = (q - floor(q) - 0.4 - 0.2 * vec2(seaHash(id + k * 1.7), seaHash(id.yx - k * 2.3))) * 1.1;
+    float r = length(d), w = (r - age * 0.44) / (0.03 + 0.035 * age);
+    sum += d / max(r, 0.01) * w * exp(-w * w) * (1.0 - age) * smoothstep(0.0, 0.06, age);
+  }
+  return sum * 0.62;
 }
 // one band of waves; the finer ones fade out where a pixel is wider than they are
 vec2 seaBand(vec2 p, float size, float steep, float turn, float speed, float footprint) {
@@ -124,6 +150,10 @@ vec3 seaStructures(vec2 p, vec3 r, vec2 wob) {
   return vec3(dark, town, shade);
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+${near ? '' : `if (uWin.w > 0.5) { // the square of moving water goes here
+  vec2 hole = abs((vSea.xz - uWin.xy) * uWin.z - 0.5);
+  if (max(hole.x, hole.y) < 0.4985) discard;
+}`}
 // next to nothing is lit: the body colour is laid on in screen colours below, so that a warm sun
 // cannot turn it olive, and the lit part is left to carry the sun's glint
 diffuseColor.rgb *= 0.08;`)
@@ -132,10 +162,11 @@ float seaDist = length(cameraPosition - vSea);
 float seaSpan = length(fwidth(vSea.xz)); // metres of water under one pixel
 // wind patches, drawn out along the current: ruffled water and glassy slicks
 float seaGust = mix(seaNoise(vec2(vSea.x / 26.0, vSea.z / 110.0) + vec2(uTime * 0.03, uTime * 0.008)).x, 0.5, smoothstep(10.0, 36.0, seaSpan));
-roughnessFactor = mix(0.24, 0.4, smoothstep(60.0, 700.0, seaDist)) + 0.05 * seaGust;`)
+roughnessFactor = mix(0.17, 0.4, smoothstep(60.0, 700.0, seaDist)) + 0.05 * seaGust;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 vec3 seaUp;    // the rippled normal in the world, calmed, for the sky in the water
 vec2 seaNudge; // metres the ripples shift the mirror image of what stands there
+float seaRise = 0.0, seaFoam = 0.0;
 {
   vec2 p = vSea.xz;
   vec2 slope = seaBand(p, 11.0, 0.035, 1.9, 0.16, seaSpan)
@@ -144,11 +175,41 @@ vec2 seaNudge; // metres the ripples shift the mirror image of what stands there
   slope += (seaBand(bent, 1.6, 0.085, 0.9, 0.65, seaSpan)
     + seaBand(bent, 0.7, 0.075, 0.15, 1.1, seaSpan)) * (0.55 + 0.9 * seaGust);
   slope *= 1.0 - 0.5 * smoothstep(60.0, 600.0, seaDist); // calmer far off
+  if (uRain > 0.0 && seaSpan < 0.16) slope += seaDrops(p) * (1.0 - smoothstep(0.03, 0.16, seaSpan));
+${near ? `
+  vec2 uv = (p - uWin.xy) * uWin.z;
+  float e = uWaveCell * uWin.z;
+  vec2 rim = min(uv, 1.0 - uv);
+  float kept = smoothstep(0.004, 0.09, min(rim.x, rim.y));
+  vec4 here = texture2D(uWaves, uv) * kept;
+  vec2 rise = vec2(texture2D(uWaves, uv + vec2(e, 0.0)).r - texture2D(uWaves, uv - vec2(e, 0.0)).r,
+    texture2D(uWaves, uv + vec2(0.0, e)).r - texture2D(uWaves, uv - vec2(0.0, e)).r) * kept / (2.0 * uWaveCell);
+  seaRise = here.r;
+  // where real waves run they smooth out the wind's ripples, and are drawn a little steeper than they
+  // are, to be seen from the air
+  slope *= 1.0 - 0.55 * smoothstep(0.012, 0.12, length(vec2(here.r, here.g * 0.3)));
+  slope += rise * 1.6;
+  // foam breaks up into lace as it thins
+  if (here.a > 0.02) {
+    float lace = seaNoise(p * 1.9 + slope).x * 0.55 + seaNoise(p * 5.3 - slope).x * 0.45;
+    seaFoam = smoothstep(0.0, 0.34, here.a * 0.92 - lace) * (0.5 + 0.5 * here.a) * (0.7 + 0.5 * lace);
+  }` : ''}
 
   seaUp = normalize(vec3(-slope.x, 1.0, -slope.y));
   normal = normalize((viewMatrix * vec4(seaUp, 0.0)).xyz);
   seaNudge = clamp(slope * 11.0, -1.6, 1.6);
 }`)
+      // The sun mirrored in the ripples is far past white, and spread out as one blank patch. Held down it
+      // breaks up into glitter. The moon never was too bright, and lamps, jets and blasts keep their light.
+      .replace('#include <lights_fragment_begin>', `vec3 seaLamps = vec3(0.0);
+${THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_DIR_LIGHTS > 0 )', 'seaLamps = reflectedLight.directSpecular;\n$&')}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 sun = directionalLights[0].color;
+  reflectedLight.directSpecular = seaLamps + (reflectedLight.directSpecular - seaLamps) * mix(0.6, 0.026, smoothstep(0.6, 1.8, max(sun.r, max(sun.g, sun.b))));
+}
+#endif`)
       // the sky's mirror image is drawn below from the haze colour, so the env map is not read at all
       .replace('#include <lights_fragment_maps>', '')
       // screen colours from here on, as the sky and the haze are
@@ -166,6 +227,8 @@ vec2 seaNudge; // metres the ripples shift the mirror image of what stands there
   vec3 sea = mix(body, sky, min(fresnel * (1.2 - 0.4 * seaGust), 0.52) * (1.0 - max(0.7 * built.x, built.z)));
   sea = mix(sea, fogColor * vec3(0.36, 0.33, 0.33), 0.26 * built.y * (1.0 - built.x));
   sea = mix(sea, fogColor * vec3(0.09, 0.13, 0.18), 0.55 * built.x);
+  sea *= 1.0 + clamp(seaRise * 0.9, -0.22, 0.3); // light comes through a crest
+  sea = mix(sea, fogColor * vec3(1.04, 1.07, 1.09), 0.88 * seaFoam);
   gl_FragColor.rgb = sea * (1.0 - 0.4 * built.z);
 }
 #endif

@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { glowColor, rand } from '../core/util.js';
 import { HALF, PITCH } from '../world/city.js';
 
-// S.H.I.E.L.D.: shoot passers-by and they come for you. Drones first, then armoured trucks, then a
-// gunship. Stay out of their sight for long enough and they give up.
-const STEPS = [1, 4, 10]; // people hit before each wanted level
+// S.H.I.E.L.D.: shoot passers-by or blow up vehicles and they come for you. Drones first, then
+// armoured trucks, then a gunship; the drones and trucks throw nets (net.js). Stay out of their sight
+// for long enough and they give up.
+const STEPS = [1, 4, 10]; // people and vehicles hit before each wanted level
 const FORCE = [null,
   { drone: 3 },
   { drone: 3, heavy: 1, truck: 3 },
@@ -26,13 +27,21 @@ export class Shield {
   reset() {
     this.heat = 0; this.level = 0; this.unseen = 0; this.next = 0; this.look = 0;
     this.spotted = false; this.time = 0; this.units = [];
+    this.tally = { people: 0, vehicles: 0 };
     this.known = new THREE.Vector3(); // where they last saw or heard you
   }
 
   /** Seconds left before they give up, while they cannot see you. */
   get losing() { return this.level && this.unseen > 4 ? Math.max(0, LOSE_AFTER - this.unseen) : 0; }
 
-  offence(count) {
+  /** What he is wanted for, in a few words. */
+  get charge() {
+    const { people, vehicles } = this.tally, some = (n, one, many) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+    return [...some(vehicles, 'VEHICLE DESTROYED', 'VEHICLES DESTROYED'), ...some(people, 'PERSON HURT', 'PEOPLE HURT')].join(' · ');
+  }
+
+  offence(count, kind = 'people') {
+    this.tally[kind] += kind === 'vehicles' ? 1 : count;
     this.heat += count;
     this.unseen = 0;
     this.known.copy(this.game.player.pos);
@@ -40,7 +49,7 @@ export class Shield {
     if (level <= this.level) return;
     this.next = this.level ? Math.min(this.next, 1.5) : 2.5; // they take a moment to arrive
     this.level = level;
-    this.game.banner('S.H.I.E.L.D. ALERT', ORDERS[level]);
+    this.game.banner('S.H.I.E.L.D. ALERT', `${kind === 'vehicles' ? 'VEHICLE DESTROYED' : 'CIVILIANS HURT'} · ${ORDERS[level]}`);
     this.game.audio.alarm();
   }
 

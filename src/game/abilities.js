@@ -213,10 +213,10 @@ export class Abilities {
     let lo = 0;
     while (lo < max) {
       let hi = Math.min(max, lo + 2.5);
-      if (city.pointInside(_p.copy(from).addScaledVector(dir, hi))) {
+      if (city.pointInside(_p.copy(from).addScaledVector(dir, hi), true)) {
         for (let i = 0; i < 4; i++) {
           const mid = (lo + hi) / 2;
-          if (city.pointInside(_p.copy(from).addScaledVector(dir, mid))) hi = mid; else lo = mid;
+          if (city.pointInside(_p.copy(from).addScaledVector(dir, mid), true)) hi = mid; else lo = mid;
         }
         return lo;
       }
@@ -246,18 +246,27 @@ export class Abilities {
     }
   }
 
-  /** A blast that reaches passers-by. */
-  harm(at, radius) {
+  /** A blast that reaches passers-by and vehicles, `force` being how many bolts' worth it is to a vehicle. */
+  harm(at, radius, force = 4) {
+    if (force > 2) this.game.city.splash(at, Math.min(1, radius / 13));
+    this.game.wrecks.blast(at, radius * 0.75, force);
+    this.bystanders(at, radius);
+  }
+
+  bystanders(at, radius) {
     const G = this.game;
     const caught = G.city.people?.blast(at, radius) || [];
     for (const { point } of caught.slice(0, 8)) G.fx.blood(point, _d.set(point.x - at.x, 0, point.z - at.z).normalize(), point.y - 1.1);
     if (caught.length) G.proj.onCivilian?.(caught.length, at);
   }
 
-  /** A beam does not pass through passers-by either. */
-  strikeBeam(from, end, dir) {
+  /** A beam does not pass through passers-by either, and does `force` bolts' worth of harm to a vehicle. */
+  strikeBeam(from, end, dir, force = 0.5) {
     const G = this.game, people = G.city.people;
     const struck = people?.strike(from, end);
+    const car = struck?.who.act === 'ride' ? G.wrecks.under(struck.who) : G.wrecks.strike(from, _s.copy(end).addScaledVector(dir, 0.4))?.car;
+    if (car) G.wrecks.hit(car, force, dir);
+    if (struck?.who.act === 'ride') return;
     if (!struck || !people.fell(struck.who, from)) return;
     G.fx.blood(struck.point, dir, Math.max(0, struck.who.atY));
     G.proj.onCivilian?.(1, struck.point);
@@ -270,6 +279,12 @@ export class Abilities {
     beam.quaternion.setFromUnitVectors(Z, dir);
     core.scale.set(width * 0.45 * flicker, width * 0.45 * flicker, length);
     halo.scale.set(width * 1.3 * flicker, width * 1.3 * flicker, length);
+    const { city, fx } = this.game;
+    _p.copy(from).addScaledVector(dir, length);
+    if (_p.y < -0.8 && city.waterAt(_p.x, _p.z, -1.2)) { // it boils where it goes in
+      city.waves.press(_p.x, _p.z, _p.x, _p.z, 0.45 + width, 0.07 + width * 0.12, 2.6, 0.04);
+      fx.smoke.puff(_p.setY(-1.1), Math.random() - 0.5, 1.5 + Math.random() * 3, Math.random() - 0.5, 0.92, 0.5 + Math.random() * 0.6, 0.3, 1.3, 0.4, 0.6);
+    }
   }
 
   chest(out) {
@@ -296,6 +311,8 @@ export class Abilities {
         const t = _a.subVectors(e.pos, from).dot(dir);
         if (t > 0 && t < length + e.radius * 0.5 && _a.addScaledVector(dir, -t).length() < e.radius + 0.5) { length = Math.max(0, t - e.radius * 0.6); hit = e; }
       }
+      const met = G.wrecks.strike(from, _a.copy(from).addScaledVector(dir, length));
+      if (met) { length = from.distanceTo(met.point); hit = null; }
       this.draw(this.beams[i], from, dir, length, 0.09 * P.def.build.scale);
       if (!bite) continue;
       const end = from.clone().addScaledVector(dir, length);
@@ -335,7 +352,7 @@ export class Abilities {
       this.civT = 0.35;
       for (const reach of [6, 12]) {
         const at = P.pos.clone().addScaledVector(ahead, reach);
-        if (at.y < 3 && this.castRay(P.pos, ahead, reach) >= reach) this.harm(at, 3);
+        if (at.y < 3 && this.castRay(P.pos, ahead, reach) >= reach) this.harm(at, 3, 1);
       }
     }
   }
@@ -365,7 +382,7 @@ export class Abilities {
       for (const e of G.enemies.list) {
         if (e.alive && segPointDist(from, end, e.pos) < e.radius + 1) G.enemies.damage(e, P.stats.missileDamage * 3 * TICK, e.pos);
       }
-      this.strikeBeam(from, end, dir);
+      this.strikeBeam(from, end, dir, 1.6);
       if (length < 260) {
         G.fx.smoke.puff(end, rand(-2, 2), 3, rand(-2, 2), 0.08, 1.2, 1, 4, 0.4);
         if (end.y < 4) this.harm(end, 4);
@@ -394,7 +411,7 @@ export class Abilities {
       const end = from.clone().addScaledVector(dir, length);
       this.draw(this.beams[3], from, dir, length, 0.3 * sc);
       G.fx.sparks(end, _c.setRGB(5, 3, 0.8), 6);
-      this.strikeBeam(from, end, dir);
+      this.strikeBeam(from, end, dir, dt * 60);
       for (const e of G.enemies.list) {
         if (!e.alive || s.hit.has(e)) continue;
         _a.subVectors(e.pos, from);
@@ -698,7 +715,7 @@ export class Abilities {
     at.addScaledVector(car.vel, dt);
     mesh.rotation.z += (car.state === 'thrown' ? 5 : 1.2) * dt;
     if (at.y < 0 && city.waterAt(at.x, at.z, at.y - CAR_MID)) {
-      for (let i = 0; i < 30; i++) G.fx.smoke.puff(_a.set(at.x + rand(-2, 2), -1, at.z + rand(-2, 2)), rand(-5, 5), rand(4, 13), rand(-5, 5), 0.95, rand(0.6, 1.1), 0.4, 1.6, 0.7, -12);
+      city.splash(_a.set(at.x, -1.2, at.z), 1);
       this.removeCar();
       return;
     }
@@ -728,8 +745,9 @@ export class Abilities {
   }
 
   explodeCar(at) {
-    const G = this.game, P = G.player;
-    G.fx.explosion(at, 2.2);
+    const G = this.game, P = G.player, { source, vel } = this.car;
+    // it ends as a burning wreck, thrown on a little the way it was going
+    G.wrecks.launch({ x: at.x, y: Math.max(0, at.y - CAR_MID), z: at.z, yaw: this.carMesh.rotation.y, type: source.type, color: source.color }, clamp(vel.x * 0.12, -5, 5), clamp(vel.z * 0.12, -5, 5));
     G.audio.boom(1.6);
     this.hurtEnemies(at, 12, P.stats.missileDamage * 3);
     this.harm(at, 9);

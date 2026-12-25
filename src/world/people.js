@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, uploadUsed } from '../core/util.js';
 import { Tiled } from './tiles.js';
 import { matrix } from './districts.js';
+import { Bodies } from './crowdBodies.js';
 
 // People going about their day: walking and shopping, jogging, walking dogs, sitting at café
 // tables and on park benches, chatting in groups and crossing the road when the lights allow.
@@ -725,7 +726,10 @@ function figureKit() {
 
 /** The nearest people, all in one mesh: a fixed run of vertices and faces each. */
 class Figures {
-  constructor(group) {
+  constructor(group, bodies) {
+    this.bodies = bodies; // full people, who take a place over once their body has been built
+    this.full = new Array(SLOTS).fill(false);
+    bodies.onReady = () => this.redressAll();
     const kit = this.kit = figureKit();
     const choices = [[kit.body], Object.values(kit.hair), [kit.cap, kit.helmet, kit.crash], [kit.glasses], [kit.skirt, kit.coat], [kit.pack], [kit.apron], [kit.phone]];
     this.V = choices.reduce((n, list) => n + Math.max(...list.map((p) => p.count)), 0);
@@ -774,6 +778,8 @@ class Figures {
 
   release(i) {
     this.slots[i] = null;
+    this.bodies.release(i);
+    this.full[i] = false;
     this.geometry.index.array.fill(i * this.V, i * this.I, (i + 1) * this.I);
     this.changed(this.geometry.index, i * this.I, this.I);
   }
@@ -790,6 +796,13 @@ class Figures {
     const skirted = L.skirt && !riding && !seated, coated = L.coat && !riding && !seated, packed = L.pack && !riding && !seated;
     const style = L.hairdo === 'cap' || (P.hat && L.hairdo === 'curly') ? 'crop' : P.hat && (L.hairdo === 'bun' || L.hairdo === 'long') ? 'tail' : L.hairdo;
     const onPhone = !!P.meet || ((L.style === 2 || L.style === 5) && ['walk', 'shop', 'cross', 'chat', 'queue', 'buy'].includes(P.act));
+    this.full[i] = this.bodies.dress(i, P, L, onPhone);
+    if (this.full[i]) { // nothing of this person is left for the shared mesh to draw
+      this.worn[i] = [];
+      this.geometry.index.array.fill(i * this.V, i * this.I, (i + 1) * this.I);
+      this.changed(this.geometry.index, i * this.I, this.I);
+      return;
+    }
     const worn = this.worn[i] = [
       kit.body, kit.hair[style], P.hat ? (riding ? kit.crash : kit.helmet) : L.hairdo === 'cap' && kit.cap,
       L.glasses && kit.glasses, skirted && kit.skirt, coated && kit.coat, packed && kit.pack, P.apron && kit.apron, onPhone && kit.phone,
@@ -832,6 +845,10 @@ class Figures {
     index.fill(i * this.V, f, (i + 1) * this.I);
     this.changed(this.col, i * this.V * 3, this.V * 3);
     this.changed(this.geometry.index, i * this.I, this.I);
+  }
+
+  redressAll() {
+    for (let i = 0; i < SLOTS; i++) if (this.slots[i]) this.dress(i, this.slots[i], this.slots[i].look);
   }
 
   /** Puts the parts together again, when what somebody is holding has changed. */
@@ -886,7 +903,7 @@ class Figures {
       if (!this.slots[i]) continue;
       if (this.posed[i] !== frame) { this.release(i); continue; }
       this.skin(i);
-      used = i + 1;
+      if (this.worn[i].length) used = i + 1;
     }
     this.mesh.visible = used > 0;
     this.geometry.setDrawRange(0, used * this.I);
@@ -921,7 +938,7 @@ export class Crowd {
     this.frame = 0;
     this.populate(mulberry32(5));
     this.build(group);
-    this.figures = new Figures(group);
+    this.figures = new Figures(group, new Bodies(group, SLOTS));
     this.update(0, null, 0);
   }
 
@@ -1495,6 +1512,7 @@ export class Crowd {
     // who gets the full figure is settled from where everyone was a moment ago
     const shown = !low ? [] : seen ? this.drawn.filter((P) => seen(P.atX, P.atY, P.atZ)) : this.drawn;
     if (focus) figures.choose(shown, focus, frame, (P) => P.look || this.look(P));
+    figures.bodies.begin();
     this.drawn.length = 0;
     if (focus) for (const t of this.tiles) t.update(focus);
     this.life.update(focus);
@@ -1537,6 +1555,8 @@ export class Crowd {
       // close by, only the bones are noted here; further off, the pieces are placed
       const i = P.hd === frame ? P.slot : -1, full = i >= 0;
       if (full) figures.posed[i] = frame;
+      const body = full && figures.full[i];
+      if (body) figures.bodies.pose(i, P, pose, _m, dt, this.camera);
       // the hips go across and tip when somebody rests their weight on one leg
       _hips.makeRotationZ(pose.roll).setPosition(pose.shift + 0.93 * Math.sin(pose.roll), 0.93 * (1 - Math.cos(pose.roll)), 0).premultiply(_m);
       _n.copy(_hips).scale(_s.set(L.hip, 1, 1));
@@ -1589,7 +1609,7 @@ export class Crowd {
         _q.setFromAxisAngle(UP, pose.yaw);
         if (fallen) _q.multiply(_roll.setFromAxisAngle(FORWARD, 1.35));
         _n.compose(_p.set(pose.x + (fallen ? 0.7 : 0), (P.floor || 0) + (fallen ? 0.22 : 0), pose.z), _q, _s.setScalar(1));
-        put(M.scooters, _n, WHITE);
+        if (!P.down?.bare) put(M.scooters, _n, WHITE); // blown up under them: nothing left to draw
         _q.setFromAxisAngle(UP, pose.yaw);
         if (fallen) _q.multiply(_tip.setFromAxisAngle(RIGHT, -pose.tip));
       }
@@ -1631,11 +1651,11 @@ export class Crowd {
         }
         if (P.bag && !fallen && (j === 0 || P.twoBags)) {
           // hangs straight down from the hand, whatever the arm is doing
-          _a.set(0, -0.33, 0).applyMatrix4(_fore);
+          if (body) figures.bodies.grip(i, j, _a); else _a.set(0, -0.33, 0).applyMatrix4(_fore);
           put(M.bags, _n.compose(_a.addScaledVector(UP, 0.3 * P.scale), _q, _s.setScalar(P.scale)), L.bag);
         }
         if (P.coat && !fallen && j === 1 && M.dogs.count < M.dogs.instanceMatrix.count) {
-          _a.set(0, -0.33, 0).applyMatrix4(_fore); // the hand holding the lead
+          if (body) figures.bodies.grip(i, j, _a); else _a.set(0, -0.33, 0).applyMatrix4(_fore); // the hand holding the lead
           const sniff = Math.sin(this.t * 1.7 + P.phase) * 0.18;
           _b.set(0.45 + sniff, 0, 1.15).applyQuaternion(_q).add(_p.set(pose.x, 0, pose.z));
           put(M.dogs, _n.compose(_b, _q, _s.setScalar(1)), P.coat);

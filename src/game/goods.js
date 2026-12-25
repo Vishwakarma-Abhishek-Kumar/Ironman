@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { wareInHand } from '../world/wares.js';
 
 // What each place sells, what it does, and what it looks like in the hand.
 // An entry is [name, shape, colour, effect]; an effect is { hp, energy, perk }.
@@ -39,16 +40,37 @@ export const SHOPS = [
 ];
 
 export const STREET = {
-  stall: { name: 'the fruit stall', hello: 'Picked this morning!', goods: [
-    ['Apple', 'apple', 0xb8202c, { hp: 15, energy: 10 }], ['Orange juice', 'cup', 0xf59a1b, { energy: 30 }], ['Pear', 'apple', 0xb5c43b, { hp: 20 }]] },
+  stall: { name: 'the fruit stall', hello: 'Picked this morning!' }, // what it sells: stallGoods()
   kiosk: { name: 'the kiosk', hello: 'Paper? Coffee?', goods: [
-    ['Coffee', 'cup', 0xe9dcc4, { energy: 35 }], ['Newspaper', 'book', 0xd9d6cc, { perk: 'thrift' }], ['Chocolate', 'box', 0x5a3320, { hp: 20 }]] },
+    ['Coffee', 'coffee', 0xf3efe4, { energy: 35 }], ['Newspaper', 'paper', 0xe6e2d4, { perk: 'thrift' }], ['Chocolate', 'chocolate', 0x5a3320, { hp: 20 }],
+    ['Magazine', 'magazine', 0x1d4e89, { perk: 'swift' }]] },
   cart: { name: 'the street cart', hello: 'Hot and fresh!', goods: [
-    ['Hot dog', 'bun', 0xc2742f, { hp: 30 }], ['Lemonade', 'cup', 0xf6e05e, { energy: 30 }], ['Pretzel', 'bun', 0x8e5522, { hp: 20 }]] },
+    ['Hot dog', 'hotdog', 0xc2742f, { hp: 30 }], ['Lemonade', 'lemonade', 0xf6e05e, { energy: 30 }], ['Pretzel', 'pretzel', 0x8e5522, { hp: 20 }]] },
 };
 
+// the one crate that differs from stall to stall
+const EXTRA = {
+  bananas: ['Bananas', 'bananas', 0xf4c81a, { hp: 5, energy: 20 }],
+  grapes: ['Grapes', 'grapes', 0x4a1d55, { hp: 10, energy: 20 }],
+  melon: ['Watermelon', 'melon', 0x2c5c1c, { hp: 25, energy: 10 }],
+};
+
+/** A fruit stall sells what lies on it: the fruit first, then what is on the shelf. */
+export function stallGoods(extra) {
+  return [
+    ['Apple', 'apple', 0xb8202c, { hp: 15, energy: 10 }],
+    ['Pear', 'pear', 0xb5c43b, { hp: 20 }],
+    ['Orange', 'orange', 0xee820c, { hp: 10, energy: 15 }],
+    EXTRA[extra],
+    ['Orange juice', 'juice', 0xf59a1b, { energy: 30 }],
+    ['Jam', 'jam', 0x86101c, { energy: 25 }],
+    ['Bread', 'loaf', 0xb9782c, { hp: 30 }],
+  ].filter(Boolean);
+}
+
 /** How a thing is used once it is in the hand. */
-export const USE = { cup: 'drink', can: 'drink', bottle: 'drink', bun: 'eat', apple: 'eat', book: 'read' };
+export const USE = { cup: 'drink', can: 'drink', bottle: 'drink', juice: 'drink', bun: 'eat', loaf: 'eat', apple: 'eat', pear: 'eat', orange: 'eat', bananas: 'eat', grapes: 'eat', book: 'read',
+  coffee: 'drink', lemonade: 'drink', hotdog: 'eat', pretzel: 'eat', chocolate: 'eat', paper: 'read', magazine: 'read' };
 
 const parts = {
   cup: [[() => new THREE.CylinderGeometry(0.055, 0.042, 0.14, 12), 0], [() => new THREE.CylinderGeometry(0.058, 0.058, 0.022, 12).translate(0, 0.08, 0), 0xf4f2ee]],
@@ -74,6 +96,8 @@ const material = (color) => {
 
 /** A small model of the thing, standing upright on its own y axis. Geometry and paint are shared. */
 export function makeItem(shape, color) {
+  const ware = wareInHand(shape);
+  if (ware) return ware;
   const made = geometries[shape] ??= parts[shape].map(([build, own]) => [build(), own]);
   const item = new THREE.Group();
   for (const [geometry, own] of made) item.add(new THREE.Mesh(geometry, material(own || color)));

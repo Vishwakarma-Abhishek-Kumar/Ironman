@@ -24,15 +24,19 @@ function puffTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-/** Puffs that swell and fade. Blended over the scene, so unlike the sparks they can be darker than it. */
+/**
+ * Puffs that swell and fade. Blended over the scene, so unlike the sparks they can be darker than it.
+ * One given `heat` starts as fire, from white-hot (1) through orange to a dull red, and cools to its tint.
+ */
 class Smoke {
   constructor(scene, N = 2600, near = [1.5, 6]) {
     this.N = N; this.cursor = 0;
     const array = (k) => new Float32Array(N * k);
     this.pos = array(3); this.vel = array(3); this.tint = array(3); this.lift = array(1); this.size = array(1); this.alpha = array(1); this.spin = array(1);
     this.age = array(1); this.life = array(1); this.from = array(1); this.to = array(1); this.opacity = array(1);
+    this.heat = array(1); this.hot = array(1); this.cool = array(1); this.floor = array(1);
     const geo = new THREE.BufferGeometry();
-    for (const [name, k] of [['position', 3], ['tint', 3], ['size', 1], ['alpha', 1], ['spin', 1]]) {
+    for (const [name, k] of [['position', 3], ['tint', 3], ['size', 1], ['alpha', 1], ['spin', 1], ['heat', 1], ['floor', 1]]) {
       geo.setAttribute(name, new THREE.BufferAttribute(name === 'position' ? this.pos : this[name], k).setUsage(THREE.DynamicDrawUsage));
     }
     this.material = new THREE.ShaderMaterial({
@@ -40,11 +44,14 @@ class Smoke {
       depthWrite: false,
       uniforms: { uScale: { value: 400 }, uMap: { value: puffTexture() }, uNear: { value: new THREE.Vector2(...near) } },
       vertexShader: /* glsl */`
-        attribute float size; attribute float alpha; attribute vec3 tint; attribute float spin;
+        attribute float size; attribute float alpha; attribute vec3 tint; attribute float spin; attribute float heat; attribute float floor;
         uniform float uScale; uniform vec2 uNear;
-        varying vec3 vTint; varying float vA; varying float vSpin;
+        varying vec3 vTint; varying float vA; varying float vSpin; varying float vHeat; varying vec2 vFoot;
         void main(){
-          vTint = tint; vA = alpha; vSpin = spin;
+          vTint = tint; vA = alpha; vSpin = spin; vHeat = heat;
+          // how high its middle is over the road or water and how much of that one step down the puff
+          // loses, to thin it out there: the ground would cut it off in a straight line
+          vFoot = vec2(position.y - floor, size * viewMatrix[1][1]);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           // fade out rather than fill the screen when the camera is right inside a puff
           vA *= smoothstep(uNear.x, uNear.y, -mv.z);
@@ -53,13 +60,20 @@ class Smoke {
         }`,
       fragmentShader: /* glsl */`
         uniform sampler2D uMap;
-        varying vec3 vTint; varying float vA; varying float vSpin;
+        varying vec3 vTint; varying float vA; varying float vSpin; varying float vHeat; varying vec2 vFoot;
         void main(){
           vec2 c = gl_PointCoord - 0.5;
           float s = sin(vSpin), k = cos(vSpin);
-          float a = texture2D(uMap, mat2(k, -s, s, k) * c + 0.5).a * vA;
+          float lump = texture2D(uMap, mat2(k, -s, s, k) * c + 0.5).a, a = lump * vA * smoothstep(0.0, max(0.7, 0.34 * vFoot.y), vFoot.x - c.y * vFoot.y);
           if (a < 0.01) discard;
-          gl_FragColor = vec4(vTint, a);
+          vec3 rgb = vTint;
+          if (vHeat > 0.0) {
+            // hottest where the puff is thickest, so that it cools from its ragged edge inwards
+            float h = clamp(vHeat * (0.55 + 0.75 * lump), 0.0, 1.0);
+            vec3 fire = mix(vec3(0.3, 0.022, 0.002), mix(vec3(1.35, 0.25, 0.016), vec3(2.7, 1.05, 0.16), smoothstep(0.55, 1.0, h)), smoothstep(0.16, 0.62, h));
+            rgb = mix(vTint, fire, smoothstep(0.05, 0.3, h));
+          }
+          gl_FragColor = vec4(rgb, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -72,13 +86,15 @@ class Smoke {
   }
 
   /** `tint` is a grey level or a colour; `lift` is how fast it rises (negative falls). */
-  puff(p, vx, vy, vz, tint, life, from, to, opacity = 0.5, lift = 0.8) {
+  puff(p, vx, vy, vz, tint, life, from, to, opacity = 0.5, lift = 0.8, heat = 0, cool = 1.6) {
     const i = this.cursor; this.cursor = (this.cursor + 1) % this.N;
     this.pos.set([p.x, p.y, p.z], i * 3);
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     if (typeof tint === 'number') this.tint.fill(tint, i * 3, i * 3 + 3); else this.tint.set([tint.r, tint.g, tint.b], i * 3);
     this.lift[i] = lift; this.life[i] = life; this.age[i] = 0; this.from[i] = from; this.to[i] = to;
     this.opacity[i] = opacity; this.spin[i] = Math.random() * 6.28; this.size[i] = from; this.alpha[i] = opacity;
+    this.heat[i] = this.hot[i] = heat; this.cool[i] = cool;
+    this.floor[i] = p.y < -0.3 ? -1.2 : 0; // only over water does anything start so low
     this.active = true;
   }
 
@@ -97,10 +113,11 @@ class Smoke {
       this.pos[i3] += this.vel[i3] * dt; this.pos[i3 + 1] += this.vel[i3 + 1] * dt; this.pos[i3 + 2] += this.vel[i3 + 2] * dt;
       this.size[i] = this.from[i] + (this.to[i] - this.from[i]) * Math.sqrt(t);
       this.alpha[i] = this.opacity[i] * Math.min(1, (1 - t) * 1.6);
+      if (this.hot[i]) this.heat[i] = Math.max(0, this.hot[i] * (1 - t * this.cool[i]));
     }
     this.active = alive;
     const a = this.points.geometry.attributes;
-    for (const n of ['position', 'tint', 'size', 'alpha', 'spin']) a[n].needsUpdate = true;
+    for (const n of ['position', 'tint', 'size', 'alpha', 'spin', 'heat', 'floor']) a[n].needsUpdate = true;
   }
 
   clear() {
@@ -175,7 +192,7 @@ export class FX {
     }
     this.shockIdx = 0;
 
-    this.smoke = new Smoke(scene);
+    this.smoke = new Smoke(scene, 3600);
     // flat rings that race outwards when a blast touches the ground
     this.rings = [];
     const rg = new THREE.RingGeometry(0.78, 1, 40).rotateX(-Math.PI / 2);
@@ -275,6 +292,63 @@ export class FX {
     }
     this.flash.position.copy(p);
     this.flashI = Math.max(this.flashI, 60 * scale);
+  }
+
+  /** Water thrown up from (x, z): 0.1 for a bolt, 1 for a missile, which sends up a white column. */
+  splash(x, z, power) {
+    const s = Math.sqrt(power);
+    for (let i = 0, n = Math.round(6 + 80 * power); i < n; i++) { // the crown: drops flung out that fall back
+      const a = Math.random() * 6.283, out = rand(0.6, 5) * s, up = rand(3, 13) * s;
+      _w.set(x + Math.cos(a) * 0.9 * power, -1.15, z + Math.sin(a) * 0.9 * power);
+      this.smoke.puff(_w, Math.cos(a) * out, up, Math.sin(a) * out, rand(0.8, 1), 0.3 + 1.1 * s * Math.random(), 0.05 + 0.07 * s, 0.1 + 0.3 * s, 0.7, -13);
+    }
+    for (let i = 0, n = Math.round(26 * power); i < n; i++) { // the column, and the mist that hangs after it
+      const a = Math.random() * 6.283, r = Math.random() * 0.9 * s, up = rand(8, 34) * s;
+      _w.set(x + Math.cos(a) * r, -1.1, z + Math.sin(a) * r);
+      this.smoke.puff(_w, Math.cos(a) * r * 1.4, up, Math.sin(a) * r * 1.4, rand(0.82, 1), rand(1, 2) * s, 0.8 * s, rand(1.8, 3.8) * s, 0.55, -11);
+    }
+  }
+
+  /** Burning fuel: lumps of fire that roll outwards and up, darken, and climb away as smoke. `dense` thins it out. */
+  fireball(p, scale = 1, dense = 1) {
+    _c.setRGB(3.4, 2.1, 1);
+    this.emit(p.x, p.y + 0.5, p.z, 0, 0, 0, _c, 0.09, 9 * scale, 0);
+    const n = Math.round(48 * dense);
+    for (let i = 0; i < n; i++) {
+      // the first are the ball itself, the rest a skirt thrown out low along the ground
+      const a = Math.random() * 6.283, low = i % 4 === 0, v = (low ? rand(5, 10) : rand(0.5, 5)) * scale;
+      const up = low ? rand(0.3, 2) : rand(2, 12) * scale;
+      _w.set(p.x + Math.cos(a) * 0.9 * scale, p.y + rand(-0.2, 1.4) * scale, p.z + Math.sin(a) * 0.9 * scale);
+      this.smoke.puff(_w, Math.cos(a) * v, up, Math.sin(a) * v, rand(0.012, 0.035), rand(0.8, 1.7), rand(1, 1.7) * scale, rand(3.4, 5.4) * scale, 0.95, rand(2, 6), rand(0.8, 1.1), rand(1.3, 2.2));
+    }
+    // thick black smoke that hangs about once the flash is over
+    for (let i = 0; i < Math.round(12 * dense); i++) {
+      const a = Math.random() * 6.283, v = rand(1, 6) * scale;
+      this.smoke.puff(p, Math.cos(a) * v, rand(4, 12) * scale, Math.sin(a) * v, rand(0.02, 0.07), rand(2.2, 3.8), 1.2 * scale, rand(4.5, 7.5) * scale, 0.6, rand(1.5, 3));
+    }
+    // white-hot scraps flung far enough to streak
+    for (let i = 0; i < Math.round(60 * dense); i++) {
+      const a = Math.random() * 6.283, up = rand(0.1, 1), v = rand(14, 44) * scale;
+      _c.setRGB(2.6, rand(0.5, 1.1), 0.08);
+      this.emit(p.x, p.y + 0.4, p.z, Math.cos(a) * v * (1 - up * 0.5), up * v * 0.8, Math.sin(a) * v * (1 - up * 0.5), _c, rand(0.5, 1.5), rand(0.1, 0.26), 1.1, 24);
+    }
+    const s = this.shocks[this.shockIdx]; this.shockIdx = (this.shockIdx + 1) % this.shocks.length;
+    s.mesh.position.copy(p); s.t = 0.05; s.dur = 0.2; s.size = 5 * scale; s.mesh.visible = true;
+    // dust driven out along the road
+    for (let i = 0; i < Math.round(20 * dense); i++) {
+      const a = (i / 20 / dense) * 6.283, v = rand(13, 20) * scale;
+      _w.set(p.x + Math.cos(a) * 1.5 * scale, p.y - 0.4, p.z + Math.sin(a) * 1.5 * scale);
+      this.smoke.puff(_w, Math.cos(a) * v, rand(0.2, 1.2), Math.sin(a) * v, rand(0.16, 0.3), rand(0.6, 1.1), 0.8 * scale, rand(2.4, 3.6) * scale, 0.32, 0.4);
+    }
+    this.flash.position.copy(p); this.flash.position.y += 2.5;
+    this.flashI = Math.max(this.flashI, 26 * scale);
+  }
+
+  /** A small steady light where something burns. The one lamp is shared, so a blast takes it over. */
+  glowAt(p, strength) {
+    if (this.flashI > strength) return;
+    this.flash.position.copy(p);
+    this.flashI = strength;
   }
 
   update(dt) {

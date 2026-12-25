@@ -54,6 +54,8 @@ export class Traffic {
     }
     this.cars = cars;
     this.near = []; // those close enough to the player to bump into
+    this.shown = []; // those drawn this frame: the ones a shot can hit
+    this.blocks = []; // wrecks in the road: { x, z, hx, hz }, half as far across as they reach
     this.fleet = new Fleet(group, kit.types.map((_, t) => cars.filter((c) => c.type === t).length));
     this.signs = new THREE.InstancedMesh(kit.sign, kit.materials.lamps, cars.filter((c) => c.taxi).length || 1);
     this.signs.count = 0;
@@ -76,6 +78,18 @@ export class Traffic {
     return (-HALF + k * PITCH - c.dir * stop - c.s) * c.dir;
   }
 
+  /** Metres a vehicle may still advance before it would run into a wreck. */
+  obstacle(c) {
+    let room = Infinity;
+    for (const b of this.blocks) {
+      const alongX = c.axis === 'x';
+      if (Math.abs((alongX ? b.z : b.x) - c.line) > (c.hw || 0.4) + (alongX ? b.hz : b.hx)) continue;
+      const ahead = ((alongX ? b.x : b.z) - c.s) * c.dir;
+      if (ahead > 0.5 && ahead < 60) room = Math.min(room, Math.max(0, ahead - (c.hl || 1.1) - (alongX ? b.hx : b.hz) - 1.8));
+    }
+    return room;
+  }
+
   /** Every car drives, but only those near the focus are drawn. */
   update(dt, focus) {
     this.drive(dt, focus);
@@ -93,6 +107,7 @@ export class Traffic {
       let gap = (((lead.s - c.s) * c.dir) % span + span) % span;
       if (gap < 0.01) gap = span;
       let room = Math.max(0, Math.min(gap - c.hl - lead.hl - 2.3, this.signal(c, phase)));
+      if (this.blocks.length && !c.hidden) room = Math.min(room, this.obstacle(c));
       // brake for the suit standing in the road
       if (afoot && !c.hidden && Math.abs((c.axis === 'x' ? focus.z : focus.x) - c.line) < c.hw + 0.9) {
         const ahead = ((c.axis === 'x' ? focus.x : focus.z) - c.s) * c.dir;
@@ -109,7 +124,7 @@ export class Traffic {
   draw(focus) {
     const { fleet, signs } = this;
     let cabs = 0;
-    this.near.length = 0;
+    this.near.length = this.shown.length = 0;
     fleet.begin();
     // from very high up there is nothing to see
     if (focus && focus.y < 320) for (const c of this.cars) {
@@ -121,6 +136,8 @@ export class Traffic {
       _q.setFromAxisAngle(UP, yaw);
       if (c.axis === 'x') _p.set(c.s, 0, c.line); else _p.set(c.line, 0, c.s);
       const y = this.deck(px, pz), reach = 6.65 + c.hl;
+      c.x = px; c.y = y; c.z = pz; c.yaw = yaw;
+      this.shown.push(c);
       if (Math.abs(dx) < reach && Math.abs(dz) < reach) {
         this.near.push({ x: px, z: pz, yaw, hw: c.hw, hl: c.hl, y0: y, y1: y + c.h });
       }

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/util.js';
 import { treeKit, lawnTexture } from './vegetation.js';
 import { makeOverlayMaterial } from './ground.js';
+import { stallWares, kioskWares, makeWareMaterial } from './wares.js';
 
 // Furnishes the paved plaza and square: planters with shrubs, kiosks, market stalls, benches,
 // bollards and a few trees. Each block is one merged mesh plus instanced shrubs and tree crowns,
@@ -12,6 +13,7 @@ import { makeOverlayMaterial } from './ground.js';
 
 const FAR = 110;  // beyond this from a block's centre, only the simple shapes
 const GONE = 340; // and beyond this nothing
+const WARES_FAR = 30; // beyond this from a stall or kiosk, its goods are only lumps of colour
 const CORE = 71;  // the paved middle of a block, inside the sidewalks (ground.js)
 
 const STONE = 0x9d978c, COPING = 0xbdb6a8, SOIL = 0x2e2219, IRON = 0x23272c, WOOD = 0x8a5f38;
@@ -247,6 +249,8 @@ function furnish(city, at, shared, seed) {
   const rng = mulberry32(seed);
   const parts = [], simple = [], shade = [], glow = [], shrubs = [], crowns = [];
   let planted = 0;
+  // what lies on the stalls and kiosks, each one's apart so that only those near and in view cost much
+  const wares = [], wareRng = mulberry32(seed * 131 + 9);
   // people who already stand about talking here keep their spot
   const standing = (city.people?.people || []).filter((p) => p.act === 'chat' && Math.abs(p.x - at.x) < 40 && Math.abs(p.z - at.z) < 40);
 
@@ -334,7 +338,7 @@ function furnish(city, at, shared, seed) {
   /** Faces local +z. */
   const stall = (x, z, turn, color) => {
     if (!put(x, z, turn, 1.7)) return;
-    city.spots.add({ kind: 'stall', x: at.x + cx, z: at.z + cz, yaw });
+    const spot = city.spots.add({ kind: 'stall', x: at.x + cx, z: at.z + cz, yaw });
     for (const sx of [-1.25, 1.25]) {
       add(box(0.07, 2.32, 0.07, sx, 0, 0.7), DARKWOOD);
       add(box(0.07, 2.58, 0.07, sx, 0, -0.7), DARKWOOD);
@@ -344,19 +348,15 @@ function furnish(city, at, shared, seed) {
     add(box(2.5, 0.16, 0.05, 0, 0.6, 0.66), color);
     for (const sx of [-1.23, 1.23]) add(box(0.04, 0.83, 1.1, sx, 0.03, 0.1), CREAM);
     add(box(2.45, 0.05, 0.34, 0, 1.3, -0.55), WOOD);
-    for (let k = 0; k < 6; k++) add(box(0.22, 0.2 + rng() * 0.16, 0.2, -1 + k * 0.4, 1.35, -0.55), FRUIT[Math.floor(rng() * FRUIT.length)]);
     for (let k = 0; k < 8; k++) { // striped canopy, lower at the front, with a hanging edge
       const lx = -1.27 + k * 0.363, c = k % 2 ? CREAM : color;
       add(new THREE.BoxGeometry(0.363, 0.045, 1.9).rotateX(0.2).translate(lx, 2.45, 0.05), c);
       add(box(0.363, k % 2 ? 0.2 : 0.26, 0.03, lx, k % 2 ? 2.06 : 2, 0.98), c);
     }
-    for (let k = 0; k < 4; k++) {
-      const lx = -0.9 + k * 0.6, fruit = FRUIT[Math.floor(rng() * FRUIT.length)];
-      add(box(0.52, 0.13, 0.66, lx, 0.93, 0.15), DARKWOOD);
-      for (let f = 0; f < 8; f++) {
-        add(new THREE.IcosahedronGeometry(0.095, 0).translate(lx - 0.11 + (f % 2) * 0.22 + (rng() - 0.5) * 0.05, 1.08 + rng() * 0.03, -0.08 + Math.floor(f / 2) * 0.155), fruit);
-      }
-    }
+    for (let k = 0; k < 4; k++) add(box(0.52, 0.13, 0.66, -0.9 + k * 0.6, 0.93, 0.15), DARKWOOD);
+    const goods = stallWares(wareRng);
+    spot.extra = goods.extra; // the menu sells what is on this stall
+    wares.push({ at: new THREE.Vector3(cx, 1.2, cz), levels: [move(goods.near), move(goods.far)] });
     add(box(0.55, 0.36, 0.46, -1.65, 0, -0.3), WOOD);
     add(box(0.55, 0.36, 0.46, -1.62, 0.37, -0.27), DARKWOOD);
     for (let k = 0; k < 5; k++) lit(box(0.07, 0.09, 0.07, -1 + k * 0.5, 2.1, 0.86));
@@ -376,13 +376,11 @@ function furnish(city, at, shared, seed) {
     add(box(1.95, 1.08, 0.03, 0, 1.11, 1.055), CREAM);
     add(box(1.8, 0.96, 0.04, 0, 1.17, 1.065), GLASS);
     add(box(2.15, 0.08, 0.42, 0, 1.08, 1.22), WOOD);
-    for (let k = 0; k < 7; k++) add(box(0.18, 0.08 + rng() * 0.2, 0.18, -0.85 + k * 0.28, 1.16, 1.25), FRUIT[Math.floor(rng() * FRUIT.length)]);
     for (const sx of [-1.27, 1.27]) {
-      for (let row = 0; row < 3; row++) {
-        add(box(0.08, 0.04, 1.7, sx, 0.6 + row * 0.46, 0), IRON);
-        for (let k = 0; k < 5; k++) add(box(0.04, 0.34, 0.27, sx, 0.64 + row * 0.46, -0.66 + k * 0.33), rng() < 0.3 ? CREAM : AWNINGS[Math.floor(rng() * AWNINGS.length)]);
-      }
+      for (let row = 0; row < 3; row++) add(box(0.08, 0.04, 1.7, sx, 0.6 + row * 0.46, 0), IRON);
     }
+    const goods = kioskWares(wareRng); // coffee, papers and chocolate on the counter, magazines in the racks
+    wares.push({ at: new THREE.Vector3(cx, 1.2, cz), levels: [move(goods.near), move(goods.far)] });
     add(box(2.54, 0.28, 2.14, 0, 2.14, 0), CREAM);
     add(box(3.1, 0.14, 2.9, 0, 2.45, 0.15), IRON);
     add(box(2.2, 0.22, 1.8, 0, 2.59, 0), color);
@@ -468,6 +466,16 @@ function furnish(city, at, shared, seed) {
   const caster = new THREE.Mesh(mergeGeometries(shade, false), proxy);
   caster.castShadow = true;
   near.add(caster);
+  for (const { at: here, levels } of wares) {
+    const detail = new THREE.LOD();
+    detail.position.copy(here);
+    levels.forEach((geometry, level) => {
+      const mesh = new THREE.Mesh(geometry.translate(-here.x, -here.y, -here.z), shared.ware);
+      mesh.receiveShadow = true;
+      detail.addLevel(mesh, level * WARES_FAR, 0.05);
+    });
+    near.add(detail);
+  }
 
   const lod = new THREE.LOD();
   lod.position.set(at.x, 0, at.z);
@@ -487,6 +495,7 @@ export function buildPlazas(city) {
     kit: treeKit(),
     shrub: shrubGeometry(),
     solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }),
+    ware: makeWareMaterial(),
     proxy: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), // only the sun sees it
   };
   const spots = city.parks.filter((p) => p.plaza || p.square);

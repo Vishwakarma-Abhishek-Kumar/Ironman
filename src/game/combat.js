@@ -3,6 +3,7 @@ import { segPointDist, rand, glowColor, damp } from '../core/util.js';
 import { HALF, PITCH, N, CORE, deckAt } from '../world/city.js';
 import { MachineKit, animate } from './machines.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MISSILE_FORCE } from './wrecks.js';
 
 const Z = new THREE.Vector3(0, 0, 1);
 const _v = new THREE.Vector3();
@@ -15,7 +16,7 @@ export function surfacePoint(city, a, b, out) {
   let lo = 0, hi = 1;
   for (let i = 0; i < 7; i++) {
     const mid = (lo + hi) / 2;
-    if (city.pointInside(_w.lerpVectors(a, b, mid))) hi = mid; else lo = mid;
+    if (city.pointInside(_w.lerpVectors(a, b, mid), true)) hi = mid; else lo = mid;
   }
   return out.lerpVectors(a, b, lo);
 }
@@ -54,6 +55,7 @@ export class Projectiles {
     this.missileGeo = missileGeometry();
     this.missileMat = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.onBlast = null;
+    this.wrecks = null; // vehicles, which the player's fire can blow up
     this.onCivilian = null; // told where and how many, when the player's fire hits people
     this.city = null;
     this.mats = new Map();
@@ -132,7 +134,17 @@ export class Projectiles {
         }
       }
       // the player's fire does not pass through passers-by
-      const struck = !dead && p.owner === 'player' && city.people && city.people.strike(p.prev, p.pos);
+      let struck = !dead && p.owner === 'player' && city.people && city.people.strike(p.prev, p.pos);
+      // nor through vehicles; a rider who is hit goes up with the scooter
+      let hit = !dead && p.owner === 'player' && this.wrecks ? this.wrecks.strike(p.prev, p.pos) : null;
+      if (struck && struck.who.act === 'ride') { hit = { car: this.wrecks.under(struck.who), point: struck.point }; struck = null; }
+      if (hit && !(struck && p.prev.distanceToSquared(struck.point) < p.prev.distanceToSquared(hit.point))) {
+        struck = null;
+        p.pos.copy(hit.point);
+        dead = true; impact = true;
+        if (p.splash) this.explode(p, enemies);
+        else { fx.sparks(p.pos, p.glow, 12); this.wrecks.hit(hit.car, 1, p.dir); }
+      }
       if (struck && city.people.fell(struck.who, p.prev)) {
         p.pos.copy(struck.point);
         dead = true; impact = true;
@@ -147,12 +159,12 @@ export class Projectiles {
         dead = true; impact = true;
         this.explode(p, enemies);
       }
-      if (!dead && city.pointInside(p.pos)) {
+      if (!dead && city.pointInside(p.pos, true)) {
         dead = true; impact = true;
         surfacePoint(city, p.prev, p.pos, p.pos);
         if (p.splash) p.pos.addScaledVector(p.dir, -1.5); // out of the wall, where it can be seen
         if (p.splash) this.explode(p, enemies);
-        else fx.sparks(p.pos, p.glow, 6);
+        else if (!(p.pos.y < -0.8 && city.splash(p.pos, 0.1))) fx.sparks(p.pos, p.glow, 6);
       }
       if (dead) {
         if (!impact && p.splash) this.explode(p, enemies);
@@ -202,7 +214,9 @@ export class Projectiles {
   explode(p, enemies) {
     this.fx.explosion(p.pos, 1.9);
     this.audio.boom(1.3);
+    this.city?.splash(p.pos, Math.min(1.1, p.splash / 13));
     if (this.onBlast) this.onBlast(p.pos, p.splash);
+    if (p.owner === 'player') this.wrecks?.blast(p.pos, p.splash * 0.6, p.splash > 10 ? MISSILE_FORCE : MISSILE_FORCE * 0.45);
     if (p.owner === 'player' && this.city?.people) {
       const caught = this.city.people.blast(p.pos, 7);
       for (const { point } of caught.slice(0, 14)) this.fx.blood(point, _v.set(point.x - p.pos.x, 0, point.z - p.pos.z).normalize(), point.y - 1.1);
@@ -457,6 +471,7 @@ export class Enemies {
   }
 
   fireAt(e, player, proj, count, speed, diff, origin = null) {
+    if (player.netted && e.shield) return; // they want him alive
     const P = player.pos;
     const o = origin ? origin.clone() : e.pos.clone();
     const d = o.distanceTo(P);

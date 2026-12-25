@@ -7,6 +7,7 @@ import { Crowd } from './people.js';
 import { makeWindowMaterial } from './facade.js';
 import { makeGroundMaterial } from './ground.js';
 import { makeWaterMaterial } from './water.js';
+import { Waves, WATER_Y } from './waves.js';
 import { StreetLife } from './streetlife.js';
 import { Solids } from './solids.js';
 import { Spots } from './spots.js';
@@ -107,6 +108,15 @@ export class City {
     return true;
   }
 
+  /** Something strikes at p: if that is water, or close over it, up go the waves and spray. 0.1 is a bolt, 1 a missile. */
+  splash(p, power) {
+    const hard = power * (1 - Math.max(0, p.y - WATER_Y) / 8);
+    if (hard <= 0.02 || !this.waterAt(p.x, p.z, WATER_Y)) return false;
+    this.waves.hit(p.x, p.z, hard);
+    this.onSplash?.(p.x, p.z, hard);
+    return true;
+  }
+
   /** The x of the nearest dry ground, going straight across from over water. */
   shoreFrom(x) {
     if (isRiver(x)) return x < RIVER_X ? RIVER_MIN - 3 : RIVER_MAX + 3;
@@ -173,8 +183,9 @@ export class City {
 
   boxesNear(x, z) { return this.grid.get(this.key(this.cellOf(x), this.cellOf(z))) || EMPTY; }
 
-  pointInside(p) {
-    if (p.y <= 0) return true;
+  /** `wet`: shots and beams go on down to the water, where walking and flying stop at street level. */
+  pointInside(p, wet = false) {
+    if (p.y <= 0 && !(wet && p.y > WATER_Y && this.waterAt(p.x, p.z, WATER_Y))) return true;
     for (const b of this.boxesNear(p.x, p.z)) {
       if (p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y < topAt(b, p.x, p.z) && p.y > b.minY) return true;
     }
@@ -291,7 +302,9 @@ export class City {
       return land;
     });
 
-    this.water = new THREE.Mesh(flat, makeWaterMaterial());
+    this.waves = new Waves(g);
+    this.water = new THREE.Mesh(flat, makeWaterMaterial(this.waves.view));
+    this.waves.material.color = this.water.material.color; // one colour, set in lighting.js
     this.water.position.y = -1.2;
     g.add(this.water);
     this.river = new THREE.Mesh(flat, this.water.material);
@@ -564,7 +577,7 @@ export class City {
       dry: (x, z) => !isRiver(x) || deckAt(x, z) > 0,
     });
     this.people = new Crowd(this.group, {
-      life, deck: deckAt, signal: (c, clock) => this.traffic.signal(c, clock % 26),
+      life, deck: deckAt, signal: (c, clock) => Math.min(this.traffic.signal(c, clock % 26), this.traffic.obstacle(c)),
       N, PITCH, ROAD, HALF, parks: this.parks, trees: this.treeSpots,
       skip: (x, z) => isRiver(x) || (middle && Math.hypot(x - middle.x, z - middle.z) < 1),
       blocked: (x, z) => this.pointInside({ x, y: 0.9, z }) || this.waterAt(x, z, 0),
@@ -578,12 +591,25 @@ export class City {
       });
     // cars at the kerb, solid to walk into
     this.parked = parkedCars(this.group, this.street.items.car);
-    for (const c of this.street.items.car) {
-      const alongX = Math.abs(Math.sin(c.yaw)) > 0.5;
-      const hx = alongX ? 2.4 : 1.05, hz = alongX ? 1.05 : 2.4;
-      this.addBox(c.x - hx, c.x + hx, c.z - hz, c.z + hz, 0, 1.8);
-    }
+    for (const c of this.parked.cars) c.box = this.kerbBox(c);
     this.solidify(this.bridgeLines);
+  }
+
+  kerbBox(c, keep = true) {
+    const alongX = Math.abs(Math.sin(c.yaw)) > 0.5;
+    const hx = alongX ? 2.4 : 1.05, hz = alongX ? 1.05 : 2.4;
+    return this.addBox(c.x - hx, c.x + hx, c.z - hz, c.z + hz, 0, 1.8, keep);
+  }
+
+  /** Takes a vehicle off the street (`gone`) or puts it back: 'traffic', 'parked' in town, or 'outer' beyond it. */
+  clearCar(kind, car, gone) {
+    if (kind === 'traffic') { car.hidden = gone; return; } // it keeps its place in the queue, unseen
+    if (!!car.gone === gone) return;
+    car.gone = gone;
+    if (kind === 'parked') {
+      if (gone) this.removeBox(car.box); else car.box = this.kerbBox(car, false);
+      this.parked.refresh();
+    } else this.outskirts.drawn.x = 1e9; // so that its kerbs are filled again
   }
 
   /** What stands on the block centred at x, z, for the people who follow the player. */

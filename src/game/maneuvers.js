@@ -334,7 +334,8 @@ export class Maneuvers {
     P.grounded = !wet; // over water the boots light again and hold the suit just above it
     if (!wet) { P.fly = 0; P.bodyPitch = 0; }
     P.shake = Math.min(1.5, P.shake + impact / 45);
-    this.dust(floor, wet ? 34 : 22, 3 + impact * 0.12, wet ? 0.95 : 0.45);
+    if (wet) g.city.splash(_p.set(P.pos.x, -1.2, P.pos.z), Math.min(1, 0.25 + impact / 70));
+    else this.dust(floor, 22, 3 + impact * 0.12, 0.45);
     if (impact > 12) g.audio.crash(); else g.audio.roll();
     if (impact > HURT_FALL) P.damage((impact - HURT_FALL) * 2, null, true);
   }

@@ -919,6 +919,7 @@ export class Outskirts {
     this.paint = cars.colors;
     this.greens = trees.greens[0];
     this.near = []; // what the player can bump into
+    this.parked = []; // the cars drawn: the ones a shot can hit
     this.city.solids.movers.push(() => this.near);
     this.drawn = { x: 1e9, y: 0, z: 0 };
   }
@@ -955,7 +956,7 @@ export class Outskirts {
           if (rng() >= PARKED[chunk.kind]) continue;
           const p = at(t + (rng() - 0.5) * 0.8, 2.6 + (rng() - 0.5) * 0.2);
           const yaw = along + (rng() < 0.5 ? 0 : Math.PI), type = Math.floor(rng() * 3), tint = this.paint[Math.floor(rng() * this.paint.length)];
-          if (seen(p)) street.cars.push({ x: p.x, z: p.z, type, color: tint, m: matrix(p.x, 0, p.z, 1, 1, 1, yaw), under: matrix(p.x, 0, p.z, 1, 1, 2.35, yaw), solid: { x: p.x, z: p.z, yaw, hw: 1, hl: 2.35, y0: 0, y1: 1.7 } });
+          if (seen(p)) street.cars.push({ x: p.x, y: 0, z: p.z, yaw, hw: 1, hl: 2.35, h: 1.7, type, color: tint, m: matrix(p.x, 0, p.z, 1, 1, 1, yaw), under: matrix(p.x, 0, p.z, 1, 1, 2.35, yaw), solid: { x: p.x, z: p.z, yaw, hw: 1, hl: 2.35, y0: 0, y1: 1.7 } });
         }
         for (const t of [-17, -4, 14]) {
           if (rng() >= (country ? 0.35 : 0.7)) continue;
@@ -988,7 +989,7 @@ export class Outskirts {
     const wires = this.wires.geometry.attributes.position, xyz = wires.array;
     let v = 0;
     for (const p of Object.values(pools).flat()) p.mesh.count = 0;
-    this.near.length = 0;
+    this.near.length = this.parked.length = 0;
     const flat = (it) => (it.x - focus.x) ** 2 + (it.z - focus.z) ** 2;
     const bump = (it, d) => { if (d < BUMP * BUMP) this.near.push(it.solid); };
 
@@ -999,7 +1000,9 @@ export class Outskirts {
       if (dx * dx + dz * dz + high >= reach * reach) continue;
       const street = chunk.street ??= this.furnish(chunk);
       for (const c of street.cars) {
+        if (c.gone) continue;
         const d = flat(c), seen = d + high;
+        if (seen < SEE.box ** 2) this.parked.push(c);
         if (seen < SEE.car ** 2) pools.cars[c.type].add(c.m, c.color);
         else if (seen < SEE.box ** 2) pools.boxes.add(c.m, c.color);
         if (seen < SEE.box ** 2) pools.shadows.add(c.under);

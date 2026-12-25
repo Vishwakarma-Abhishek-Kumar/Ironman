@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { shopAt } from '../world/facade.js';
 import { damp } from '../core/util.js';
-import { SHOPS, STREET, USE, PERKS, PERK_TIME, describe, makeItem } from './goods.js';
+import { SHOPS, STREET, USE, PERKS, PERK_TIME, describe, makeItem, stallGoods } from './goods.js';
 
 // Walk up and use: order at a shop, stall, kiosk or cart, sit on a bench or at a café table,
 // and say hello to passers-by. One key (Y) does whichever is in front of the suit.
@@ -79,9 +79,12 @@ export class Errands {
     if (this.act && (!this.usable() || P.lastHit !== this.hitAt)) this.end(true); // trouble comes first
     if (this.act) {
       if (this.act.type === 'menu') {
-        for (let i = 0; i < 3; i++) if (input.hit(`Digit${i + 1}`, `Numpad${i + 1}`)) this.choose(i);
-        // the number keys belong to the menu while it is open
-        for (let i = 1; i <= 3; i++) for (const k of [`Digit${i}`, `Numpad${i}`]) { input.pressed.delete(k); input.keys.delete(k); }
+        for (let i = 0, n = this.act.T.goods.length; i < n; i++) {
+          const keys = [`Digit${i + 1}`, `Numpad${i + 1}`];
+          if (input.hit(...keys)) this.choose(i);
+          // the number keys belong to the menu while it is open
+          for (const k of keys) { input.pressed.delete(k); input.keys.delete(k); }
+        }
       }
       // any new key, a click or the touch stick hands control straight back
       const stick = Math.abs(input.t.mx) + Math.abs(input.t.my) > 0.3;
@@ -118,7 +121,10 @@ export class Errands {
   // ------------------------------------------------------------ the things to do
   open(T) {
     this.act = { type: 'menu', t: 0, T, face: T.face, yaw0: this.game.player.yaw };
-    this.el.menu.innerHTML = `<b>${T.name}</b>${T.goods.map((g, i) => `<button type="button" data-i="${i}"><kbd>${i + 1}</kbd><span>${g[0]}</span><em>${describe(g[3])}</em></button>`).join('')}<small>Y to leave</small>`;
+    const rows = T.goods.map((g, i) => `<button type="button" data-i="${i}"><kbd>${i + 1}</kbd><span>${g[0]}</span><em>${describe(g[3])}</em></button>`).join('');
+    const wide = T.goods.length > 4; // a long list stands in two columns
+    this.el.menu.classList.toggle('wide', wide);
+    this.el.menu.innerHTML = `<b>${T.name}</b>${wide ? `<div class="cols">${rows}</div>` : rows}<small>Y to leave</small>`;
     this.el.menu.hidden = false;
     this.say(T.at, T.hello, 3);
     this.look(T.face + SIDE_VIEW);
@@ -346,7 +352,8 @@ export class Errands {
       } else if (COUNTERS[s.kind]) {
         const d = Math.hypot(s.x - p.x, s.z - p.z);
         if (d > COUNTERS[s.kind] * Math.max(1, scale * 0.8) || facing(s.x, s.z) < 0.3) continue;
-        const { name, goods, hello } = STREET[s.kind];
+        const { name, hello } = STREET[s.kind];
+        const goods = s.kind === 'stall' ? (s.menu ??= stallGoods(s.extra)) : STREET[s.kind].goods;
         const at = s.keeper ? new THREE.Vector3(s.keeper.x, 2, s.keeper.z) : new THREE.Vector3(s.x, 2.2, s.z);
         offer(d * 0.6, { kind: s.kind, label: `Order at ${name}`, name: name.replace('the ', '').toUpperCase(), goods, hello, at, face: Math.atan2(p.x - s.x, p.z - s.z) });
       } else if (scale <= 1.2) { // the giant suits are too big to sit

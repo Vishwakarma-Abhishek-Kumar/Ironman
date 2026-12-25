@@ -274,6 +274,32 @@ export class AudioSys {
   lock() { this.tone('square', 1800, 1800, 0.05, 0.03); }
   roll() { this.noiseHit('bandpass', 900, 0.35, 0.18, 1.2, 2600); }
   alarm() { this.tone('square', 740, 740, 0.12, 0.05); this.tone('square', 560, 560, 0.12, 0.05, this.sfx, 0.14); }
+  /** Something hitting water: 0.1 is a bolt, 1 a missile. */
+  splash(power) {
+    this.burst({ type: 'bandpass', f0: 1900 - 1100 * power, f1: 500, q: 0.6, vol: 0.05 + 0.24 * power, a: 0.006, d: 0.16 + 0.8 * power });
+    if (power > 0.4) this.tone('sine', 90, 38, 0.3, 0.14 * power);
+  }
+  // ---- the net: a rising warning, the shot, the catch, each heave at it, and it giving way
+  netAim(step) { const f = 900 + step * 130; this.tone('square', f, f, 0.07, 0.05); this.tone('sine', f * 2, f * 2, 0.05, 0.03); }
+  netFire() {
+    this.tone('sine', 160, 45, 0.22, 0.2);
+    this.burst({ type: 'bandpass', f0: 700, f1: 3400, q: 0.8, vol: 0.22, a: 0.01, d: 0.5 });
+  }
+  netCatch() {
+    this.burst({ type: 'bandpass', f0: 3000, f1: 500, q: 1, vol: 0.3, d: 0.25 });
+    this.tone('sawtooth', 90, 55, 0.5, 0.09);
+    this.ring([410, 990, 2100], 0.035, 0.5);
+  }
+  netTug(torn) {
+    const f = 240 + torn * 380;
+    this.tone('triangle', f, f * 1.35, 0.09, 0.1);
+    this.burst({ type: 'bandpass', f0: 1200 + torn * 1600, q: 2.2, vol: 0.14, a: 0.002, d: 0.08 });
+  }
+  netRip() {
+    this.burst({ type: 'bandpass', f0: 900, f1: 5200, q: 0.7, vol: 0.34, a: 0.01, d: 0.35 });
+    this.tone('sine', 120, 480, 0.3, 0.16);
+    this.debris(6, 0.07, 0.35);
+  }
   countdown(final) { this.tone('sine', final ? 1320 : 660, final ? 1320 : 660, final ? 0.5 : 0.18, 0.15); }
   win() { [523, 659, 784, 1046].forEach((f, i) => this.tone('triangle', f, f, 0.5, 0.1, this.sfx, i * 0.12)); }
   lose() { [392, 330, 262, 196].forEach((f, i) => this.tone('sawtooth', f, f * 0.98, 0.45, 0.06, this.sfx, i * 0.16)); }

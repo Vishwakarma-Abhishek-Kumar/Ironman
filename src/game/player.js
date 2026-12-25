@@ -60,7 +60,7 @@ export class Player {
     this.hp = this.stats.maxHp; this.energy = this.stats.maxEnergy;
     this.alive = true; this.fly = 0; this.bankAngle = 0; this.bodyPitch = 0;
     this.rollT = 0; this.rollDir = 1; this.rollCd = 0;
-    this.perk = null;
+    this.perk = null; this.netted = false;
     this.lastHit = -10; this.powerless = false; this.boostLock = 0; this.boosting = false; this.thrust = 0; this.gunUp = false;
     this.hurt = 0; this.shake = 0; this.time = 0;
     this.distance = 0; this.topSpeed = 0;
@@ -121,7 +121,7 @@ export class Player {
     // At zero in the air the suit comes down on its own.
     this.boostLock -= dt;
     if (this.grounded) this.powerless = false;
-    else if (this.energy <= 0) this.powerless = true;
+    else if (this.energy <= 0 || this.netted) this.powerless = true; // a net brings him down too
     this.boosting = input.boost && this.energy > 0 && !this.grounded && !this.powerless && this.boostLock <= 0;
     if (this.grounded) this.energy = Math.min(S.maxEnergy, this.energy + WALK_REGEN * dt);
     else {
@@ -243,13 +243,13 @@ export class Player {
         if (V === 0 && !this.powerless && height < 1.5 && Math.abs(this.vel.y) < 4) this.pos.y = damp(this.pos.y, HOVER_Y + foot + Math.sin(this.time * 2.4) * 0.07, 4, dt);
         if (height < 3.5) {
           // droplets thrown outward that fall back, rather than a cloud
-          const splash = this.vel.y < -12 && height < 0.3 ? 70 : 4;
-          for (let i = 0; i < splash; i++) {
-            const a = Math.random() * 6.28, big = splash > 4, out = 1.5 + Math.random() * (big ? 8 : 4);
+          if (this.vel.y < -12) city.splash(SPRAY.set(this.pos.x, -1.2, this.pos.z), clamp(-this.vel.y / 70, 0.25, 1)); // out of a dive
+          for (let i = 0; i < 4; i++) {
+            const a = Math.random() * 6.28, out = 1.5 + Math.random() * 4;
             SPRAY.set(this.pos.x + Math.cos(a) * 0.4, -1, this.pos.z + Math.sin(a) * 0.4);
-            this.fx.smoke.puff(SPRAY, Math.cos(a) * out, 1.5 + Math.random() * (big ? 7 : 2.5), Math.sin(a) * out, 0.95, 0.35 + Math.random() * 0.35, 0.12, 0.45, 0.6, -11);
+            this.fx.smoke.puff(SPRAY, Math.cos(a) * out, 1.5 + Math.random() * 2.5, Math.sin(a) * out, 0.95, 0.35 + Math.random() * 0.35, 0.05, 0.05 + Math.random() * 0.22, 0.6, -11);
           }
-          if (splash > 1) this.vel.y *= 0.2;
+          this.vel.y *= 0.2;
         }
       }
       if (this.pos.y < gy + foot) {

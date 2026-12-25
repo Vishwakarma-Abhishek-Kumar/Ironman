@@ -8,6 +8,8 @@ import { Player } from './player.js';
 import { Projectiles, Enemies, surfacePoint } from './combat.js';
 import { Pickups, RingCourse, createMode, MODES, DIFFICULTY } from './modes.js';
 import { Shield } from './shield.js';
+import { Wrecks } from './wrecks.js';
+import { Net } from './net.js';
 import { Maneuvers } from './maneuvers.js';
 import { Tricks } from './tricks.js';
 import { Melee } from './melee.js';
@@ -84,6 +86,14 @@ export class Game {
     // the armour keeps the studio reflections it was chosen with
     loadHDR(this.renderer, 'studio_small_03_2k.hdr').then((sky) => this.player.setStudio(sky ? sky.env : makeStudioEnv(this.renderer)));
 
+    this.wrecks = this.proj.wrecks = new Wrecks(this);
+    this.net = new Net(this);
+    // what the moves see while a net has the suit: no key does anything but tear at it
+    this.bound = Object.create(this.still, {
+      fire: { value: false }, missile: { value: false }, mouseAlt: { value: false }, altPressed: { value: false },
+      down: { value: () => false }, hit: { value: () => false }, pressed: { value: new Set() }, keys: { value: new Set() },
+    });
+
     // the flight manual's moves, in the order they read their keys
     this.maneuvers = new Maneuvers(this);
     this.tricks = new Tricks(this);
@@ -99,6 +109,11 @@ export class Game {
 
     this.enemies.onKill = (e) => this.handleKill(e);
     this.city.others = () => this.enemies.list;
+    this.city.onSplash = (x, z, power) => {
+      this.fx.splash(x, z, power);
+      const near = 1 - Math.hypot(x - this.player.pos.x, z - this.player.pos.z) / 260;
+      if (near > 0) this.audio.splash(power * near);
+    };
     this.shield = new Shield(this);
     this.proj.onCivilian = (count) => this.shield.offence(count);
     this.proj.onPlayerHit = () => { if (this.hud) this.hud.damageFlash(); };
@@ -113,6 +128,7 @@ export class Game {
   applyQuality() {
     const q = this.settings.quality;
     this.sun.castShadow = q !== 'low';
+    this.city?.waves.setQuality(this.renderer, q);
     if (this.city && this.city.street) this.city.street.setEnabled(q !== 'low');
     this.sun.shadow.mapSize.set(q === 'high' ? 1536 : 1024, q === 'high' ? 1536 : 1024);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
@@ -157,6 +173,9 @@ export class Game {
     this.enemies.spawnDrone(ahead(6, 8, -30), true, this.diff);
     this.rings.build(this.player.pos, this.player.yaw, 3, 8, this.city);
     this.fx.explosion(ahead(0, 3, -20), 1);
+    this.wrecks.prime(ahead);
+    this.net.prime();
+    this.city.waves.prime(this.renderer, this.player.pos);
     this.update(1 / 30);
     await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
     this.renderer.render(this.scene, this.camera); // shadow shaders and uploads only happen on a real draw
@@ -171,7 +190,10 @@ export class Game {
     this.pickups.clear();
     this.rings.clear();
     this.fx.clear();
+    this.city.waves.clear();
+    this.wrecks.reset();
     this.shield.reset();
+    this.net.reset();
     for (const person of [...(this.city.people?.people || []), ...(this.city.people?.life.people || [])]) person.down = person.flee = person.meet = null;
   }
 
@@ -200,6 +222,8 @@ export class Game {
     const chance = this.player.hp < this.player.stats.maxHp * 0.5 ? 0.3 : 0.12;
     if (Math.random() < chance) this.pickups.add('repair', e.pos.clone().setY(Math.max(e.pos.y, 6)));
     if (this.hud) this.hud.hitMarker(true);
+    // an armoured truck leaves a wreck too: the van it is built on, in its own blue
+    if (e.type === 'truck') this.wrecks.launch({ x: e.pos.x, y: e.pos.y, z: e.pos.z, yaw: e.mesh.rotation.y, type: 2, color: _c.set(0x18233a), scale: 1.2 }, rand(-2, 2), rand(-2, 2));
   }
 
   finish(win, reason) {
@@ -228,22 +252,27 @@ export class Game {
     this.clock += dt;
     const P = this.player;
 
-    for (const move of this.moves) move.before(dt, this.input);
+    const caught = this.net.caught;
+    this.net.before(this.input);
+    for (const move of this.moves) move.before(dt, caught ? this.bound : this.input);
     if (this.freezePlayer) {
       P.vel.set(0, 0, 0);
       const fwd = this.input.forward; // allow look only
       P.update(dt, { ...stubInput, takeLook: () => this.input.takeLook() }, this.city, this.settings);
     } else {
-      P.update(dt, this.moves.some((m) => m.locked) ? this.still : this.input, this.city, this.settings);
+      P.update(dt, caught || this.moves.some((m) => m.locked) ? this.still : this.input, this.city, this.settings);
     }
     for (const move of this.moves) move.after(dt);
+    this.net.after(dt);
 
     this.updateCamera(dt);
-    if (!this.freezePlayer) this.updateWeapons(dt);
+    if (!this.freezePlayer && !this.net.caught) this.updateWeapons(dt);
 
     this.enemies.update(dt, { player: P, proj: this.proj, city: this.city, diff: this.diff, time: this.clock });
     this.proj.update(dt, P, this.enemies, this.city);
+    this.wrecks.update(dt);
     this.shield.update(dt);
+    this.net.update(dt);
     this.pickups.update(dt, P, (p) => {
       if (p.type === 'repair') { P.heal(P.stats.maxHp * 0.35); this.audio.pickup(); this.banner('', 'ARMOR REPAIRED'); }
       else if (p.type === 'power') {
@@ -266,6 +295,7 @@ export class Game {
 
     this.city.people.camera = this.camera; // only the people in view are posed and drawn
     this.city.update(dt, this.clock, this.player.pos);
+    this.city.waves.update(dt, { player: P, camera: this.camera, city: this.city, renderer: this.renderer, rain: this.settings.weather === 'rain' });
     this.fx.update(dt);
     this.rain.update(dt, this.camera);
     this.sky.follow(this.camera);
@@ -357,18 +387,23 @@ export class Game {
     }
     // walk the sight line to the first thing it meets, starting just past the suit
     const from = cam.position.clone().addScaledVector(_camDir, this.camOffset.length() + 1.5);
-    // someone under the crosshair is what the shot goes to
-    const person = (end) => this.city.people?.strike(from, end)?.point;
+    // someone under the crosshair is what the shot goes to, or a vehicle, ahead of it if it is moving
+    const onto = (end) => {
+      const point = this.city.people?.strike(from, end)?.point, met = this.wrecks.strike(from, end, 0.35);
+      if (!met || (point && from.distanceToSquared(point) < from.distanceToSquared(met.point))) return point && { point, target: null };
+      if (met.car) met.point.addScaledVector(met.car.velocity(_v), met.point.distanceTo(this.player.pos) / 330);
+      return { point: met.point, target: null, car: met.car };
+    };
     const p = from.clone();
     for (let t = 0; t < 500; t += 4) {
       const last = from.clone().addScaledVector(_camDir, Math.max(0, t - 4));
       p.copy(from).addScaledVector(_camDir, t);
-      if (this.city.pointInside(p)) {
+      if (this.city.pointInside(p, true)) {
         const at = surfacePoint(this.city, last, p, new THREE.Vector3());
-        return { point: person(at) || at, target: null };
+        return onto(at) || { point: at, target: null };
       }
     }
-    return { point: person(p) || p, target: null };
+    return onto(p) || { point: p, target: null };
   }
 
   updateWeapons(dt) {
@@ -392,7 +427,7 @@ export class Game {
       const dir = aim.point.clone().sub(origin).normalize();
       this.proj.spawn({ owner: 'player', pos: origin, dir, speed: 330, damage: P.stats.boltDamage, color: P.def.colors.glow, life: 1.7 });
       this.stats.shots++;
-      if (aim.target) this.stats.hits++;
+      if (aim.target || aim.car) this.stats.hits++;
       _c.set(P.def.colors.glow).multiplyScalar(2.5);
       this.fx.emit(origin.x, origin.y, origin.z, dir.x * 10, dir.y * 10, dir.z * 10, _c, 0.12, 1.4, 4);
       this.audio.zap();
@@ -408,7 +443,7 @@ export class Game {
       const dir = aim.point.clone().sub(origin);
       const hop = dir.length() > 30 ? 1 : 0;
       dir.normalize().addScaledVector(UP, 0.1 * hop).addScaledVector(side, 0.08 * hop);
-      this.proj.spawn({ owner: 'player', kind: 'missile', pos: origin, dir, aim: aim.point, speed: 70, damage: P.stats.missileDamage, splash: 14, target: this.lock, color: 0xffb347, life: 5 });
+      this.proj.spawn({ owner: 'player', kind: 'missile', pos: origin, dir, aim: aim.point, speed: 70, damage: P.stats.missileDamage, splash: 14, target: this.melee.focus || aim.car || this.lock, color: 0xffb347, life: 5 });
       for (let i = 0; i < 4; i++) this.fx.smoke.puff(origin, -dir.x * rand(2, 9) + side.x * rand(0, 3), rand(-1, 2), -dir.z * rand(2, 9) + side.z * rand(0, 3), 0.55, rand(0.35, 0.7), 0.2, 1.1, 0.22);
       _c.setRGB(4, 2.4, 1);
       this.fx.emit(origin.x, origin.y, origin.z, 0, 0, 0, _c, 0.08, 2.2, 0);

@@ -181,6 +181,10 @@ kbd { font-family: var(--font); font-size: 11px; font-weight: 700; min-width: 22
 .use-menu button:hover { border-color: var(--accent); }
 .use-menu em { font-style: normal; font-size: 11px; letter-spacing: 0.1em; color: var(--accent-2); }
 .use-menu small { font-size: 10px; letter-spacing: 0.24em; color: var(--dim); text-align: right; }
+.use-menu.wide { width: min(700px, 96vw); }
+.use-menu .cols { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-auto-columns: 1fr; gap: 4px; }
+.use-menu.wide em { font-size: 10px; }
+@media (max-width: 620px) { .use-menu .cols { grid-auto-flow: row; grid-template-rows: none; } }
 #hud > .use-prompt, #hud > .use-menu { pointer-events: auto; }
 .say { position: absolute; transform: translate(-50%, -100%); max-width: 240px; padding: 7px 12px; font-size: 13px; text-align: center; color: #0b1420; text-shadow: none; background: #f4f7fb; border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 .say::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #f4f7fb; }
@@ -368,8 +372,30 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 .hud-power[hidden] { display: none; }
 .hud-wanted { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.18em; color: #ffd9d9; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; }
 .hud-wanted b { font-size: 22px; letter-spacing: 0.3em; color: #ff4d5e; }
+.hud-wanted small { font-size: 10px; letter-spacing: 0.14em; font-weight: 600; color: var(--text); opacity: .85; }
 .hud-wanted.losing b { animation: power-blink-stars .8s steps(2, start) infinite; }
 .hud-wanted[hidden] { display: none; }
+/* the net: a warning over the crosshair, then the bar to fill by tapping */
+.net-warn { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 26px; text-transform: uppercase; white-space: nowrap; color: #ffd9d9; background: rgba(90,10,16,.74); border: 1px solid #ff4d5e; pointer-events: none; }
+.net-warn b { font-size: 26px; letter-spacing: .2em; color: #fff; }
+.net-warn span { font-size: 12px; font-weight: 600; letter-spacing: .14em; }
+.net-hold { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); width: min(420px, 86vw); display: flex; flex-direction: column; align-items: stretch; gap: 9px; padding: 14px 20px 16px; font: inherit; color: var(--text); text-align: center; text-transform: uppercase; background: rgba(4,10,18,.82); border: 1px solid #ff4d5e; cursor: pointer; touch-action: manipulation; }
+#hud > .net-hold { pointer-events: auto; }
+.net-hold b { font-size: 24px; letter-spacing: .24em; color: #ff8f9a; }
+.net-how { font-size: 14px; font-weight: 600; letter-spacing: .1em; }
+.net-how kbd { font-size: 14px; padding: 2px 12px; animation: net-press .24s ease-in-out infinite alternate; display: inline-block; }
+.net-bar { height: 18px; border: 1px solid var(--line-strong); background: rgba(255,255,255,.07); }
+.net-bar i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+.net-left { display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 700; letter-spacing: .16em; color: #ff8f9a; }
+.net-left em { font-style: normal; }
+.net-left > span { flex: 1; height: 5px; background: rgba(255,77,94,.2); }
+.net-left i { display: block; height: 100%; width: 100%; background: #ff4d5e; }
+.net-warn[hidden], .net-hold[hidden] { display: none; }
+.arrest { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #04070c; color: var(--text); text-transform: uppercase; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .55s, visibility 0s .55s; }
+.arrest.on { opacity: 1; visibility: visible; transition: opacity .55s; }
+.arrest b { font-size: clamp(30px, 6vw, 64px); letter-spacing: .24em; }
+.arrest span { font-size: 15px; letter-spacing: .12em; color: var(--dim); }
+@keyframes net-press { to { transform: translateY(3px); } }
 @keyframes power-blink-stars { to { opacity: .25; } }
 @keyframes power-blink { to { border-color: transparent; } }
 

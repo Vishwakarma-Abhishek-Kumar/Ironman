@@ -128,7 +128,7 @@
     <div class="hud-tc">
       <div class="hud-timer mono" id="hudTimer"></div>
       <div class="hud-sub" id="hudSub"></div>
-      <div class="hud-wanted" id="wanted" role="status" hidden><b id="wantedStars"></b><span id="wantedText"></span></div>
+      <div class="hud-wanted" id="wanted" role="status" hidden><b id="wantedStars"></b><span id="wantedText"></span><small id="wantedWhy"></small></div>
     </div>
     <div class="hud-tr">
       <canvas id="minimap" width="200" height="200"></canvas>
@@ -148,6 +148,13 @@
       <p><kbd>H</kbd> full flight manual</p>
     </div>
     <div class="hud-power" id="powerWarn" role="status" hidden></div>
+    <div class="net-warn" id="netWarn" role="status" hidden><b>Net incoming</b><span>Get out of the red ring, or roll</span></div>
+    <button class="net-hold" id="netHold" type="button" hidden>
+      <b>Netted</b>
+      <span class="net-how">Tap <kbd>Space</kbd> fast to tear free</span>
+      <span class="net-bar"><i id="netFill"></i></span>
+      <span class="net-left"><em>Arrest</em><span><i id="netTime"></i></span></span>
+    </button>
     <button class="use-prompt" id="usePrompt" type="button" hidden><kbd>Y</kbd><span id="useText"></span></button>
     <div class="use-menu" id="useMenu" hidden></div>
     <div class="say" id="sayBubble" hidden></div>
@@ -167,6 +174,7 @@
     </div>
     <div class="banner" id="banner"></div>
     <div class="vignette" id="vignette"></div>
+    <div class="arrest" id="arrest" role="status"><b id="arrestTitle"></b><span id="arrestText"></span></div>
     <div class="lockhint mono" id="lockHint">CLICK TO ENGAGE MOUSE LOOK</div>
   </section>
 
