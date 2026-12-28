@@ -158,6 +158,18 @@ kbd { font-family: var(--font); font-size: 11px; font-weight: 700; min-width: 22
 .banner small { display: block; font-size: 14px; letter-spacing: 0.4em; color: var(--accent); margin-top: 6px; }
 .banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .hud-perk { margin-top: 8px; font-size: 11px; letter-spacing: 0.24em; color: var(--accent); }
+.hud-bag { display: grid; gap: 4px; margin-top: 8px; }
+.hud-bag:empty, .hud-bag[hidden] { display: none; }
+.hud-bag button { display: grid; grid-template-columns: 22px auto 1fr; align-items: center; gap: 8px; padding: 4px 8px; font: inherit; font-size: 12px; text-align: left; white-space: nowrap; color: var(--text); background: rgba(8,16,28,.5); border: 1px solid var(--line); cursor: pointer; pointer-events: auto; }
+.hud-bag button.on { border-color: var(--accent); }
+.hud-bag em { overflow: hidden; text-overflow: ellipsis; font-style: normal; font-size: 10px; text-align: right; color: var(--accent-2); }
+.by-touch .hud-bag kbd, .by-touch .hud-bag em { display: none; }
+.by-touch .hud-bag { width: max-content; }
+.by-touch .hud-bag button { display: block; min-height: 34px; overflow: hidden; text-overflow: ellipsis; }
+@media (orientation: landscape) { /* between the stick and the buttons */
+  .by-touch .hud-bag:not(:empty, [hidden]) { position: fixed; left: calc(176px + env(safe-area-inset-left, 0px)); right: calc(190px + env(safe-area-inset-right, 0px)); bottom: calc(5px + var(--safe-b)); width: auto; margin: 0; display: flex; justify-content: center; }
+  .by-touch .hud-bag button { min-width: 0; }
+}
 .use-prompt { position: absolute; left: 50%; bottom: calc(44px + var(--safe-b)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 16px; font: inherit; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text); border: 1px solid var(--line-strong); white-space: nowrap; cursor: pointer; }
 .use-menu { position: absolute; left: 50%; bottom: calc(20px + var(--safe-b)); transform: translateX(-50%); display: grid; gap: 4px; width: min(430px, 92vw); padding: 12px; border: 1px solid var(--line-strong); }
 .use-menu b { font-size: 14px; letter-spacing: 0.22em; color: var(--accent); }
@@ -273,7 +285,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 .hud-keys p { margin-top: 4px; font-size: 10px; color: var(--dim); }
 .hud-keys kbd { font-size: 10px; }
 /* no keyboard, or no room: the list would only be in the way */
-@media (max-width: 820px), (max-height: 660px), (pointer: coarse) { .hud-keys { display: none; } }
+@media (max-width: 820px), (max-height: 740px), (pointer: coarse) { .hud-keys { display: none; } }
 
 .hud-power { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); white-space: nowrap; padding: 8px 18px; font-size: 13px; font-weight: 700; letter-spacing: 0.18em; color: #ffd9d9; background: rgba(90,10,16,.7); border: 1px solid #ff4d5e; pointer-events: none; animation: power-blink 1s steps(2, start) infinite; }
 .hud-power[hidden] { display: none; }

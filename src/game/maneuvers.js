@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 import { clamp, damp, angleDiff, rand } from '../core/util.js';
 import { SHORE, CEILING, deckAt } from '../world/city.js';
-import { TAKEOFF_MIN } from './player.js';
 
 const GRAVITY = 24, TERMINAL = 58;
 const HURT_FALL = 70;            // only landings faster than this hurt, so a plain free-fall never does
@@ -119,7 +118,7 @@ export class Maneuvers {
     const P = this.game.player;
     // roofs only: on the ground of a hill, W + Shift is an ordinary run
     const feet = P.pos.y - footOf(P), roof = feet > LAUNCH_ROOF && feet > this.game.city.hillAt(P.pos.x, P.pos.z) + 2;
-    const ready = P.grounded && !this.kneel && roof && forward > 0.5 && boost && P.energy >= TAKEOFF_MIN;
+    const ready = P.grounded && !this.kneel && roof && forward > 0.5 && boost && P.energy > 0;
     if (!ready) { this.charge = 0; return; }
     this.charge += dt;
     P.shake = Math.max(P.shake, 0.2 * Math.min(1, this.charge / LAUNCH_HOLD));
@@ -197,7 +196,7 @@ export class Maneuvers {
 
   runBrake(dt, input, moving, released) {
     const P = this.game.player;
-    const can = !P.grounded && !this.off && !this.climb && !this.dash && !this.drift && !this.kneel && !P.powerless && !P.leap && !P.landing && !(P.rollT > 0) && !this.busy;
+    const can = !P.grounded && !this.off && !this.climb && !this.dash && !this.drift && !this.kneel && !P.powerless && !P.leap && !(P.rollT > 0) && !this.busy;
     // any new key hands control straight back
     if (!can || moving || input.pressed?.size) { this.braking = false; return; }
     if (released && this.noBrake <= 0 && P.speed > BRAKE_SPEED) {

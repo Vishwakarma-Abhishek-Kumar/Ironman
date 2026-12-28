@@ -5,7 +5,7 @@ import { clamp, lerp, damp, angleDiff, segPointDist } from '../core/util.js';
 // the player's physics; after() carries the suit in short collided steps and poses it on top of the
 // walk and flight animation, which starts afresh every frame. Only enemies are ever damaged.
 
-const TAKEOFF_MIN = 20, HOVER_Y = -0.35; // as in player.js
+const HOVER_Y = -0.35; // as in player.js
 const REACH = 12;       // J closes up to this far from an enemy's surface
 const KNEE_REACH = 19;  // the knee flip starts from further out
 const PARRY = 0.22;     // s after pressing K in which a hit is turned aside
@@ -109,7 +109,7 @@ export class Melee {
       m.fired = true; m.fireT = m.t;
       input.pressed.delete('Digit2'); input.altPressed = false; input.mouseAlt = false; // no salvo or beams as well
       this.followup(m.target);
-    } else if (m.kind === 'backroll' && m.t > m.end * 0.45 && input.down('Space') && P.energy >= TAKEOFF_MIN) {
+    } else if (m.kind === 'backroll' && m.t > m.end * 0.45 && input.down('Space')) {
       this.move = null;
       P.grounded = false; P.vel.set(0, 24, 0);
       g.audio.roll();
@@ -196,7 +196,6 @@ export class Melee {
     const gap = (e) => centre(e, _c).distanceTo(P.pos) - (fromCentre ? 0 : e.radius);
     const open = (e) => {
       if (!e.alive || gap(e) > range) return false; // gap() leaves the enemy's centre in _c
-      if (P.grounded && _c.y - P.pos.y > 2.5 && P.energy < TAKEOFF_MIN) return false;
       return city.lineClear(_eye, _c, 0.8);
     };
     if (this.focus && open(this.focus)) return this.focus;
@@ -346,7 +345,7 @@ export class Melee {
       const share = m.landed ? 1 - Math.exp(-14 * dt) : left > dt ? dt / left : 1;
       _step.subVectors(_dest, P.pos).multiplyScalar(share).clampLength(0, 140 * dt);
       m.up = _dest.y - P.pos.y > 0.1;
-      if (P.grounded && _dest.y - P.pos.y > 1.2 && P.energy >= TAKEOFF_MIN) P.grounded = false;
+      if (P.grounded && _dest.y - P.pos.y > 1.2) P.grounded = false;
     } else {
       const ease = (t) => { const u = clamp(t / m.end, 0, 1); return u * (2 - u); };
       const share = ease(m.t) - ease(was);

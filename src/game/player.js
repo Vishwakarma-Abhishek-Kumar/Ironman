@@ -4,13 +4,12 @@ import { deriveStats } from '../suits/suits.js';
 import { clamp, damp, angleDiff } from '../core/util.js';
 import { CEILING } from '../world/city.js';
 
-// power used per second in the air, and put back on foot
-const HOVER_DRAIN = 1.1, FLY_DRAIN = 1.8, BOOST_DRAIN = 8;
-const WALK_REGEN = 2.5;
+// power used per second with Shift held: in the air, and on foot
+const BOOST_DRAIN = 9.8, SPRINT_DRAIN = 4.9;
 const HOVER_Y = -0.35; // where the soles ride over water, which lies at -1.2
 const SPRAY = new THREE.Vector3();
-export const TAKEOFF_MIN = 20; // least power needed to lift off
 const JUMP = 10.5, GRAVITY = 22; // two and a half metres up
+const HOLD = 0.3;     // seconds Space is held in a jump before he flies
 const JUMP_TOP = 8;   // metres above where he jumped: something else has taken him up, and he flies
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -62,7 +61,7 @@ export class Player {
     this.hp = this.stats.maxHp; this.energy = this.stats.maxEnergy;
     this.alive = true; this.fly = 0; this.bankAngle = 0; this.bodyPitch = 0;
     this.rollT = 0; this.rollDir = 1; this.rollCd = 0;
-    this.perk = null; this.netted = this.leap = this.landing = false;
+    this.perk = null; this.netted = this.leap = false;
     this.lastHit = -10; this.powerless = false; this.boostLock = 0; this.boosting = false; this.thrust = 0; this.gunUp = false;
     this.hurt = 0; this.shake = 0; this.time = 0;
     this.distance = 0; this.topSpeed = 0;
@@ -106,7 +105,6 @@ export class Player {
     this.powerless = this.boosting = this.running = false;
     this.thrust = this.stride = this.fly = 0;
     this.rollT = Math.max(0, this.rollT - dt);
-    this.energy = Math.min(S.maxEnergy, this.energy + WALK_REGEN * dt);
     if (this.time - this.lastHit > 5) this.hp = Math.min(S.maxHp, this.hp + 3.5 * dt);
     this.distance += this.speed * dt;
     this.topSpeed = Math.max(this.topSpeed, this.speed);
@@ -133,32 +131,28 @@ export class Player {
 
     // no steering while the suit is coming down without power
     const St = this.powerless ? 0 : clamp(input.strafe, -1, 1);
-    if (input.fly && !this.grounded && !this.powerless) {
-      if (!this.leap) this.landing = !this.landing;
-      else if (this.energy >= TAKEOFF_MIN) { this.leap = false; this.vel.y = 12; this.audio.roll(); }
-    }
-    if (this.grounded || this.powerless || input.vertical > 0) this.landing = false;
+    this.upT = this.leap && input.vertical > 0 ? this.upT + dt : 0;
+    // Space held on in a jump: fly
+    if (this.upT >= HOLD && !this.grounded && !this.powerless) { this.leap = false; this.vel.y = 12; this.audio.roll(); }
     if (this.grounded || this.netted) this.leap = false;
-    const F = this.powerless ? 0 : clamp(input.forward, -1, 1) * (this.landing ? 0.35 : 1); // slow enough to touch down
-    const V = this.powerless || this.leap ? 0 : this.landing ? -1 : clamp(input.vertical, -1, 1);
+    const F = this.powerless ? 0 : clamp(input.forward, -1, 1);
+    const V = this.powerless || this.leap ? 0 : clamp(input.vertical, -1, 1);
     this.lookDir(_f);
     _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     _h.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); // camera forward, flattened
     const sc = this.def.build.scale;
     const foot = 0.98 * sc;
 
-    // Power: flying uses it up, only walking (slowly) or a power cell puts it back.
-    // At zero in the air the suit comes down on its own.
+    // Power: only boosting and sprinting use it up, besides the weapons, and only what is collected puts it back.
+    // At zero he still walks and flies, but no faster.
     this.boostLock -= dt;
     if (this.grounded) this.powerless = false;
-    else if ((this.energy <= 0 && !this.leap) || this.netted) this.powerless = true; // a net brings him down too
-    this.boosting = input.boost && this.energy > 0 && !this.grounded && !this.leap && !this.landing && !this.powerless && this.boostLock <= 0;
-    if (this.grounded) this.energy = Math.min(S.maxEnergy, this.energy + WALK_REGEN * dt);
-    else if (!this.leap) {
-      const thrusting = Math.abs(input.forward) + Math.abs(input.strafe) + Math.abs(input.vertical) > 0.05;
-      const thrift = this.perk?.kind === 'thrift' ? 0.65 : 1;
-      this.energy = Math.max(0, this.energy - ((thrusting ? FLY_DRAIN : HOVER_DRAIN) + (this.boosting ? BOOST_DRAIN : 0)) * thrift * dt);
-    }
+    else if (this.netted) this.powerless = true; // a net brings him down
+    this.boosting = input.boost && this.energy > 0 && !this.grounded && !this.leap && !this.powerless && this.boostLock <= 0;
+    const run = input.boost && this.energy > 0;
+    const sprinting = run && (this.grounded || this.leap) && Math.hypot(F, St) > 0.05;
+    const thrift = this.perk?.kind === 'thrift' ? 0.65 : 1;
+    this.energy = Math.max(0, this.energy - (this.boosting ? BOOST_DRAIN : sprinting ? SPRINT_DRAIN : 0) * thrift * dt);
 
     this.rollCd -= dt;
     if (this.rollT > 0) this.rollT -= dt;
@@ -166,7 +160,6 @@ export class Player {
 
     if (this.grounded) {
       // ---------------- On foot ----------------
-      const run = input.boost;
       const spd = (run ? 8.5 : 2.6) * (sc > 1.2 ? 0.85 : 1);
       _t.copy(_h).multiplyScalar(F).addScaledVector(_r, St);
       const m = Math.min(1, _t.length());
@@ -201,7 +194,7 @@ export class Player {
       this.walkPhase += ((back ? -1 : 1) * hs * dt * (this.running ? 1.55 : 3.5)) / sc;
       this.thrust = 0;
       this.fly = damp(this.fly, 0, 8, dt);
-      if ((input.fly || (V > 0 && input.t.up)) && this.energy >= TAKEOFF_MIN) { // take off: Caps Lock, or the touch button
+      if (V > 0 && input.t.up) { // the touch button takes off at once
         this.grounded = false;
         this.vel.y = 12;
         this.audio.roll();
@@ -214,7 +207,7 @@ export class Player {
     } else {
       // ---------------- Airborne ----------------
       if (this.leap && this.pos.y > this.leapY + JUMP_TOP) this.leap = false;
-      if (this.leap) this.jumping(dt, F, St, sc, input.boost);
+      if (this.leap) this.jumping(dt, F, St, sc, run);
       else this.flying(dt, F, St, V);
       if (input.rollLeft || input.rollRight) this.startRoll(input.rollLeft ? -1 : 1); // the touch button
 
@@ -232,7 +225,6 @@ export class Player {
         this.vel.y = height < 25 ? drop : damp(this.vel.y, drop, 4, dt);
         this.thrust = 0;
       }
-      if (this.landing) this.vel.y = Math.max(this.vel.y, -clamp((this.pos.y - foot - floor()) * 1.4, 5, 26)); // down gently
       const above = this.pos.y;
       // in steps shorter than the suit is wide, so that nothing is so thin that it can be shot through
       const steps = Math.max(1, Math.ceil((this.vel.length() * dt) / (0.8 * r)));
@@ -265,7 +257,7 @@ export class Player {
       if (wet) {
         // ride just over the surface when left alone, with spray kicked up by the boots
         const height = this.pos.y - foot - HOVER_Y;
-        if (height < 1.5) this.leap = this.landing = false; // nowhere to stand: the boots hold him
+        if (height < 1.5) this.leap = false; // nowhere to stand: the boots hold him
         if (V === 0 && !this.powerless && height < 1.5 && Math.abs(this.vel.y) < 4) this.pos.y = damp(this.pos.y, HOVER_Y + foot + Math.sin(this.time * 2.4) * 0.07, 4, dt);
         if (height < 3.5) {
           // droplets thrown outward that fall back, rather than a cloud
@@ -294,7 +286,7 @@ export class Player {
       const hs = Math.hypot(this.vel.x, this.vel.z);
       if (!wet && this.pos.y - gy - foot < 0.35 && this.vel.y <= 1 && V <= 0 && hs < 28 && !this.boosting) {
         this.grounded = true;
-        this.leap = this.landing = false;
+        this.leap = false;
         this.pos.y = gy + foot;
         this.vel.y = 0;
         this.fly = 0;

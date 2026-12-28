@@ -1,4 +1,3 @@
-import { TAKEOFF_MIN } from '../game/player.js';
 import * as THREE from 'three';
 import { fmtTime } from '../core/util.js';
 import { MODES } from '../game/modes.js';
@@ -93,8 +92,8 @@ export class Hud {
     }
 
     const power = P.netted ? '' : P.powerless ? (P.overWater ? 'NO POWER · DRIFTING ASHORE' : 'NO POWER · EMERGENCY LANDING')
-      : P.energy < TAKEOFF_MIN && P.grounded ? 'POWER DRAINED · COLLECT THE BLUE CELLS'
-      : P.energy < S.maxEnergy * 0.25 ? 'LOW POWER · POWER IS DRAINING' : '';
+      : P.energy <= 0 ? 'NO POWER TO BOOST · COLLECT THE BLUE CELLS'
+      : P.energy < S.maxEnergy * 0.25 ? 'LOW POWER · COLLECT THE BLUE CELLS' : '';
     if (this.cache.pw !== power) {
       this.cache.pw = power;
       const el = document.getElementById('powerWarn');

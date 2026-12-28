@@ -1,6 +1,5 @@
 /** Keyboard, mouse (pointer lock or drag), and touch input. */
 const NO_TURN = [0, 0];
-const MAC = /Mac/.test(navigator.platform); // there Caps Lock goes down as its light comes on and up as it goes out: one press each
 export class Input {
   constructor(canvas, touchRoot) {
     this.canvas = canvas;
@@ -34,7 +33,6 @@ export class Input {
       // a lone Alt would otherwise move focus to the browser's menu
       if ((e.code === 'AltLeft' || e.code === 'AltRight') && this.enabled) e.preventDefault();
       this.keys.delete(e.code);
-      if (e.code === 'CapsLock' && MAC) this.pressed.add(e.code);
     });
     // Ctrl descends and W flies forward, and Ctrl+W closes the tab: ask first while in play
     window.addEventListener('beforeunload', (e) => { if (this.enabled) e.preventDefault(); });
@@ -153,8 +151,6 @@ export class Input {
   get strafe() { return (this.down('KeyD', 'ArrowRight') ? 1 : 0) - (this.down('KeyA', 'ArrowLeft') ? 1 : 0) + this.t.mx; }
   get vertical() { return (this.down('Space') || this.t.up ? 1 : 0) - (this.down('KeyC', 'ControlLeft', 'ControlRight') || this.t.down ? 1 : 0); }
   get jump() { return this.hit('Space'); }
-  /** Takes off, or comes down to land. */
-  get fly() { return this.hit('CapsLock'); }
   get boost() { return this.down('ShiftLeft', 'ShiftRight') || this.t.boost; }
   get fire() { return this.mouseFire || this.fireTap || this.t.fire; }
   /** How hard a free cursor resting at the window's edge turns the view, -1 to 1 each way: [across, down]. */

@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { wareInHand } from '../world/wares.js';
 
 // What each place sells, what it does, and what it looks like in the hand.
-// An entry is [name, shape, colour, effect]; an effect is { hp, energy, perk }.
+// An entry is [name, shape, colour, effect, use]; an effect is { hp, energy, perk }, and `use` is only
+// there when it is not used as others of its shape are (USE).
 
 export const PERK_TIME = 60;
 export const PERKS = {
@@ -33,7 +34,7 @@ export const SHOPS = [
   { hello: 'Rough day out there?', goods: [ // medical store
     ['Pain balm', 'tin', 0x2a7a4a, { hp: 55 }], ['ORS drink', 'bottle', 0xc0660e, { energy: 40 }], ['Turmeric soap', 'box', 0xa87a10, { hp: 25 }]] },
   { hello: 'Namaste! Take a seat... or just stand there, shining.', goods: [ // saloon
-    ['Coconut hair oil', 'oil', 0x2a5a9a, { perk: 'swift' }], ['Visor cleaner', 'oil', 0x2a8a7a, { perk: 'thrift' }], ['Hot towel', 'cloth', 0xb8b2a4, { hp: 20 }]] },
+    ['Coconut hair oil', 'oil', 0x2a5a9a, { perk: 'swift' }], ['Visor cleaner', 'oil', 0x2a8a7a, { perk: 'thrift' }, 'wipe'], ['Hot towel', 'cloth', 0xb8b2a4, { hp: 20 }, 'wipe']] },
   { hello: 'Fresh off the tawa! What will it be?', goods: [ // tiffin and dosa
     ['Masala dosa', 'dosa', 0xa8702a, { hp: 45 }], ['Idli and sambar', 'idli', 0xb5b09c, { hp: 15, energy: 30 }], ['Filter coffee', 'coffee', 0x8a5a30, { energy: 40 }]] },
   { hello: 'Namaste! Something bright for you?', goods: [ // flowers
@@ -69,11 +70,11 @@ export function stallGoods(extra) {
   ].filter(Boolean);
 }
 
-/** How a thing is used once it is in the hand; what is not named here is only held and looked at. */
+/** How a thing is used. */
 export const USE = { bottle: 'drink', badam: 'drink', coffee: 'drink', chai: 'drink', juice: 'drink', coconut: 'drink',
   jalebi: 'eat', gulab: 'eat', chikki: 'eat', dosa: 'eat', idli: 'eat', vadapav: 'eat', samosa: 'eat', paan: 'eat', biscuits: 'eat',
-  apple: 'eat', mango: 'eat', guava: 'eat', orange: 'eat', bananas: 'eat', pomegranate: 'eat', melon: 'eat', cucumber: 'eat',
-  book: 'read', paper: 'read' };
+  apple: 'eat', mango: 'eat', guava: 'eat', orange: 'eat', bananas: 'eat', pomegranate: 'eat', melon: 'eat', cucumber: 'eat', pickle: 'eat',
+  book: 'read', paper: 'read', garland: 'wear', cloth: 'wear', flower: 'wear', grip: 'fit', oil: 'head', tin: 'rub', box: 'rub' };
 
 /** A string of flowers hung in a loop, longer than it is wide, its knot at the top. */
 function garland(leaves) {
@@ -126,6 +127,76 @@ const parts = {
   ],
 };
 const geometries = {}, materials = new Map();
+
+// Where a string of flowers and a length of cloth lie on the chest, in the torso's own space: points of a
+// closed loop. The big suit has a body of its own; all the others share one.
+const LOOPS = {
+  man: {
+    garland: [[0, 0.49, -0.2], [0.12, 0.5, -0.04], [0.14, 0.42, 0.15], [0.1, 0.24, 0.25], [0, 0.12, 0.25], [-0.1, 0.24, 0.25], [-0.14, 0.42, 0.15], [-0.12, 0.5, -0.04]],
+    cloth: [[0.14, 0.49, -0.02], [0.12, 0.42, 0.18], [0.02, 0.27, 0.26], [-0.12, 0.1, 0.22], [-0.21, 0.02, 0.04], [-0.14, 0.08, -0.2], [0, 0.25, -0.285], [0.1, 0.41, -0.275], [0.14, 0.5, -0.16]],
+  },
+  giant: {
+    garland: [[0, 0.62, -0.3], [0.32, 0.64, -0.08], [0.38, 0.54, 0.34], [0.26, 0.2, 0.58], [0, 0.02, 0.62], [-0.26, 0.2, 0.58], [-0.38, 0.54, 0.34], [-0.32, 0.64, -0.08]],
+    cloth: [[0.38, 0.62, 0], [0.36, 0.5, 0.42], [0.12, 0.2, 0.62], [-0.3, -0.04, 0.54], [-0.6, -0.16, 0.04], [-0.36, -0.02, -0.46], [0, 0.24, -0.58], [0.32, 0.52, -0.42]],
+  },
+};
+const loop = (points) => new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), true);
+
+/** A garland worn: flowers all along the loop, and a leaf after every few. */
+function strung(points, size, leaves) {
+  const curve = loop(points), n = Math.round(curve.getLength() / (0.036 * size)), list = [];
+  for (let k = 0; k < n; k++) {
+    const p = curve.getPointAt(k / n);
+    if (leaves) { if (k % 5 === 2) list.push(new THREE.OctahedronGeometry(0.026 * size, 0).scale(1.4, 0.6, 0.9).rotateZ(k * 2.1).translate(p.x * 1.05, p.y - 0.012 * size, p.z * 1.05)); }
+    else list.push(new THREE.IcosahedronGeometry(0.026 * size, 0).rotateY(k * 1.7).rotateX(k).translate(p.x, p.y, p.z));
+  }
+  return mergeGeometries(list);
+}
+
+/** A sash along the loop, from `a` to `b` across its width (0 to 1), standing `lift` off the chest. */
+function sash(points, size, a, b, lift) {
+  const curve = loop(points), N = 64, W = 6, position = [], index = [];
+  const middle = new THREE.Vector3(0, points[0][1] * 0.45, 0), out = new THREE.Vector3(), across = new THREE.Vector3();
+  for (let i = 0; i <= N; i++) {
+    const p = curve.getPointAt((i % N) / N);
+    out.subVectors(p, middle).normalize();
+    across.crossVectors(curve.getTangentAt((i % N) / N), out).normalize();
+    for (let j = 0; j <= W; j++) {
+      const u = a + ((b - a) * j) / W, fold = Math.sin(u * 19 + Math.sin((i / N) * 6.283) * 1.2) * 0.006 * size;
+      const w = (u - 0.5) * 0.13 * size;
+      position.push(p.x + across.x * w + out.x * (fold + lift), p.y + across.y * w + out.y * (fold + lift), p.z + across.z * w + out.z * (fold + lift));
+      if (i < N && j < W) { const q = i * (W + 1) + j; index.push(q, q + 1, q + W + 1, q + 1, q + W + 2, q + W + 1); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The thing as it is worn, to go on the chest (or, for a grip, on the left forearm); shared like makeItem's. */
+export function makeWorn(shape, color, giant) {
+  const body = giant ? 'giant' : 'man', size = giant ? 2.4 : 1, item = new THREE.Group();
+  if (shape === 'garland' || shape === 'cloth') {
+    const points = LOOPS[body][shape];
+    const made = geometries[`${shape} ${body}`] ??= shape === 'garland'
+      ? [[strung(points, size, false), 0], [strung(points, size, true), 0x3c6a24]]
+      : [[sash(points, size, 0, 1, 0), 0], [sash(points, size, 0.03, 0.09, 0.002 * size), 0xb8902e], [sash(points, size, 0.91, 0.97, 0.002 * size), 0xb8902e]];
+    for (const [geometry, own] of made) item.add(new THREE.Mesh(geometry, material(own || color)));
+    return item;
+  }
+  item.add(makeItem(shape, color));
+  if (shape === 'flower') { // tucked in on the left of the chest
+    item.position.set(...(giant ? [0.26, 0.16, 0.68] : [0.1, 0.27, 0.3]));
+    item.rotation.set(-0.35, 0, -0.25);
+    item.scale.setScalar(0.75 * (giant ? 1.7 : 1));
+  } else { // a grip, pulled over the forearm
+    item.position.set(...(giant ? [-0.2, -0.35, 0] : [0, -0.16, 0.01]));
+    item.scale.set(...(giant ? [15, 1.4, 15] : [5, 0.5, 5]));
+  }
+  return item;
+}
 
 const material = (color) => {
   if (!materials.has(color)) materials.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.55, side: THREE.DoubleSide }));

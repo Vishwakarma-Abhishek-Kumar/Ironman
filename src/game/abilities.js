@@ -97,13 +97,11 @@ export class Abilities {
   /** The left-click bolts wait for this: the right arm is as good as up. */
   get armed() { return this.gunW >= 0.8; }
 
-  /** Damage on its way to the suit. The ward takes three hits whole, and gives power for each. */
+  /** Damage on its way to the suit. The ward takes three hits whole. */
   absorb(amount) {
     if (this.wardT <= 0 || this.wardHits <= 0) return amount;
-    const P = this.game.player;
     this.wardHits--;
     this.wardFlash = 1;
-    P.energy = Math.min(P.stats.maxEnergy, P.energy + P.stats.maxEnergy * 0.2);
     if (!this.wardHits) this.wardT = Math.min(this.wardT, 0.25);
     this.game.audio.lock();
     return 0;

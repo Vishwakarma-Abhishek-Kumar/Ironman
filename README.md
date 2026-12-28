@@ -26,11 +26,12 @@ Open the address Vite prints (normally http://localhost:5173).
 | --- | --- |
 | W A S D | Walk / fly, relative to the camera; in flight A and D turn |
 | Mouse | Look and aim |
-| Shift | Sprint on foot, boost in the air |
+| Shift | Sprint on foot, boost in the air; uses energy, which only collected energy puts back |
 | Space | Jump on foot, climb in the air |
-| Caps Lock | Take off / land |
+| Space, held | Take off |
 | F | Get in or out of a vehicle; in the air, thrusters on or off |
 | E | Shop, sit or talk; in the air, dive slam |
+| 8, 9, 0 | Use what you bought (the bag holds three things) |
 | C or Ctrl | Descend / land |
 | Left mouse, J | Fire |
 | Right mouse | Homing missile |

@@ -49,7 +49,7 @@ export class Game {
     this.input = input;
     // what Player.update sees while a move has the suit: the look still works, the movement keys do not
     this.still = Object.create(input, {
-      forward: { value: 0 }, strafe: { value: 0 }, vertical: { value: 0 }, boost: { value: false }, jump: { value: false }, fly: { value: false },
+      forward: { value: 0 }, strafe: { value: 0 }, vertical: { value: 0 }, boost: { value: false }, jump: { value: false },
       rollLeft: { value: false }, rollRight: { value: false }, takeLook: { value: () => input.takeLook() },
     });
     this.settings = settings;
