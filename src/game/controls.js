@@ -2,6 +2,72 @@
 // flight manual lists them. `keys` is what to print; spaces separate key caps, and
 // "/" (either) and "+" (together) are joiners. `id` names the move in code.
 
+/** The same for a touch screen: what each button does. */
+export const TOUCH_MANUAL = [
+  {
+    tab: 'Flying',
+    groups: [{
+      title: 'Moving about',
+      rows: [
+        { keys: 'Left stick', name: 'Move', text: 'Walk on foot, fly in the air.' },
+        { keys: 'Drag right', name: 'Look and aim', text: 'Slide a thumb over the right half of the screen.' },
+        { keys: '▲', name: 'Lift off and climb', text: 'Tap to take off, hold to go higher.' },
+        { keys: '▼', name: 'Come down and land', text: 'Hold until your feet touch the ground.' },
+        { keys: 'BOOST', name: 'Sprint and boost', text: 'Run on foot, fly faster in the air.' },
+        { keys: 'ROLL', name: 'Barrel roll', text: 'Shrugs off incoming fire and dodges nets.' },
+        { keys: 'TEAR', name: 'Break a net', text: 'Shows when a net has you. Tap it fast.' },
+        { keys: 'Tap the label', name: 'Shop, sit, talk, drive', text: 'On foot, near a shop, a bench, a person or a parked vehicle.' },
+      ],
+    }],
+  },
+  {
+    tab: 'Driving',
+    groups: [{
+      title: 'Cars, scooters and motorbikes',
+      rows: [
+        { keys: 'Tap the label', name: 'Get in', text: 'Walk up to a parked car, scooter or motorbike.' },
+        { keys: 'Wheel', name: 'Steer', text: 'Slide your left thumb from side to side.' },
+        { keys: 'GAS', name: 'Drive', text: 'Hold to go faster.' },
+        { keys: 'BRAKE', name: 'Brake and reverse', text: 'Hold to stop, keep holding to back up.' },
+        { keys: 'HAND', name: 'Handbrake', text: 'Locks the back wheels, for tight turns.' },
+        { keys: 'FIRE', name: 'Shoot', text: 'Your right hand stays free. MSL sends a missile.' },
+        { keys: 'GET OUT', name: 'Get out', text: 'Brakes first, then climbs out.' },
+      ],
+    }],
+  },
+  {
+    tab: 'Combat',
+    groups: [
+      {
+        title: 'Always at hand',
+        rows: [
+          { keys: 'FIRE', name: 'Palm bolts', text: 'Hold to keep firing.' },
+          { keys: 'MSL', name: 'Missile', text: 'A homing missile at the target ahead.' },
+          { keys: 'HIT', name: 'Three-hit combo', text: 'Hold to chain punches up close.' },
+          { keys: 'BLOCK', name: 'Guard and parry', text: 'Hold to block, or press just before a hit to parry.' },
+        ],
+      },
+      {
+        title: 'Under POWERS',
+        rows: [
+          { keys: 'CORE BEAM', name: 'Core beam', text: 'A heavy beam from the chest.' },
+          { keys: 'TWIN BEAMS', name: 'Twin beams', text: 'Hold for a beam from each palm.' },
+          { keys: 'FIRE JETS', name: 'Fire jets', text: 'Hold to pour flame ahead.' },
+          { keys: 'SUN SWEEP', name: 'Sun sweep', text: 'A beam swept across everything ahead.' },
+          { keys: 'WARD FIELD', name: 'Ward field', text: 'Soaks up three hits.' },
+          { keys: 'SHOCK RING', name: 'Shock ring', text: 'A blast wave all round you.' },
+          { keys: 'DIVE SLAM', name: 'Dive slam', text: 'Plunge from the air.' },
+          { keys: 'FRACTURE', name: 'Fracture', text: 'Split the ground in front of you. On foot.' },
+          { keys: 'GRAPPLE', name: 'Grapple line', text: 'Aim at a building and hold to reel in.' },
+          { keys: 'AIR DASH', name: 'Air dash', text: 'Burst toward the crosshair.' },
+          { keys: 'FOCUS', name: 'Focus', text: 'Lock on to the nearest enemy.' },
+          { keys: 'THROW CAR', name: 'Car throw', text: 'Face a car, tap to lift, tap again to throw.' },
+        ],
+      },
+    ],
+  },
+];
+
 export const MANUAL = [
   {
     tab: 'Tricks',
@@ -25,14 +91,14 @@ export const MANUAL = [
       {
         title: 'Movement',
         rows: [
-          { keys: 'W A S D', name: 'Move', text: 'Walk on foot, fly in the air.' },
-          { keys: 'Mouse / ↑ ↓ ← →', name: 'Steer and aim', text: 'Look around and aim.' },
+          { keys: 'W A S D / ↑ ↓ ← →', name: 'Move', text: 'Walk on foot, fly in the air.' },
+          { keys: 'Mouse', name: 'Steer and aim', text: 'Look around and aim.' },
           { keys: 'Space', name: 'Lift off', text: 'Tap to take off, hold to climb.' },
           { keys: 'C / Ctrl', name: 'Descend', text: 'Hold to come down and land.' },
           { keys: 'Space', name: 'Tear a net', text: 'Tap fast when S.H.I.E.L.D. has you under one.' },
           { keys: 'Shift', name: 'Sprint and boost', text: 'Run on foot, boost in the air.' },
           { id: 'flight', keys: 'F', name: 'Thrusters on or off', text: 'Cut the jets to free-fall, press again to catch yourself.' },
-          { keys: 'Y', name: 'Use', text: 'On foot: order at a shop, stall or cart, sit down, or say hello.' },
+          { keys: 'Y', name: 'Use', text: 'On foot: order at a shop, stall or cart, sit down, say hello, or drive.' },
         ],
       },
       {
@@ -85,6 +151,22 @@ export const MANUAL = [
     ],
   },
   {
+    tab: 'Driving',
+    groups: [{
+      title: 'Cars, scooters and motorbikes',
+      rows: [
+        { keys: 'Y', name: 'Get in or out', text: 'Beside a parked car, scooter or motorbike. Moving, it brakes first.' },
+        { keys: 'W / S', name: 'Gas and brake', text: 'S also reverses once you have stopped.' },
+        { keys: 'A / D', name: 'Steer', text: 'A bike leans into the turn. Too fast, and it slides away.' },
+        { keys: 'Space', name: 'Handbrake', text: 'Locks the back wheels, for tight turns.' },
+        { keys: 'Mouse', name: 'Look and aim', text: 'Leave it still and the view swings back behind you.' },
+        { keys: 'LMB', name: 'Palm bolts', text: 'Your right hand stays free to shoot.' },
+        { keys: 'RMB / 2', name: 'Missile', text: 'At the target ahead.' },
+        { keys: 'Q', name: 'Horn', text: 'Hold it down.' },
+      ],
+    }],
+  },
+  {
     tab: 'System',
     groups: [
       {
@@ -95,7 +177,7 @@ export const MANUAL = [
           { keys: 'R', name: 'Restart', text: 'Restart the mission or return to the start.' },
           { keys: 'M', name: 'Sound', text: 'Sound on or off.' },
           { keys: 'F3', name: 'Performance', text: 'Show frame rate, frame time and resolution.' },
-          { keys: 'N', name: 'Time of day', text: 'Switch between day and dusk.' },
+          { keys: 'N', name: 'Time of day', text: 'Cycle day, dusk and night.' },
           { keys: 'O', name: 'Weather', text: 'Cycle clear, rain and fog.' },
         ],
       },

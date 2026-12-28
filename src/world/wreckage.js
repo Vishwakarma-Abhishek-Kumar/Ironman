@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { carKit } from './vehicles.js';
+import { wholeBike } from './driven.js';
 
 // What is left of a vehicle that has been blown up: its own model with a front wheel gone, crushed
 // and burnt by the shader. Every wreck has its own seed, so no two carry the same dents.
 
 const PI = Math.PI;
-export const SCOOTER = 5; // follows the five styles of carKit()
-const SCOOTER_SIZE = { hl: 1, hw: 0.4, h: 1.45 };
+export const SCOOTER = 8, MOTORBIKE = 9; // follow the eight styles of carKit()
+const SCOOTER_SIZE = { hl: 1, hw: 0.4, h: 1.45 }, BIKE_SIZE = { hl: 1.02, hw: 0.38, h: 1.12 };
 
 /**
  * One mesh out of [geometry, how much of it is painted, tint]. Without a tint it keeps its own
@@ -38,7 +39,7 @@ function burnt(parts, cut) {
 }
 
 let kit;
-/** Built once: near and far mesh, and size, for each style of carKit() and then the scooter. */
+/** Built once: near and far mesh, and size, for each style of carKit() and then one scooter and one motorbike. */
 export function wreckKit(scooter) {
   if (kit) return kit;
   const cars = carKit(), soot = [0.006, 0.006, 0.007], lens = [0.03, 0.03, 0.032];
@@ -49,10 +50,10 @@ export function wreckKit(scooter) {
       return mergeGeometries([burnt([[t.trim, 0]], off), burnt([[t.body, 1], [t.glass, 0, soot], [t.lamps, 0, lens]])], false);
     }),
     far: cars.far.map((g, i) => burnt([[g, 'white']], wheelOff(cars.axles[i], cars.size[i].hw * 0.62))),
-    size: [...cars.size, SCOOTER_SIZE],
+    size: [...cars.size, SCOOTER_SIZE, BIKE_SIZE],
   };
-  kit.near.push(burnt([[scooter, 0]]));
-  kit.far.push(kit.near[SCOOTER]);
+  kit.near.push(burnt([[scooter, 0]]), burnt([[wholeBike(), 'white']]));
+  kit.far.push(kit.near[SCOOTER], kit.near[MOTORBIKE]);
   return kit;
 }
 

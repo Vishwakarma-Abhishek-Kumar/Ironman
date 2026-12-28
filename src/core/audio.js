@@ -11,6 +11,9 @@ export class AudioSys {
     this.last = {}; // when each throttled effect last played
     this.eActive = false; this.eBoost = false; this.eAt = 0;
     this.cityOn = false; this.nextCity = 0;
+    this.cityNear = 1; // 1 down in the streets, less from high above them
+    this.ear = null; // where the suit is and which way is right: set by streetSound.js
+    this.street = null;
   }
 
   init() {
@@ -21,7 +24,11 @@ export class AudioSys {
     this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 1;
     this.comp = ctx.createDynamicsCompressor();
     this.master.connect(this.comp); this.comp.connect(ctx.destination);
+    // only the loudest moments are held back, so that a blast stands out from a shot
+    this.comp.threshold.value = -14; this.comp.knee.value = 12; this.comp.ratio.value = 7; this.comp.attack.value = 0.004; this.comp.release.value = 0.22;
     this.sfx = ctx.createGain(); this.sfx.gain.value = this.sfxVol; this.sfx.connect(this.master);
+    this.out = this.sfx; // where effects go: see from()
+    this.world = ctx.createGain(); this.world.gain.value = 0; this.world.connect(this.sfx); // the living city, silent out of play
     this.music = ctx.createGain(); this.music.gain.value = this.musicVol; this.music.connect(this.master);
 
     // shared noise buffer
@@ -85,8 +92,8 @@ export class AudioSys {
 
     // city ambience: distant traffic and a faint wash, with horns and sirens from schedule()
     this.amb = ctx.createGain(); this.amb.gain.value = 0; this.amb.connect(this.sfx);
-    const traffic = this.loopNoise('lowpass', 280, 0.055, this.brown, this.amb);
-    const wash = this.loopNoise('bandpass', 900, 0.01, this.noise, this.amb);
+    const traffic = this.loopNoise('lowpass', 380, 0.1, this.brown, this.amb);
+    const wash = this.loopNoise('bandpass', 900, 0.028, this.noise, this.amb);
     wash.filter.Q.value = 0.4;
     unsteady(traffic, gust, 4);
 
@@ -102,32 +109,65 @@ export class AudioSys {
     return { src, filter, gain: g };
   }
 
-  setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.05); }
+  setMuted(m) { this.muted = m; if (m) this.street?.hush(); if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.05); }
   setVolumes(music, sfx) {
     this.musicVol = music; this.sfxVol = sfx;
-    if (this.ctx) { this.music.gain.setTargetAtTime(music, this.ctx.currentTime, 0.05); this.sfx.gain.setTargetAtTime(sfx, this.ctx.currentTime, 0.05); }
+    if (this.ctx) { this.music.gain.setTargetAtTime(this.musicMode ? music : 0, this.ctx.currentTime, 0.05); this.sfx.gain.setTargetAtTime(sfx, this.ctx.currentTime, 0.05); }
   }
 
-  /** thrust 0..1, speed in m/s, boost bool */
-  engine(thrust, speed, boost, active = true) {
+  /** -1 all the way left, 1 all the way right, for something dx, dz away. */
+  side(dx, dz) {
+    const d = Math.hypot(dx, dz);
+    return d < 0.5 ? 0 : ((dx * this.ear.rx + dz * this.ear.rz) / d) * Math.min(1, d / 7) * 0.85;
+  }
+
+  /**
+   * Whatever effects `play` starts are heard from the place `at`: from its side, fainter and duller
+   * the farther off it is, and a moment late. `reach` is how many metres halve it.
+   */
+  from(at, play, reach = 60) {
+    const ear = this.ear, ctx = this.ctx;
+    if (!ctx || !ear || !at) return play();
+    const dx = at.x - ear.x, dz = at.z - ear.z, d = Math.hypot(dx, at.y - ear.y, dz);
+    if (d > reach * 12) return;
+    const late = ctx.createDelay(1), dull = ctx.createBiquadFilter(), g = ctx.createGain(), pan = ctx.createStereoPanner();
+    late.delayTime.value = Math.min(0.9, d / 340);
+    dull.type = 'lowpass'; dull.frequency.value = Math.max(260, 18000 * Math.exp(-d / 110)); dull.Q.value = 0.3;
+    g.gain.value = 1 / (1 + (Math.max(0, d - 6) / reach) ** 1.4);
+    pan.pan.value = this.side(dx, dz);
+    late.connect(dull); dull.connect(g); g.connect(pan); pan.connect(this.sfx);
+    this.out = late;
+    try { play(); } finally { this.out = this.sfx; }
+  }
+
+  /** A made sound, once. */
+  play(buf, vol, when = 0, rate = 1) {
+    const t = this.ctx.currentTime + when, s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    s.buffer = buf; s.playbackRate.value = rate; g.gain.value = vol;
+    s.connect(g); g.connect(this.out); s.start(t);
+  }
+
+  /** thrust 0..1, speed in m/s, boost bool; afoot, the jets only tick over */
+  engine(thrust, speed, boost, active = true, afoot = false) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     // called every frame: about 30 updates a second is plenty for smooth ramps
     if (active === this.eActive && boost === this.eBoost && t - this.eAt < 0.03) return;
     if (active && boost && !this.eBoost) this.ignite();
+    if (active !== this.eActive) { this.world.gain.setTargetAtTime(active ? 1 : 0, t, active ? 0.4 : 0.08); if (!active) this.street?.hush(); }
     this.eActive = active; this.eBoost = boost; this.eAt = t;
     const a = active ? 1 : 0, b = boost ? 1 : 0;
-    const w = Math.min(1, speed / 200);
+    const w = Math.min(1, speed / 200), idle = afoot ? 0.15 : 1;
     const set = (param, v, tc = 0.1) => param.setTargetAtTime(v, t, tc);
 
-    set(this.rumble.gain.gain, a * (0.07 + thrust * 0.13 + b * 0.17), 0.1);
+    set(this.rumble.gain.gain, a * (0.07 * idle + thrust * 0.13 * idle + b * 0.17), 0.1);
     set(this.rumble.filter.frequency, 90 + thrust * 90 + b * 110);
-    set(this.thr.gain.gain, a * (0.07 + thrust * 0.2 + b * 0.22), 0.08);
+    set(this.thr.gain.gain, a * (0.07 * idle + thrust * 0.2 * idle + b * 0.22), 0.08);
     set(this.thr.filter.frequency, 300 + thrust * 900 + b * 1600);
-    set(this.hiss.gain.gain, a * (0.004 + thrust * 0.022 + b * 0.045), 0.08);
+    set(this.hiss.gain.gain, a * (0.004 * idle + thrust * 0.022 * idle + b * 0.045), 0.08);
     set(this.hiss.filter.frequency, 3200 + thrust * 1400 + b * 1800);
 
-    set(this.humG.gain, a * (0.018 + thrust * 0.022));
+    set(this.humG.gain, a * (0.018 + thrust * 0.022) * idle);
     const f = 48 + thrust * 30 + b * 25;
     set(this.hum.frequency, f, 0.2);
     set(this.hum2.frequency, f * 1.51, 0.25);
@@ -142,7 +182,7 @@ export class AudioSys {
 
     // the city is loudest at a hover and drowns under the wind at speed
     this.cityOn = !!active;
-    set(this.amb.gain, a * (1 - w * 0.75), active ? 0.8 : 0.12);
+    set(this.amb.gain, a * (1 - w * 0.75) * this.cityNear, active ? 0.8 : 0.12);
   }
 
   /** the kick of the afterburners lighting */
@@ -159,7 +199,7 @@ export class AudioSys {
     node.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
 
-  tone(type, f0, f1, dur, vol, dest = this.sfx, when = 0) {
+  tone(type, f0, f1, dur, vol, dest = this.out, when = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime + when;
     const o = this.ctx.createOscillator(); o.type = type;
@@ -179,7 +219,7 @@ export class AudioSys {
     const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
     if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
     const g = this.ctx.createGain(); this.env(g, t, 0.004, vol, dur);
-    s.connect(f); f.connect(g); g.connect(this.sfx);
+    s.connect(f); f.connect(g); g.connect(this.out);
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
 
@@ -193,7 +233,7 @@ export class AudioSys {
     f.frequency.setValueAtTime(f0, t);
     if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + a + d);
     const g = ctx.createGain(); this.env(g, t, a, vol, d);
-    s.connect(f); f.connect(g); g.connect(this.sfx);
+    s.connect(f); f.connect(g); g.connect(this.out);
     s.start(t, Math.random() * 1.5); s.stop(t + a + d + 0.05);
   }
   /** inharmonic partials: struck metal */
@@ -215,32 +255,34 @@ export class AudioSys {
   zap() {
     if (!this.ctx) return;
     const v = 0.9 + Math.random() * 0.2;
-    this.tone('sine', 1900 * v, 380, 0.12, 0.05); // energy chirp
-    this.tone('sawtooth', 430 * v, 90, 0.16, 0.035); // plasma body
-    this.tone('sine', 170, 45, 0.16, 0.15); // recoil thump
-    this.burst({ type: 'bandpass', f0: 4200 * v, f1: 600, q: 0.9, vol: 0.14, d: 0.17 }); // blast of air
+    this.tone('sine', 1900 * v, 380, 0.12, 0.08); // energy chirp
+    this.tone('sawtooth', 430 * v, 90, 0.16, 0.06); // plasma body
+    this.tone('sine', 170, 42, 0.22, 0.5); // recoil thump
+    this.burst({ type: 'bandpass', f0: 4200 * v, f1: 600, q: 0.9, vol: 0.42, d: 0.2 }); // blast of air
+    if (!this.recently('echo', 0.3)) this.burst({ type: 'bandpass', f0: 1300, f1: 350, q: 0.7, vol: 0.05, a: 0.02, d: 0.4, when: 0.13 }); // back off the walls
     this.burst({ type: 'highpass', f0: 5000, vol: 0.06, a: 0.001, d: 0.025 }); // snap
   }
   enemyZap() {
-    this.tone('sawtooth', 620, 170, 0.17, 0.035);
-    this.tone('sine', 1100, 260, 0.14, 0.022);
-    this.burst({ type: 'bandpass', f0: 1800, f1: 500, q: 1.5, vol: 0.045, d: 0.15 });
+    this.tone('sawtooth', 620, 170, 0.17, 0.07);
+    this.tone('sine', 1100, 260, 0.14, 0.05);
+    this.burst({ type: 'bandpass', f0: 1800, f1: 500, q: 1.5, vol: 0.12, d: 0.17 });
   }
   missile() {
-    this.tone('sine', 140, 40, 0.2, 0.16); // launch kick
+    this.tone('sine', 140, 40, 0.24, 0.4); // launch kick
     this.burst({ type: 'highpass', f0: 2500, vol: 0.09, a: 0.001, d: 0.08 }); // ignition
-    this.burst({ type: 'bandpass', f0: 450, f1: 2600, q: 0.7, vol: 0.2, a: 0.08, d: 0.75 }); // whoosh
-    this.burst({ brown: true, f0: 900, f1: 160, vol: 0.2, a: 0.03, d: 0.95 }); // motor receding
+    this.burst({ type: 'bandpass', f0: 450, f1: 2600, q: 0.7, vol: 0.36, a: 0.08, d: 0.75 }); // whoosh
+    this.burst({ brown: true, f0: 900, f1: 160, vol: 0.34, a: 0.03, d: 0.95 }); // motor receding
     this.burst({ type: 'highpass', f0: 6000, f1: 2500, vol: 0.03, a: 0.05, d: 0.6 }); // hiss
   }
   boom(size = 1) {
     if (!this.ctx) return;
     const s = Math.max(0.3, Math.min(1.8, size));
-    const vol = Math.min(0.8, 0.3 * s + 0.18);
+    const vol = Math.min(1.1, 0.42 * s + 0.25);
     const stacked = this.recently('boom', 0.08); // chain kills get the body only
     this.burst({ f0: 2600 * s, f1: 70, q: 0.6, vol, d: 0.6 + s * 0.4 });
-    this.tone('sine', 95, 28, 0.6 + s * 0.3, 0.3 * Math.min(1.5, s));
+    this.tone('sine', 95, 28, 0.6 + s * 0.3, 0.45 * Math.min(1.5, s));
     if (stacked) return;
+    this.tone('sine', 52, 24, 1 + s * 0.4, 0.35 * Math.min(1.4, s)); // the one felt in the chest
     this.burst({ type: 'highpass', f0: 1800, vol: vol * 0.55, a: 0.001, d: 0.06 }); // crack
     this.burst({ brown: true, f0: 320, f1: 50, vol: vol * 0.9, a: 0.05, d: 1 + s * 0.9 }); // rolling rumble
     this.burst({ brown: true, f0: 700, f1: 120, vol: vol * 0.35, a: 0.02, d: 0.5 + s * 0.3, when: 0.17 + Math.random() * 0.08 }); // echo off the towers
@@ -308,11 +350,16 @@ export class AudioSys {
   playMusic(mode) {
     if (!this.ctx) { this.pendingMusic = mode; return; }
     if (this.musicMode === mode) return;
+    this.music.gain.setTargetAtTime(this.musicVol, this.ctx.currentTime, 0.3);
     this.musicMode = mode;
     this.step = 0;
     this.nextNoteTime = this.ctx.currentTime + 0.1;
   }
-  stopMusic() { this.musicMode = null; }
+  /** Gone in half a second, along with the notes still ringing. */
+  stopMusic() {
+    this.musicMode = this.pendingMusic = null;
+    if (this.ctx) this.music.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+  }
 
   // --------------- City ambience --------------------
   cityEvents() {
@@ -326,14 +373,15 @@ export class AudioSys {
   /** a car horn a few streets away */
   horn(t) {
     const ctx = this.ctx;
-    const dur = 0.18 + Math.random() * 0.4, f = 340 + Math.random() * 120, vol = 0.006 + Math.random() * 0.008;
+    const dur = 0.18 + Math.random() * 0.4, f = 340 + Math.random() * 120, vol = 0.022 + Math.random() * 0.028;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(vol, t + 0.03);
     g.gain.setValueAtTime(vol, t + dur);
     g.gain.linearRampToValueAtTime(0, t + dur + 0.08);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-    lp.connect(g); g.connect(this.amb);
+    const pan = ctx.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8;
+    lp.connect(g); g.connect(pan); pan.connect(this.amb);
     for (const k of [1, 1.26]) {
       const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f * k;
       o.connect(lp); o.start(t); o.stop(t + dur + 0.1);
@@ -350,9 +398,23 @@ export class AudioSys {
     }
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.009, t + 1.8);
+    g.gain.linearRampToValueAtTime(0.02, t + 1.8);
     g.gain.linearRampToValueAtTime(0, t + 4.8);
     o.connect(g); g.connect(this.amb); o.start(t); o.stop(t + 4.85);
+  }
+
+  /** a small bird, somewhere in the trees */
+  chirp() {
+    const n = 2 + Math.floor(Math.random() * 4), f = 2600 + Math.random() * 1800, up = Math.random() < 0.5 ? 1.35 : 0.74;
+    for (let i = 0; i < n; i++) this.tone('sine', f, f * up, 0.07, 0.05, this.out, i * (0.11 + Math.random() * 0.03));
+  }
+  /** the crows of every Indian street */
+  crow() {
+    const n = 2 + Math.floor(Math.random() * 2), v = 0.9 + Math.random() * 0.2;
+    for (let i = 0; i < n; i++) {
+      this.burst({ type: 'bandpass', f0: 1500 * v, f1: 1050 * v, q: 5, vol: 0.2, a: 0.03, d: 0.24, when: i * 0.42 });
+      this.tone('sawtooth', 520 * v, 400 * v, 0.26, 0.022, this.out, i * 0.42);
+    }
   }
 
   schedule() {

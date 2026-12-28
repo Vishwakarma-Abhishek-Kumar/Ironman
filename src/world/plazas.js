@@ -1,29 +1,41 @@
 import * as THREE from 'three';
+import { ranged } from './lean.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/util.js';
 import { treeKit, lawnTexture } from './vegetation.js';
 import { makeOverlayMaterial } from './ground.js';
 import { stallWares, kioskWares, makeWareMaterial } from './wares.js';
+import { canvasTexture } from './facade.js';
 
-// Furnishes the paved plaza and square: planters with shrubs, kiosks, market stalls, benches,
-// bollards and a few trees. Each block is one merged mesh plus instanced shrubs and tree crowns,
+// Furnishes the paved plaza and square: planters with bougainvillea, paan shops, fruit stalls under
+// striped umbrellas and awnings, benches, bollards and a few trees. Each block is one merged mesh plus instanced shrubs and tree crowns,
 // swapped for a handful of boxes further off. The middle (the player's spawn, the glowing ring,
 // the clock tower) and a 14 m walkway from each side stay clear. Underneath it all lies painted
 // paving that follows the same plan, and the parks get their painted lawns here too.
 
-const FAR = 110;  // beyond this from a block's centre, only the simple shapes
+const FAR = 110;  // beyond this from a block's centre, only the simple shapes under the same leaves
+const LEAFY = 210; // beyond this its trees have fewer, larger sprays
 const GONE = 340; // and beyond this nothing
-const WARES_FAR = 30; // beyond this from a stall or kiosk, its goods are only lumps of colour
+const WARES_FAR = 30; // beyond this from a stall or paan shop, its goods are only lumps of colour
+const HEAPS = [0xd8741f, 0xb5321f, 0xd9a728, 0x5f8a2c, 0x7a3550]; // fruit, seen from afar
 const CORE = 71;  // the paved middle of a block, inside the sidewalks (ground.js)
 
-const STONE = 0x9d978c, COPING = 0xbdb6a8, SOIL = 0x2e2219, IRON = 0x23272c, WOOD = 0x8a5f38;
-const DARKWOOD = 0x4a3324, BARK = 0x5a4330, CREAM = 0xe6dcc4, GLASS = 0x10171d, LEAF = 0x48702f;
-const AWNINGS = [0xa8322a, 0x1f5c8a, 0x2f6b45, 0xc4862a, 0x6d3a6e];
-const KIOSKS = [0x23483a, 0x6e2723, 0x1f3550];
-const FRUIT = [0xc0281f, 0xe07b16, 0x6fa326, 0xe6c22a, 0x6b2a58];
-const BLOOMS = [0xe0486c, 0xf0bc30, 0xb568d6, 0xf2eee4].map((c) => new THREE.Color(c));
+const STONE = 0x9d978c, COPING = 0xb5ae9f, SOIL = 0x2e2219, IRON = 0x23272c, WOOD = 0x8a5f38;
+const DARKWOOD = 0x4a3324, BARK = 0x544c43, LEAF = 0x48702f, BAMBOO = 0x8c6c3c, TRIM = 0xa87614;
+// cloth is kept darker than life, or the glow pass sets the pale and yellow stripes off in the sun
+const YELLOW = 0xb07808, ORANGE = 0xac4f0e, WHITE = 0xb4ad9e;
+const STALLS = [ // the stripes overhead, a round umbrella or a sloping awning, and the paint of the counter
+  { round: true, tones: [YELLOW, ORANGE, YELLOW, 0x4a7630], board: 0x2b6470 },
+  { tones: [0x2a6494, WHITE], board: 0x8a3a26 },
+  { round: true, tones: [0xa32c26, WHITE], board: 0x2f5a86 },
+  { tones: [0xa63a72, 0x643a80], board: 0x35683c },
+  { round: true, tones: [ORANGE, YELLOW], board: 0x7a2c3a },
+  { tones: [YELLOW, ORANGE], board: 0x2b6470 },
+];
+const KIOSKS = [0x2b6470, 0x2f6438, 0x8a3a26];
+// bougainvillea in its pinks, and here and there a red hibiscus
+const BLOOMS = [0xc83280, 0xd0559a, 0xb82a6a, 0xcc4488, 0xb4323e].map((c) => new THREE.Color(c));
 // summer greens only: the autumn tones of the city's trees turn to pale paper in the open square
-const PLAZA_GREENS = [0x3f6a35, 0x4b7438, 0x376036, 0x55793a].map((c) => new THREE.Color(c));
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Color();
@@ -32,18 +44,137 @@ const _c = new THREE.Color();
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
 const tube = (r0, r1, h, sides, y = 0) => new THREE.CylinderGeometry(r1, r0, h, sides, 1, true).translate(0, y + h / 2, 0);
 
-/** Position, normal and a vertex colour, a little darker near the ground. */
+// The painted boards of the stalls and paan shops: one canvas, [x, y, width, height] for each board on it.
+// It is the map of everything else here too, which reads its one white corner, so lettering costs no draw call.
+const SHEET = [1024, 512], BLANK = [1012, 500, 0, 0];
+const FACE = '"Arial Narrow", "Nirmala UI", "Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif';
+const SHOPS = [['बनारसी पान भंडार', 'BANARASI PAAN & JUICE', '#7c1d1a', '#c79a34'], ['राजू पान शॉप', 'RAJU PAAN & COLD JUICE', '#17466e', '#bdb7a6'], ['चाँदनी पान महल', 'CHANDNI PAAN & JUICE', '#a86f0c', '#4a100c']];
+const FRUITS = [['ताज़े फल', 'FRESH FRUIT', '#b5ac94', '#8c1a15'], ['फल मंडी', 'FRUIT MARKET', '#1d5632', '#c0a048'], ['मीठे आम', 'SWEET MANGOES', '#a86f0c', '#4a100c']];
+const PRICES = { mango: ['आम', '₹90'], orange: ['संतरा', '₹70'], guava: ['अमरूद', '₹60'], bananas: ['केला', '₹50'], pomegranate: ['अनार', '₹160'], melon: ['तरबूज', '₹30'] };
+const MENU = [['मीठा पान', 'SWEET PAAN', '₹25'], ['ताज़ा जूस', 'FRESH JUICE', '₹40'], ['बिस्कुट', 'BISCUITS', '₹10'], ['अख़बार', 'NEWSPAPER', '₹5']];
+const shopBoard = (k) => [0, k * 100, 640, 100], fruitBoard = (k) => [640, k * 76, 384, 76], MENU_BOARD = [0, 300, 640, 200], SIDE_BOARD = [640, 384, 384, 56];
+const priceCard = (kind) => { const k = Object.keys(PRICES).indexOf(kind); return [640 + (k % 3) * 128, 228 + Math.floor(k / 3) * 76, 128, 76]; };
+
+function drawBoards(g) {
+  const rect = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x, y, w, h); };
+  const text = (words, x, y, size, fill, wide, align = 'center') => {
+    g.textAlign = align; g.font = `bold ${size}px ${FACE}`;
+    g.fillStyle = fill; g.fillText(words, x, y, wide);
+  };
+  /** A signwriter's board: a line round the edge, the name in Hindi with a dropped shadow, and in English. */
+  const board = ([x, y, w, h], ink, fill, parts) => {
+    rect(x, y, w, h, fill);
+    g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(x + 6, y + 6, w - 12, h - 12);
+    for (const [words, u, v, size, wide] of parts) {
+      text(words, x + u * w + 2, y + v * h + 2, size, 'rgba(0,0,0,0.4)', wide * w);
+      text(words, x + u * w, y + v * h, size, ink, wide * w);
+    }
+  };
+  g.textBaseline = 'middle';
+  rect(0, 0, ...SHEET, '#3a3530');
+  SHOPS.forEach(([hindi, name, fill, ink], k) => board(shopBoard(k), ink, fill, [[hindi, 0.5, 0.4, 45, 0.9], [name, 0.5, 0.78, 24, 0.9]]));
+  FRUITS.forEach(([hindi, name, fill, ink], k) => board(fruitBoard(k), ink, fill, [[hindi, 0.23, 0.53, 37, 0.38], [name, 0.7, 0.53, 23, 0.52]]));
+  board(SIDE_BOARD, '#c79a34', '#7c1d1a', [['पान · जूस · बिस्कुट · अख़बार', 0.5, 0.55, 30, 0.9]]);
+  Object.entries(PRICES).forEach(([kind, [hindi, price]]) => { // chalk on a slate in a wooden frame
+    const [x, y, w, h] = priceCard(kind);
+    rect(x, y, w, h, '#6a4a2a'); rect(x + 5, y + 5, w - 10, h - 10, '#20272a');
+    text(hindi, x + w / 2, y + 25, 27, '#b8b3a4', w - 22); text(price, x + w / 2, y + 55, 29, '#c0902c', w - 22);
+  });
+  const [mx, my, mw, mh] = MENU_BOARD;
+  rect(mx, my, mw, mh, '#1d4a3c');
+  g.strokeStyle = '#b8902e'; g.lineWidth = 4; g.strokeRect(mx + 8, my + 8, mw - 16, mh - 16);
+  MENU.forEach(([hindi, name, price], k) => {
+    const y = my + 35 + k * 43;
+    text(hindi, mx + 34, y, 32, '#c0b9a4', 170, 'left'); text(name, mx + 230, y, 25, '#a9a392', 240, 'left'); text(price, mx + mw - 34, y, 32, '#c79a34', 120, 'right');
+    if (k) rect(mx + 28, y - 22, mw - 56, 1.5, 'rgba(184,144,46,0.45)');
+  });
+  rect(BLANK[0] - 12, BLANK[1] - 12, 24, 24, '#fff');
+}
+
+/** A flat board facing +z that shows one cell of the sheet. */
+function lettered(w, h, cell, x, y, z) {
+  const g = new THREE.PlaneGeometry(w, h).translate(x, y, z);
+  g.userData.cell = cell;
+  return g;
+}
+
+/**
+ * Position, normal, place on the sheet of boards and a vertex colour, a little darker near the
+ * ground. Without a colour it keeps the one at each of its corners.
+ */
 function paint(geometry, color) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
-  g.deleteAttribute('uv');
-  const p = g.attributes.position, was = g.attributes.color, col = new Float32Array(p.count * 3);
-  _c.set(color);
+  const p = g.attributes.position, was = g.attributes.color, col = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2);
+  const [x, y, w, h] = geometry.userData.cell || BLANK;
   for (let i = 0; i < p.count; i++) {
-    const k = (0.68 + 0.32 * THREE.MathUtils.clamp(p.getY(i) / 0.7, 0, 1)) * (was ? was.getX(i) : 1);
-    col[i * 3] = _c.r * k; col[i * 3 + 1] = _c.g * k; col[i * 3 + 2] = _c.b * k;
+    const k = 0.68 + 0.32 * THREE.MathUtils.clamp(p.getY(i) / 0.7, 0, 1);
+    if (color === undefined) _c.fromBufferAttribute(was, i).multiplyScalar(k);
+    else _c.set(color).multiplyScalar(k * (was ? was.getX(i) : 1));
+    _c.toArray(col, i * 3);
+    uv[i * 2] = (x + (w && g.attributes.uv.getX(i) * w)) / SHEET[0];
+    uv[i * 2 + 1] = 1 - (y + (h && (1 - g.attributes.uv.getY(i)) * h)) / SHEET[1];
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
+}
+
+/** Cloth from pieces [a, b, c, d, colour] (c and d the same for a corner piece), wound for the top; the underside, if wanted, is a shade darker. */
+function cloth(pieces, under = true) {
+  const pos = [], col = [];
+  for (const [a, b, c, d, tone] of pieces) {
+    const out = c === d ? [a, b, c] : [a, b, c, a, c, d];
+    for (const [corners, k] of under ? [[out, 1], [[...out].reverse(), 0.7]] : [[out, 1]]) {
+      _c.set(tone).multiplyScalar(k);
+      for (const q of corners) { pos.push(...q); col.push(_c.r, _c.g, _c.b); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A hanging flap under the edge from a to b, narrower at the foot. */
+const flap = (a, b, drop, tone) => {
+  const low = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - drop, a[2] + (b[2] - a[2]) * t];
+  return [low(0.16), low(0.84), b, a, tone];
+};
+
+/** A big round umbrella on its middle, 3.2 m across: tight panels in turn, and a skirt round the edge unless `plain`. */
+function parasol(tones, plain = false) {
+  const sides = plain ? 8 : 12, rings = plain ? [[1.6, 2.36]] : [[0.86, 2.7], [1.6, 2.36]], pieces = [];
+  const at = (k, [r, y]) => [Math.sin((k / sides) * Math.PI * 2) * r, y, Math.cos((k / sides) * Math.PI * 2) * r];
+  for (let k = 0; k < sides; k++) {
+    const tone = tones[k % tones.length], top = [0, 2.88, 0];
+    rings.forEach((ring, i) => pieces.push(i ? [at(k, ring), at(k + 1, ring), at(k + 1, rings[i - 1]), at(k, rings[i - 1]), tone] : [at(k, ring), at(k + 1, ring), top, top, tone]));
+    if (!plain) pieces.push(flap(at(k, rings[1]), at(k + 1, rings[1]), 0.15, tone));
+  }
+  return cloth(pieces, !plain);
+}
+
+/** A striped awning, lower at the front and sagging between its poles, with flaps along the front edge. */
+function awning(tones) {
+  const across = 8, deep = 3, pieces = [];
+  const at = (i, j) => {
+    const u = i / across, v = j / deep; // from the back to the front
+    return [-1.45 + 2.9 * u, 2.64 - 0.36 * v - 0.08 * Math.sin(v * Math.PI) - 0.05 * Math.sin(u * Math.PI) * v, -0.92 + 1.92 * v];
+  };
+  for (let i = 0; i < across; i++) {
+    const tone = tones[i % tones.length];
+    for (let j = 0; j < deep; j++) pieces.push([at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j), tone]);
+    pieces.push(flap(at(i, deep), at(i + 1, deep), 0.2, tone));
+  }
+  return cloth(pieces);
+}
+
+/** A distant shrub: leaves below, more and more flowers upwards. */
+function flowering(geometry, flowers) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  const p = g.attributes.position, col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) _c.set(LEAF).lerp(flowers, 0.6 * THREE.MathUtils.smoothstep(p.getY(i), 0.6, 1.2)).toArray(col, i * 3);
+  return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
 
 /** Position only, for shadows and lamps. */
@@ -72,7 +203,7 @@ function shrubGeometry() {
       col.push(k, k, k);
     }
     const o = i * 4;
-    index.push(o, o + 1, o + 2, o, o + 2, o + 3, o, o + 2, o + 1, o, o + 3, o + 2);
+    index.push(o, o + 1, o + 2, o, o + 2, o + 3);
   }
   const g = new THREE.BufferGeometry();
   for (const [name, array, size] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]]) {
@@ -140,7 +271,7 @@ function pavingTexture() {
     for (let i = 0; i < w * h * 9; i++) {
       disc(x + rand(0, w), y + rand(0, h), rand(0.08, 0.2), pick(['#1f3018', '#304825', '#3d552a', '#4a5c2c', '#5b7431']));
     }
-    const bloom = pick(['#b85062', '#c99b32', '#d8d1be', '#8c6298']);
+    const bloom = pick(['#a82e6a', '#b84a80', '#b06a18', '#a83a24']); // bougainvillea, marigolds, hibiscus
     for (let k = 0; k < Math.max(1, Math.round((w * h) / 12)); k++) {
       const px = x + rand(0.6, w - 0.6), py = y + rand(0.6, h - 0.6);
       for (let i = 0; i < 12; i++) disc(px + rand(-0.5, 0.5), py + rand(-0.4, 0.4), 0.09, bloom);
@@ -159,9 +290,9 @@ function pavingTexture() {
       g.save(); g.scale(sx, sz);
       if (sx * sz < 0) { // the market floor, brick with a stone border
         rect(9.6, 10.6, 17.8, 16.3, '#574e42');
-        flags(10, 11, 17, 15.5, 0.9, 0.45, [132, 88, 66], 14);
+        flags(10, 11, 17, 15.5, 0.52, 0.26, [132, 88, 66], 9);
         for (let i = 0; i < 26; i++) soft(rand(11, 26), rand(12, 25), rand(0.6, 2.2), '38,28,18', rand(0.14, 0.32));
-      } else { // a cobbled round for the kiosk and two little lawns
+      } else { // a cobbled round for the paan shop and two little lawns
         disc(21, 21, 5.4, '#584f43'); disc(21, 21, 5, '#a0957f'); disc(21, 21, 3.4, '#8a806c'); disc(21, 21, 3, '#988d78');
         bed(10.5, 19.6, 6.2, 4.8);
         bed(19.6, 10.5, 4.8, 6.2);
@@ -249,7 +380,7 @@ function furnish(city, at, shared, seed) {
   const rng = mulberry32(seed);
   const parts = [], simple = [], shade = [], glow = [], shrubs = [], crowns = [];
   let planted = 0;
-  // what lies on the stalls and kiosks, each one's apart so that only those near and in view cost much
+  // what lies on the stalls and in the paan shops, each one's apart so that only those near and in view cost much
   const wares = [], wareRng = mulberry32(seed * 131 + 9);
   // people who already stand about talking here keep their spot
   const standing = (city.people?.people || []).filter((p) => p.act === 'chat' && Math.abs(p.x - at.x) < 40 && Math.abs(p.z - at.z) < 40);
@@ -285,15 +416,15 @@ function furnish(city, at, shared, seed) {
     }
     add(box(len - 0.2, 0.04, 0.86, 0, 0.5, 0), SOIL);
     const n = Math.round(len / 0.6), flowers = bloom();
-    for (let k = 0; k < n; k++) {
+    for (let k = 0; k < n; k++) { // full green shrubs, the flowers arching out over the kerb on both sides
       const lx = -len / 2 + (len * (k + 0.5)) / n;
-      bush(lx, 0.78, (rng() - 0.5) * 0.15, 0.85 + rng() * 0.35);
-      bush(lx + 0.2, 0.66, k % 2 ? 0.3 : -0.3, 0.45, flowers);
+      bush(lx, 0.8, (rng() - 0.5) * 0.15, 0.9 + rng() * 0.4);
+      bush(lx + 0.2, 0.8 + ((k * 3) % 5) * 0.035, k % 2 ? 0.3 : -0.3, 0.6 + ((k * 2) % 3) * 0.05, flowers);
     }
     cast(box(len, 0.59, 1));
     cast(box(len - 0.3, 0.45, 0.6, 0, 0.59, 0));
     dim(box(len, 0.55, 1), STONE);
-    dim(box(len - 0.3, 0.45, 0.7, 0, 0.55, 0), LEAF);
+    dim(flowering(box(len - 0.3, 0.55, 0.8, 0, 0.55, 0), flowers));
     block(len / 2 + 0.05, 0.55, 0.95);
   };
 
@@ -306,24 +437,26 @@ function furnish(city, at, shared, seed) {
     bush(0, 1.05, 0, 1.6);
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2;
-      bush(Math.cos(a) * 0.7, 0.76, Math.sin(a) * 0.7, 0.85);
-      bush(Math.cos(a + 0.45) * 1, 0.62, Math.sin(a + 0.45) * 1, 0.45, flowers);
+      bush(Math.cos(a) * 0.72, 0.76, Math.sin(a) * 0.72, 0.85);
+      // bougainvillea: some low over the kerb, some up in the shrub
+      if (k % 2) bush(Math.cos(a + 0.45) * 0.98, 0.7, Math.sin(a + 0.45) * 0.98, 0.6, flowers);
+      else bush(Math.cos(a + 0.45) * 0.52, 1.24, Math.sin(a + 0.45) * 0.52, 0.72, flowers);
     }
     cast(new THREE.CylinderGeometry(1.3, 1.18, 0.55, 8).translate(0, 0.28, 0));
     cast(new THREE.IcosahedronGeometry(0.75, 0).translate(0, 1.0, 0));
     dim(new THREE.CylinderGeometry(1.3, 1.18, 0.55, 6).translate(0, 0.28, 0), STONE);
-    dim(new THREE.IcosahedronGeometry(1, 0).scale(1, 0.75, 1).translate(0, 0.9, 0), LEAF);
+    dim(flowering(new THREE.IcosahedronGeometry(1, 0).scale(1, 0.75, 1).translate(0, 0.9, 0), flowers));
     city.solids.post(at.x + cx, at.z + cz, 1.35, 0.95);
   };
 
   const tree = (x, z) => {
     if (!put(x, z, rng() * 6.28, 1.2)) return;
     const s = 0.8 + rng() * 0.2;
-    // all oaks, the fullest crown there is, each drawn a little broader or taller than the last
+    // all rain trees, the widest crown there is, each drawn a little broader or taller than the last
     const sp = kit.species[0];
     const v = (++planted * 0.618 + seed * 0.137) % 1;
     const wide = s * (1.04 + 0.2 * v), tall = s * (1.1 - 0.18 * v);
-    const tone = PLAZA_GREENS[Math.floor(rng() * PLAZA_GREENS.length)];
+    const tone = kit.greens[0][Math.floor(rng() * 4)];
     add(new THREE.CylinderGeometry(1.15, 1.15, 0.04, 12).translate(0, 0.02, 0), IRON);
     add(new THREE.CircleGeometry(0.75, 10).rotateX(-Math.PI / 2).translate(0, 0.05, 0), SOIL);
     add(sp.trunk.clone().scale(wide, tall, wide), BARK);
@@ -331,65 +464,110 @@ function furnish(city, at, shared, seed) {
     cast(tube(0.34 * s, 0.19 * s, 4.4 * s, 5));
     cast(new THREE.IcosahedronGeometry(2.3 * s, 0).translate(0, 5.1 * s, 0));
     dim(tube(0.34 * s, 0.19 * s, 4.4 * s, 4), BARK);
-    dim(sp.speck.clone().scale(wide, tall, wide), tone);
     city.solids.tree(at.x + cx, at.z + cz, s);
   };
 
-  /** Faces local +z. */
-  const stall = (x, z, turn, color) => {
+  /** A fruit stall facing local +z: a handcart under an umbrella, or a counter under an awning. */
+  const stall = (x, z, turn, style) => {
     if (!put(x, z, turn, 1.7)) return;
+    const { round, tones, board } = STALLS[style % STALLS.length];
     const spot = city.spots.add({ kind: 'stall', x: at.x + cx, z: at.z + cz, yaw });
-    for (const sx of [-1.25, 1.25]) {
-      add(box(0.07, 2.32, 0.07, sx, 0, 0.7), DARKWOOD);
-      add(box(0.07, 2.58, 0.07, sx, 0, -0.7), DARKWOOD);
-    }
+    const pole = (px, pz, h) => add(tube(0.038, 0.032, h, 6).translate(px, 0, pz), BAMBOO);
     add(box(2.5, 0.07, 1.1, 0, 0.86, 0.1), WOOD);
-    add(box(2.5, 0.83, 0.04, 0, 0.03, 0.65), CREAM);
-    add(box(2.5, 0.16, 0.05, 0, 0.6, 0.66), color);
-    for (const sx of [-1.23, 1.23]) add(box(0.04, 0.83, 1.1, sx, 0.03, 0.1), CREAM);
-    add(box(2.45, 0.05, 0.34, 0, 1.3, -0.55), WOOD);
-    for (let k = 0; k < 8; k++) { // striped canopy, lower at the front, with a hanging edge
-      const lx = -1.27 + k * 0.363, c = k % 2 ? CREAM : color;
-      add(new THREE.BoxGeometry(0.363, 0.045, 1.9).rotateX(0.2).translate(lx, 2.45, 0.05), c);
-      add(box(0.363, k % 2 ? 0.2 : 0.26, 0.03, lx, k % 2 ? 2.06 : 2, 0.98), c);
+    if (round) {
+      add(parasol(tones).translate(0, 0, -0.28)); // its pole stands between the crates and the shelf
+      add(tube(0.032, 0.028, 2.9, 6).translate(0, 0, -0.28), 0x6e7376);
+      for (const sx of [-1.2, 1.2]) pole(sx, -0.7, 1.62);
+      for (const sz of [-0.43, 0.65]) add(box(2.5, 0.32, 0.04, 0, 0.57, sz), board);
+      for (const sx of [-1.23, 1.23]) add(box(0.04, 0.32, 1.1, sx, 0.57, 0.1), board);
+      for (const wx of [-0.85, 0.85]) {
+        for (const wz of [-0.34, 0.54]) {
+          add(new THREE.TorusGeometry(0.275, 0.026, 3, 13).translate(wx, 0.3, wz), IRON);
+          add(cloth([0, 1, 2].map((k) => { // spokes, as flat strips
+            const c = Math.cos(k * 1.047 + 0.3) * 0.27, s = Math.sin(k * 1.047 + 0.3) * 0.27, t = 0.045;
+            return [[-c + s * t, -s - c * t, 0], [c + s * t, s - c * t, 0], [c - s * t, s + c * t, 0], [-c - s * t, -s + c * t, 0], 0x7c8286];
+          })).translate(wx, 0.3, wz));
+        }
+        add(box(0.06, 0.27, 0.88, wx, 0.3, 0.1), DARKWOOD); // the bearer over each pair, down to the axle
+      }
+      cast(new THREE.ConeGeometry(1.6, 0.52, 8).translate(0, 2.62, -0.28));
+      dim(parasol(tones, true).translate(0, 0, -0.28));
+    } else {
+      add(awning(tones));
+      for (const sx of [-1.25, 1.25]) { pole(sx, 0.7, 2.28); pole(sx, -0.7, 2.56); }
+      add(box(2.5, 0.83, 0.04, 0, 0.03, 0.65), board);
+      for (const y of [0.09, 0.81]) add(new THREE.PlaneGeometry(2.5, 0.05).translate(0, y, 0.681), TRIM);
+      for (const sx of [-1.23, 1.23]) add(box(0.04, 0.83, 1.1, sx, 0.03, 0.1), board);
+      cast(box(2.9, 0.06, 1.9, 0, 2.42, 0.05));
+      dim(box(2.9, 0.1, 1.9, 0, 2.38, 0.05), tones[0]);
+      dim(new THREE.PlaneGeometry(2.9, 0.22).translate(0, 2.29, 1.01), tones[1]);
     }
-    for (let k = 0; k < 4; k++) add(box(0.52, 0.13, 0.66, -0.9 + k * 0.6, 0.93, 0.15), DARKWOOD);
+    add(lettered(1.55, 0.306, fruitBoard(style % 3), 0, round ? 0.73 : 0.45, 0.684), 0xffffff);
+    add(box(2.45, 0.05, 0.34, 0, 1.3, -0.55), WOOD);
     const goods = stallWares(wareRng);
     spot.extra = goods.extra; // the menu sells what is on this stall
+    for (let k = 0; k < 4; k++) { // open trays with a paler front, and the price of what is heaped in each
+      add(box(0.52, 0.13, 0.66, -0.9 + k * 0.6, 0.93, 0.15), DARKWOOD);
+      add(new THREE.PlaneGeometry(0.57, 0.17).translate(-0.9 + k * 0.6, 1.015, 0.49), WOOD);
+      add(lettered(0.2, 0.119, priceCard(goods.crates[k]), 0, 0, 0).rotateX(-0.2).translate(-0.9 + k * 0.6, 1.04, 0.525), 0xffffff);
+    }
     wares.push({ at: new THREE.Vector3(cx, 1.2, cz), levels: [move(goods.near), move(goods.far)] });
-    add(box(0.55, 0.36, 0.46, -1.65, 0, -0.3), WOOD);
+    add(box(0.55, 0.36, 0.46, -1.65, 0, -0.3), WOOD); // boxes at the side, with coconuts on them
     add(box(0.55, 0.36, 0.46, -1.62, 0.37, -0.27), DARKWOOD);
-    for (let k = 0; k < 5; k++) lit(box(0.07, 0.09, 0.07, -1 + k * 0.5, 2.1, 0.86));
-    cast(box(2.9, 0.06, 1.9, 0, 2.42, 0.05));
+    if (round) for (const sx of [-0.62, 0.62]) lit(box(0.07, 0.1, 0.07, sx, 2.56, 0.2));
+    else for (let k = 0; k < 5; k++) lit(box(0.07, 0.09, 0.07, -1 + k * 0.5, 2.13, 0.86));
     cast(box(2.5, 0.9, 1.1, 0, 0, 0.1));
-    dim(box(2.9, 0.2, 1.9, 0, 2.3, 0.05), color);
-    dim(box(2.5, 0.92, 1.2, 0, 0, 0.1), CREAM);
+    dim(box(2.5, 0.92, 1.2, 0, 0, 0.1), board);
+    dim(lettered(1.55, 0.306, fruitBoard(style % 3), 0, round ? 0.73 : 0.45, 0.704), 0xffffff);
+    for (let k = 0; k < 4; k++) dim(new THREE.IcosahedronGeometry(0.3, 0).scale(1, 0.62, 1.05).translate(-0.9 + k * 0.6, 1.02, 0.15), HEAPS[(k + style) % HEAPS.length]);
     block(1.35, 0.78, 2.6);
   };
 
-  /** A news and coffee kiosk, serving from local +z. */
-  const kiosk = (x, z, turn, color) => {
+  /** A paan and juice shop, open to local +z: a painted cabin with shelves inside, a counter and a board over the roof's edge. */
+  const kiosk = (x, z, turn, style) => {
     if (!put(x, z, turn, 1.9)) return;
+    const color = KIOSKS[style % KIOSKS.length], stripes = [STALLS[4], STALLS[1], STALLS[3]][style % 3].tones;
     city.spots.add({ kind: 'kiosk', x: at.x + cx, z: at.z + cz, yaw });
     add(box(2.75, 0.15, 2.35), 0x55524d);
-    add(box(2.5, 2.3, 2.1, 0, 0.15, 0), color);
-    add(box(1.95, 1.08, 0.03, 0, 1.11, 1.055), CREAM);
-    add(box(1.8, 0.96, 0.04, 0, 1.17, 1.065), GLASS);
+    add(box(2.5, 2.3, 1.35, 0, 0.15, -0.375), color);
+    // the front is hollow: a sill, two cheeks and a lintel round an opening 1.94 m wide
+    add(box(2.5, 0.93, 0.75, 0, 0.15, 0.675), color);
+    for (const sx of [-1.11, 1.11]) add(box(0.28, 1.05, 0.75, sx, 1.08, 0.675), color);
+    add(box(2.5, 0.32, 0.75, 0, 2.13, 0.675), color);
+    add(new THREE.PlaneGeometry(1.94, 1.05).translate(0, 1.605, 0.312), 0x5c7a74);
+    for (const y of [1.42, 1.76]) add(box(1.94, 0.03, 0.34, 0, y, 0.5), WOOD);
     add(box(2.15, 0.08, 0.42, 0, 1.08, 1.22), WOOD);
-    for (const sx of [-1.27, 1.27]) {
-      for (let row = 0; row < 3; row++) add(box(0.08, 0.04, 1.7, sx, 0.6 + row * 0.46, 0), IRON);
+    add(box(2.18, 0.72, 0.02, 0, 0.3, 1.05), DARKWOOD);
+    add(lettered(2.1, 0.656, MENU_BOARD, 0, 0.66, 1.073), 0xffffff);
+    add(box(2.0, 0.02, 0.02, 0, 2.11, 1.085), IRON); // what the strings of packets hang from
+    for (const s of [-1, 1]) {
+      for (const y of [0.6, 1.06]) add(box(0.08, 0.04, 1.7, s * 1.27, y, 0), IRON);
+      add(box(0.05, 0.02, 1.7, s * 1.28, 1.93, 0), IRON);
+      add(lettered(1.9, 0.277, SIDE_BOARD, 0, 0, 0.012).rotateY((s * Math.PI) / 2).translate(s * 1.25, 2.25, 0), 0xffffff);
     }
-    const goods = kioskWares(wareRng); // coffee, papers and chocolate on the counter, magazines in the racks
+    const goods = kioskWares(wareRng); // biscuits, paan, papers and juice on the counter, magazines and packets at the sides
     wares.push({ at: new THREE.Vector3(cx, 1.2, cz), levels: [move(goods.near), move(goods.far)] });
-    add(box(2.54, 0.28, 2.14, 0, 2.14, 0), CREAM);
-    add(box(3.1, 0.14, 2.9, 0, 2.45, 0.15), IRON);
-    add(box(2.2, 0.22, 1.8, 0, 2.59, 0), color);
-    add(new THREE.ConeGeometry(1.2, 0.42, 4).rotateY(Math.PI / 4).scale(1.1, 1, 0.9).translate(0, 3.02, 0), color);
-    lit(box(1.7, 0.06, 0.03, 0, 2.06, 1.09));
+    // a tin roof, its ribs drawn as stripes
+    add(box(3.1, 0.07, 2.9, 0, 2.45, 0.15), 0x5a6064);
+    for (let k = 0; k < 8; k++) add(new THREE.PlaneGeometry(0.16, 2.9).rotateX(-Math.PI / 2).translate(-1.36 + k * 0.389, 2.531, 0.15), 0x7a8084);
+    add(cloth(Array.from({ length: 10 }, (_, k) => flap([-1.55 + k * 0.31, 2.46, 1.61], [-1.24 + k * 0.31, 2.46, 1.61], 0.2, stripes[k % 2]))));
+    add(box(2.96, 0.5, 0.05, 0, 2.5, 1.55), IRON);
+    add(lettered(2.88, 0.45, shopBoard(style % 3), 0, 2.75, 1.588), 0xffffff);
+    for (const sx of [-1.1, 1.1]) add(new THREE.BoxGeometry(0.04, 0.04, 0.62).rotateX(-0.72).translate(sx, 2.73, 1.32), IRON);
+    lit(box(1.7, 0.04, 0.04, 0, 2.08, 0.9));
     cast(box(2.5, 2.45, 2.1));
     cast(box(3.1, 0.14, 2.9, 0, 2.45, 0.15));
     dim(box(2.5, 2.45, 2.1), color);
-    dim(box(3.1, 0.4, 2.9, 0, 2.45, 0.15), IRON);
+    dim(box(2.54, 0.3, 2.14), IRON);
+    dim(new THREE.PlaneGeometry(1.94, 1.05).translate(0, 1.605, 1.06), 0x2e3a38); // the opening, and what stands in it
+    for (let k = 0; k < 6; k++) dim(new THREE.PlaneGeometry(0.24, 0.3).translate(-0.76 + k * 0.305, 1.34 + (k % 2) * 0.36, 1.07), HEAPS[(k + style) % HEAPS.length]);
+    dim(box(2.15, 0.08, 0.42, 0, 1.08, 1.22), WOOD);
+    dim(lettered(2.1, 0.656, MENU_BOARD, 0, 0.66, 1.073), 0xffffff);
+    dim(cloth(Array.from({ length: 5 }, (_, k) => flap([-1.55 + k * 0.62, 2.46, 1.61], [-0.93 + k * 0.62, 2.46, 1.61], 0.24, stripes[k % 2]))));
+    dim(box(2.96, 0.5, 0.05, 0, 2.5, 1.55), IRON);
+    dim(lettered(2.88, 0.45, shopBoard(style % 3), 0, 2.75, 1.588), 0xffffff);
+    dim(box(3.1, 0.08, 2.9, 0, 2.45, 0.15), 0x6a7074);
+    dim(box(2.96, 0.5, 0.05, 0, 2.5, 1.55), SHOPS[style % 3][2]);
     block(1.38, 1.25, 2.85);
   };
 
@@ -412,14 +590,14 @@ function furnish(city, at, shared, seed) {
 
   const bollard = (x, z) => {
     if (!put(x, z, 0, 0.2)) return;
-    add(tube(0.11, 0.085, 0.86, 8), IRON);
-    add(tube(0.096, 0.094, 0.07, 8, 0.7), 0xc9b26a);
-    add(new THREE.SphereGeometry(0.095, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.86, 0), IRON);
+    add(tube(0.11, 0.085, 0.86, 7), IRON);
+    add(tube(0.096, 0.094, 0.07, 7, 0.7), 0xa8904c);
+    add(new THREE.SphereGeometry(0.095, 7, 2, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.86, 0), IRON);
     city.solids.post(at.x + cx, at.z + cz, 0.12, 0.95);
   };
 
-  // four quarters between the walkways: two hold a market, two a kiosk
-  let awning = seed % AWNINGS.length;
+  // four quarters between the walkways: two hold a market, two a paan shop
+  let style = seed % STALLS.length;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const inZ = sz < 0 ? 0 : Math.PI; // faces the walkway that runs along x
@@ -427,8 +605,8 @@ function furnish(city, at, shared, seed) {
       const tidy = (x, z, turn, len) => planter(sx * x, sz * z, turn, len);
       roundPlanter(sx * 14.5, sz * 14.5);
       if (sx * sz < 0) {
-        for (const x of [12.5, 18, 23.5]) stall(sx * x, sz * 23.5, inZ, AWNINGS[awning++ % AWNINGS.length]);
-        for (const z of [14, 18.6]) stall(sx * 24.5, sz * z, inX, AWNINGS[awning++ % AWNINGS.length]);
+        for (const x of [12.5, 18, 23.5]) stall(sx * x, sz * 23.5, inZ, style++);
+        for (const z of [14, 18.6]) stall(sx * 24.5, sz * z, inX, style++);
         tidy(8.4, 19.5, Math.PI / 2, 3);
         tidy(19, 8.4, 0, 3);
         bench(sx * 8.6, sz * 16.4, inX);
@@ -436,7 +614,7 @@ function furnish(city, at, shared, seed) {
         tree(sx * 28.3, sz * 9.5);
         tree(sx * 9.5, sz * 28.3);
       } else {
-        kiosk(sx * 21, sz * 21, Math.atan2(-sx, -sz), KIOSKS[(seed + (sx > 0 ? 1 : 0)) % KIOSKS.length]);
+        kiosk(sx * 21, sz * 21, Math.atan2(-sx, -sz), seed + (sx > 0 ? 1 : 0));
         tidy(8.4, 23, Math.PI / 2, 3.6);
         tidy(23, 8.4, 0, 3.6);
         tidy(28.2, 19.5, Math.PI / 2, 3);
@@ -474,16 +652,21 @@ function furnish(city, at, shared, seed) {
       mesh.receiveShadow = true;
       detail.addLevel(mesh, level * WARES_FAR, 0.05);
     });
-    near.add(detail);
+    near.add(ranged(detail));
   }
 
   const lod = new THREE.LOD();
   lod.position.set(at.x, 0, at.z);
   lod.addLevel(near, 0);
-  lod.addLevel(new THREE.Mesh(mergeGeometries(simple, false), stuff), FAR, 0.05);
+  const plain = mergeGeometries(simple, false);
+  for (const [from, shape] of [[FAR, 'near'], [LEAFY, 'mid']]) {
+    const level = new THREE.Group().add(new THREE.Mesh(plain, stuff));
+    if (crowns.length) level.add(instances(kit.species[0][shape], kit.species[0].leaf, crowns));
+    lod.addLevel(level, from, 0.05);
+  }
   lod.addLevel(new THREE.Object3D(), GONE, 0.05);
   city.group.add(lod);
-  return lod;
+  return ranged(lod);
 }
 
 /**
@@ -494,7 +677,7 @@ export function buildPlazas(city) {
   const shared = {
     kit: treeKit(),
     shrub: shrubGeometry(),
-    solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }),
+    solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, map: canvasTexture(...SHEET, drawBoards) }),
     ware: makeWareMaterial(),
     proxy: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), // only the sun sees it
   };

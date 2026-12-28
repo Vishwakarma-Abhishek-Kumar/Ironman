@@ -1,4 +1,5 @@
 /** Keyboard, mouse (pointer lock or drag), and touch input. */
+const NO_TURN = [0, 0];
 export class Input {
   constructor(canvas, touchRoot) {
     this.canvas = canvas;
@@ -11,16 +12,19 @@ export class Input {
     this.altPressed = false;
     this.locked = false;
     this.lockFailed = false;
+    this.asking = 0; // tries left at taking the mouse
     this.fireTap = false;
     this.mouseNX = 0; this.mouseNY = 0; this.mouseInside = false;
     this.enabled = false;
     this.isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches;
-    this.t = { mx: 0, my: 0, up: false, down: false, boost: false, fire: false, missile: false, roll: false };
+    this.t = { mx: 0, my: 0, up: false, down: false, boost: false, fire: false, missile: false, roll: false, steer: 0, gas: false, brake: false, hand: false, horn: false };
     this.onLockChange = null;
 
     window.addEventListener('keydown', (e) => {
-      // Alt is held to drift, so the browser must not act on it with another key either
-      if (this.enabled && (e.altKey || ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code))) e.preventDefault();
+      // Alt is held to drift and Ctrl to come down, so the browser must not act on them with another
+      // key either: Ctrl+S would save the page. Reloading with Ctrl+R stays the browser's.
+      if (this.enabled && (e.altKey || (e.ctrlKey && e.code !== 'KeyR') || ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code))) e.preventDefault();
+      if (this.enabled) this.keys.add(e.code); // a key still held after a pause goes on counting
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
@@ -44,19 +48,25 @@ export class Input {
       if (e.button === 0) this.mouseFire = false;
       if (e.button === 2) this.mouseAlt = false;
     });
-    // Without pointer lock the cursor position steers (flight-sim style).
+    // Moving the mouse turns the view whether or not the browser has handed the pointer over. Without it
+    // the cursor stops at the window's edge, so resting it there goes on turning: see edgeTurn.
     window.addEventListener('mousemove', (e) => {
       this.mouseNX = (e.clientX / innerWidth) * 2 - 1;
       this.mouseNY = (e.clientY / innerHeight) * 2 - 1;
       this.mouseInside = true;
       if (!this.enabled) return;
-      if (this.locked) { this.lookX += e.movementX; this.lookY += e.movementY; }
+      if (this.isTouch) return;
+      // now and then a browser reports one leap across the screen as the pointer is taken or given back
+      if (Math.abs(e.movementX) > innerWidth * 0.4 || Math.abs(e.movementY) > innerHeight * 0.4) return;
+      this.lookX += e.movementX; this.lookY += e.movementY;
+      this.moved = true;
     });
     document.addEventListener('mouseleave', () => { this.mouseInside = false; });
-    document.addEventListener('pointerlockerror', () => { this.lockFailed = true; });
+    document.addEventListener('pointerlockerror', () => this.refused());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
+      if (this.locked) { this.asking = 0; this.lockFailed = false; }
       if (this.onLockChange) this.onLockChange(this.locked);
     });
 
@@ -65,12 +75,23 @@ export class Input {
 
   requestLock() {
     if (this.isTouch || !this.canvas.requestPointerLock) return;
+    this.asking = 8;
+    this.ask();
+  }
+  ask() {
     try {
       const p = this.canvas.requestPointerLock();
-      if (p && p.catch) p.catch(() => { this.lockFailed = true; });
-    } catch (_) { /* ignore */ }
+      if (p && p.catch) p.catch(() => {}); // refused() hears of it as well
+    } catch (_) { this.refused(); }
   }
-  exitLock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  /** For a second or so after Esc the browser will not give the mouse back: keep asking. */
+  refused() {
+    this.lockFailed = true;
+    clearTimeout(this.again);
+    if (this.asking > 0) this.asking--;
+    if (this.asking > 0) this.again = setTimeout(() => { if (this.enabled && !this.locked && this.asking > 0) this.ask(); }, 250);
+  }
+  exitLock() { this.asking = 0; clearTimeout(this.again); if (document.pointerLockElement) document.exitPointerLock(); }
 
   setupTouch(root) {
     const stick = root.querySelector('#stick');
@@ -104,15 +125,21 @@ export class Input {
       const t = e.changedTouches[0]; lookId = t.identifier; lx = t.clientX; ly = t.clientY; e.preventDefault();
     }, { passive: false });
 
+    const tray = root.querySelector('#powerTray'), opener = root.querySelector('#btnPowers');
+    opener.addEventListener('click', () => { tray.hidden = !tray.hidden; opener.ariaExpanded = !tray.hidden; opener.classList.toggle('on', !tray.hidden); });
     root.querySelectorAll('.tb').forEach((b) => {
-      const k = b.dataset.t;
+      const k = b.dataset.t, key = b.dataset.key;
+      if (!k && !key) return;
       b.addEventListener('touchstart', (e) => {
         e.preventDefault(); e.stopPropagation();
-        this.t[k] = true; b.classList.add('active');
+        if (k) this.t[k] = true;
+        if (key) { this.keys.add(key); this.pressed.add(key); } // the same as the key on a keyboard
+        if (k === 'beams') { this.mouseAlt = true; this.altPressed = true; }
+        b.classList.add('active');
         if (k === 'missile') this.pressed.add('TouchMissile');
         if (k === 'roll') this.pressed.add('TouchRoll');
       }, { passive: false });
-      const up = (e) => { e.preventDefault(); this.t[k] = false; b.classList.remove('active'); };
+      const up = (e) => { e.preventDefault(); if (k) this.t[k] = false; if (key) this.keys.delete(key); if (k === 'beams') this.mouseAlt = false; b.classList.remove('active'); };
       b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
     });
   }
@@ -125,8 +152,12 @@ export class Input {
   get vertical() { return (this.down('Space') || this.t.up ? 1 : 0) - (this.down('KeyC', 'ControlLeft', 'ControlRight') || this.t.down ? 1 : 0); }
   get boost() { return this.down('ShiftLeft', 'ShiftRight') || this.t.boost; }
   get fire() { return this.mouseFire || this.fireTap || this.t.fire; }
-  /** true when the cursor (not pointer lock) is steering */
-  get cursorSteer() { return this.enabled && !this.isTouch && !this.locked && this.mouseInside; }
+  /** How hard a free cursor resting at the window's edge turns the view, -1 to 1 each way: [across, down]. */
+  get edgeTurn() {
+    if (!this.enabled || this.isTouch || this.locked || !this.moved || !this.mouseInside) return NO_TURN;
+    const push = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.88) / 0.12;
+    return [push(this.mouseNX), push(this.mouseNY)];
+  }
   // keys 2 and A A / D D are read by the move modules; these two are the touch buttons
   get missile() { return this.hit('TouchMissile'); }
   get rollLeft() { return false; }
@@ -134,5 +165,5 @@ export class Input {
 
   takeLook() { const x = this.lookX, y = this.lookY; this.lookX = 0; this.lookY = 0; return [x, y]; }
   endFrame() { this.pressed.clear(); this.altPressed = false; this.fireTap = false; }
-  reset() { this.keys.clear(); this.pressed.clear(); this.lookX = this.lookY = 0; this.mouseFire = this.mouseAlt = this.fireTap = false; Object.keys(this.t).forEach((k) => (this.t[k] = typeof this.t[k] === 'number' ? 0 : false)); }
+  reset() { this.moved = false; this.keys.clear(); this.pressed.clear(); this.lookX = this.lookY = 0; this.mouseFire = this.mouseAlt = this.fireTap = false; Object.keys(this.t).forEach((k) => (this.t[k] = typeof this.t[k] === 'number' ? 0 : false)); }
 }

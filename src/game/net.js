@@ -113,8 +113,8 @@ export class Net {
     this.cords = add(new THREE.InstancedMesh(tube, steel, CORDS * 2)); // each with a peg at its end
 
     const $ = (id) => document.getElementById(id);
-    this.el = { warn: $('netWarn'), hold: $('netHold'), fill: $('netFill'), time: $('netTime'), arrest: $('arrest'), arrestTitle: $('arrestTitle'), arrestText: $('arrestText') };
-    this.el.hold.addEventListener('pointerdown', (e) => { e.preventDefault(); this.tug(); });
+    this.el = { touch: $('touch'), tear: $('netTear'), warn: $('netWarn'), hold: $('netHold'), fill: $('netFill'), time: $('netTime'), arrest: $('arrest'), arrestTitle: $('arrestTitle'), arrestText: $('arrestText') };
+    for (const el of [this.el.hold, this.el.tear]) el.addEventListener('pointerdown', (e) => { e.preventDefault(); this.tug(); });
     this.mark = new THREE.Vector3();
     this.pos = new THREE.Vector3();
     this.dir = new THREE.Vector3();
@@ -139,6 +139,7 @@ export class Net {
   get threat() { return this.phase === 'aim' ? this.muzzle(this.source, _a) : this.phase === 'fly' ? this.pos : null; }
 
   show(on) {
+    if ('hold' in on) this.el.touch.classList.toggle('netted', on.hold); // the touch buttons make way for TEAR
     for (const [name, visible] of Object.entries(on)) if (this.el[name].hidden === visible) this.el[name].hidden = !visible;
   }
 
@@ -259,7 +260,8 @@ export class Net {
       if (abilities.absorb(1) === 0) { // the ward burns it up
         fx.burst(this.pos, _c.setRGB(0.6, 2, 3.4), 40, 14, 0.5, 0.5);
         this.miss('NET BURNED UP');
-      } else this.snare();
+      } else if (this.game.driving.netted()) this.miss('NET SLID OFF THE CAR');
+      else this.snare();
       return;
     }
     if (this.gone > this.range + 45 || city.pointInside(this.pos, true)) {
@@ -302,7 +304,7 @@ export class Net {
     if (G.hud) G.hud.damageFlash();
   }
 
-  /** One tap of Space. */
+  /** One tap of Space, or of TEAR on a touch screen. */
   tug() {
     if (this.phase !== 'held') return;
     const G = this.game;

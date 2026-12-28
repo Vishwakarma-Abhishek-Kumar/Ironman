@@ -1,0 +1,11 @@
+{
+  "name": "VIKRANT",
+  "short_name": "VIKRANT",
+  "description": "Suit up as Vikrant and fly over a living Indian city.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070d1c",
+  "theme_color": "#070d1c",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

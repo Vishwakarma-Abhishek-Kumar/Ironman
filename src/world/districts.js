@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { boatTypes, foamWakeMaterial } from './boats.js';
+import { LEAN } from './lean.js';
+import { boatTypes, smallBoats, foamWakeMaterial } from './boats.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, glowColor } from '../core/util.js';
+import { Tiled } from './tiles.js';
+import { SIGHT } from './sight.js';
+import { treeKit } from './vegetation.js';
 
 // Landmarks and scenery that give each part of the city its own look: bridges over the river,
 // the old town's clock tower, the harbour, the stadium and boats.
@@ -14,15 +18,26 @@ export const matrix = (x, y, z, sx = 1, sy = 1, sz = 1, yaw = 0) =>
 const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 const basic = (color, k) => new THREE.MeshBasicMaterial({ color: glowColor(color, k) });
 
-/** One instanced mesh from [matrix, colour?] pairs. */
+const CELL = 208;
+/** Instanced meshes from [matrix, colour?] pairs: many copies over a long way go into one for each stretch, so that those out of view are left out. */
 function instances(parent, geometry, material, list, shadow = true) {
-  if (!list.length) return null;
+  if (!list.length) return;
+  const cells = new Map();
+  for (const it of list) {
+    const e = it[0].elements, key = `${Math.floor(e[12] / CELL)},${Math.floor(e[14] / CELL)}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(it);
+  }
+  const heavy = list.length * (geometry.index ?? geometry.attributes.position).count / 3 / cells.size > 250; // a draw is worth more than a few boxes
+  for (const part of heavy ? cells.values() : [list]) one(parent, geometry, material, part, shadow);
+}
+
+function one(parent, geometry, material, list, shadow) {
   const mesh = new THREE.InstancedMesh(geometry, material, list.length);
   list.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); if (c) mesh.setColorAt(i, c); });
   mesh.castShadow = mesh.receiveShadow = shadow;
   mesh.computeBoundingSphere();
   parent.add(mesh);
-  return mesh;
 }
 
 const unitBox = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -31,6 +46,7 @@ const block = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).t
 /** Concrete, stone or timber that has stood in the weather: blotches, run marks and a dark tide line. */
 function weathered(color, extra) {
   const material = std(color, extra);
+  material.surface = 4;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorn;')
@@ -102,101 +118,74 @@ export function buildDressing(parent, { containers, helipads }) {
   instances(parent, mark, basic(0xffd24a, 1.6), helipads.map((h) => [matrix(h.x, h.y + 0.32, h.z, h.r, 1, h.r)]), false);
 }
 
-/** Embankments, railings and suspension pylons where the streets cross the river. */
+// What crosses at line k: painted steel (0) and a plain concrete slab (1) by turns, brick arches (2) on every
+// third, and the tall bowstrings (3) on every seventh.
+const kindOf = (k) => (k % 3 === 0 && k % 7 ? 2 : k % 6 === 3 ? 2 : k % 7 === 0 ? 3 : k % 2);
+// The paint differs from one to the next: grey-green, blue-grey and red oxide steel, and so on.
+const TONES = [[[1, 1, 1], [0.8, 1, 1.45], [1.5, 0.74, 0.62]], [[1, 1, 1], [0.84, 0.9, 0.9], [1.14, 1, 0.86]], [[1, 1, 1], [0.84, 0.9, 0.95], [1.05, 1, 0.9]], [[1, 1, 1]]].map((list) => list.map((c) => new THREE.Color(...c)));
+
+/** Embankments, green banks and steps, and four kinds of road bridge where the streets cross the river. */
 export function buildBridges(parent, city, { minX, maxX, lines, road, rise }) {
-  const cx = (minX + maxX) / 2, span = maxX - minX;
+  const cx = (minX + maxX) / 2;
   const first = lines[0], last = lines[lines.length - 1];
 
-  const concrete = weathered(0x7b756b), stone = weathered(0x938b7d), girder = weathered(0x343a3f, { metalness: 0.45, roughness: 0.55 });
-  const bank = unitBox();
-  instances(parent, bank, concrete, [
-    [matrix(minX - 1, -3, (first + last) / 2, 2, 2.98, last - first)],
-    [matrix(maxX + 1, -3, (first + last) / 2, 2, 2.98, last - first)],
-  ]);
-  // river walls between the crossings: a stone coping and buttresses down into the water
-  const copings = [], buttresses = [];
+  const concrete = new THREE.Color(0x7b756b), stone = new THREE.Color(0x857d6e), edge = road / 2;
+  const walls = [minX - 1, maxX + 1].map((x) => [matrix(x, -3, (first + last) / 2, 2, 2.98, last - first), concrete]);
+  // river walls between the crossings: a stone coping, and buttresses where neither steps nor bank hide the wall
   for (let k = 0; k < lines.length - 1; k++) {
-    const z0 = lines[k] + road / 2, z1 = lines[k + 1] - road / 2;
+    const z0 = lines[k] + edge, z1 = lines[k + 1] - edge;
     for (const [x, s] of [[minX, -1], [maxX, 1]]) {
-      copings.push([matrix(x + s * 0.3, -0.02, (z0 + z1) / 2, 0.8, 0.45, z1 - z0)]);
-      for (let z = z0 + 4; z < z1; z += 8) buttresses.push([matrix(x - s * 0.15, -3, z, 0.5, 2.98, 1.1)]);
+      walls.push([matrix(x + s * 0.3, -0.02, (z0 + z1) / 2, 0.8, 0.45, z1 - z0), stone]);
+      for (const z of [z0 + 3, z1 - 3]) walls.push([matrix(x - s * 0.15, -3, z, 0.5, 2.98, 1.1), stone]);
     }
   }
-  instances(parent, bank, stone, copings);
-  instances(parent, bank, stone, buttresses, false);
+  instances(parent, unitBox(), weathered(0xffffff), walls);
 
-  // a strip along x whose top and bottom edges follow the arch
-  const beam = (top, bottom, z, depth) => {
-    const geo = new THREE.BoxGeometry(span, 1, depth, 40).translate(cx, 0, z);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) > 0 ? top(p.getX(i)) : bottom(p.getX(i)));
-    geo.computeVertexNormals();
-    return geo;
-  };
-  // Piers stand clear of the two boat lanes, 8 either side of the middle; girders only deepen over them.
-  const piers = [[-31, 4], [-18, 6], [0, 4], [18, 6], [31, 4]].map(([dx, reach]) => [cx + dx, reach]);
-  const haunch = (x) => piers.reduce((h, [px, reach]) => Math.max(h, 0.8 * Math.max(0, 1 - Math.abs(x - px) / reach) ** 2), 0);
-  const under = (x) => rise(x) - 0.7 - haunch(x);
-  const edge = road / 2;
-  const deck = [beam((x) => rise(x) - 0.04, (x) => rise(x) - 0.7, 0, road - 0.7)];
-  const girders = [], trim = [], stonework = [];
-  for (const z of [-edge + 0.45, -4, 4, edge - 0.45]) girders.push(beam((x) => rise(x) - 0.5, under, z, 0.45));
-  for (const s of [-1, 1]) {
-    // flanges and stiffeners on the outer girders
-    girders.push(beam((x) => under(x) + 0.14, (x) => under(x) - 0.04, s * (edge - 0.3), 0.55));
-    for (let x = minX + 3; x < maxX - 1; x += 2.6) girders.push(block(0.14, rise(x) - under(x) - 0.1, 0.16, x, (rise(x) + under(x)) / 2 - 0.03, s * (edge - 0.18)));
-    // cornice, parapet wall and coping; the metal hand rail sits above
-    trim.push(beam((x) => rise(x) + 0.02, (x) => rise(x) - 0.3, s * (edge - 0.1), 0.5));
-    deck.push(beam((x) => rise(x) + 0.68, (x) => rise(x) - 0.02, s * (edge - 0.22), 0.28));
-    trim.push(beam((x) => rise(x) + 0.82, (x) => rise(x) + 0.66, s * (edge - 0.22), 0.44));
-    for (let x = minX + 1; x <= maxX; x += 6) trim.push(block(0.6, 1.02, 0.52, x, rise(x) + 0.46, s * (edge - 0.22)));
-  }
-  for (const [px] of piers) {
-    const top = under(px) + 0.05, h = top + 3 - 0.45, long = road - 5;
-    stonework.push(block(3, h, long, px, -3 + h / 2, 0), block(3.8, 0.55, road - 1.6, px, top - 0.27, 0));
-    for (const s of [-1, 1]) stonework.push(new THREE.CylinderGeometry(1.5, 1.7, h, 14).translate(px, -3 + h / 2, s * long / 2));
-    stonework.push(block(4.2, 3, road - 3, px, -2.4, 0));
-  }
-  const atLines = lines.map((z) => [matrix(0, 0, z)]);
-  // Four silhouettes take turns, so neighbours never match; every sixth crossing is a suspension bridge.
-  let turn = 0;
-  const style = lines.map((z, k) => (k % 6 === 3 ? 4 : turn++ % 4));
-  // each kind has its own paint and stone to match
-  const tinted = (tones) => atLines.map(([m], i) => [m, new THREE.Color(...tones[style[i]])]);
-  const paint = tinted([[0.85, 1.1, 0.95], [1.05, 0.95, 0.85], [1, 1, 1.05], [1.4, 0.85, 0.7], [1, 1, 1]]);
-  const masonry = tinted([[0.86, 0.88, 0.9], [0.86, 0.76, 0.66], [0.74, 0.74, 0.74], [1, 0.98, 0.94], [1.05, 1.03, 1]]);
-  for (const [parts, material, list] of [[deck, concrete, atLines], [girders, girder, paint], [trim, stone, masonry], [stonework, concrete, masonry]]) {
-    instances(parent, mergeGeometries(parts, false), material, list);
-  }
-  // nothing over the lanes is lower than the trusses' overhead bracing
-  const metalwork = std(0xffffff, { vertexColors: true, roughness: 0.6, metalness: 0.35 });
-  const ashlar = std(0xffffff, { vertexColors: true, roughness: 0.95 });
-  superstructures({ cx, edge, rise, under, beam }).forEach((parts, n) => {
-    instances(parent, mergeGeometries(parts, false), n === 1 ? ashlar : metalwork, atLines.filter((_, k) => style[k] === n));
+  const piers = [-31, -18, 0, 18, 31].map((dx) => cx + dx);
+  const paint = weathered(0xffffff, { vertexColors: true });
+  bridgeKinds({ cx, half: (maxX - minX) / 2, edge, rise }).forEach((parts, n) => {
+    instances(parent, mergeGeometries(parts, false), paint, lines.map((z, k) => [matrix(0, 0, z), TONES[n][(k >> 1) % TONES[n].length], k]).filter(([, , k]) => kindOf(k) === n));
   });
 
-  const railing = std(0x3b4248, { metalness: 0.7, roughness: 0.45 });
-  const sides = lines.flatMap((z) => [-1, 1].map((s) => z + s * (road / 2 - 0.22)));
-  instances(parent, beam((x) => rise(x) + 1.15, (x) => rise(x) + 1.05, 0, 0.1), railing, sides.map((z) => [matrix(0, 0, z)]), false);
-  const posts = [];
-  for (const z of sides) for (let x = minX + 4; x < maxX; x += 2) posts.push([matrix(x, rise(x) + 0.7, z, 0.07, 0.4, 0.07)]);
-  instances(parent, bank, railing, posts, false);
-  // the gatehouse and lift towers are solid, and so is the walkway that ties the lift towers together
+  buildGhats(parent, city, paint, { minX, maxX, lines });
+  plantShores(parent, city, { minX, maxX, lines });
+
+  // the lenses of the bridges' own lamps burn just as the street lamps do
+  const lens = new THREE.MeshBasicMaterial();
+  lens.onBeforeRender = () => { if (city.lampMat) lens.color.copy(city.lampMat.color); };
+  const lenses = [];
+  city.bridgeLamps = [];
   lines.forEach((z, k) => {
-    if (style[k] !== 1 && style[k] !== 2) return;
-    for (const x of [cx - 18, cx + 18]) {
-      for (const s of [-1, 1]) {
-        const tz = z + s * (edge + 1.25);
-        const pointed = style[k] === 1; // a gatehouse wears a slate point, 12.9 up to 16.3
-        city.addBox(x - 1.4, x + 1.4, tz - 1.15, tz + 1.15, -3, pointed ? 16.3 : rise(cx) + 17.5, false, pointed ? { base: 12.9, rise: 3.4, ax: 1 / 1.7, az: 1 / 1.44 } : null);
+    for (const [dx, s] of LAMPS) {
+      const x = cx + dx, y = rise(x) + 1.2;
+      lenses.push([matrix(x, y + 5.42, z + s * (edge - 1.55), 0.3, 0.1, 0.75)]);
+      city.bridgeLamps.push([x, y + 5.42, z + s * (edge - 1.55)]);
+      city.solids.post(x, z + s * (edge - 0.2), 0.16, y + 5.7, y);
+    }
+    // the piers are solid, and so is the concrete that flares out over them
+    const kind = kindOf(k), [thick, reach] = [[0.8, 7.8], [0.85, 9.2], [1.6, edge - 1.5], [1.2, edge - 1.5]][kind];
+    for (const px of piers) {
+      if (kind) city.addBox(px - thick, px + thick, z - reach, z + reach, -3, rise(px) - 0.7, false).deck = true;
+      else {
+        for (const s of [-1, 1]) city.addBox(px - thick, px + thick, z + s * 7 - 0.8, z + s * 7 + 0.8, -3, rise(px) - 0.7, false).deck = true;
+        city.addBox(px - 0.75, px + 0.75, z - 9.5, z + 9.5, rise(px) - 1.15, rise(px) - 0.7, false).deck = true;
       }
-      if (style[k] === 2) city.addBox(x - 0.4, x + 0.4, z - edge, z + edge, rise(cx) + 15.6, rise(cx) + 16.8, false);
+      const low = Math.min(rise(px - 3), rise(px + 3));
+      if (kind === 2) city.addBox(px - 3, px + 3, z - edge, z + edge, low - 1.65, low - 0.6, false).deck = true;
+    }
+    if (kind !== 3) return;
+    // the bowstrings stand outside the rails: solid to fly into or land on, clear for whoever walks below
+    for (const x0 of BOWS) for (const s of [-1, 1]) {
+      const bz = z + s * (edge + 0.3), at = (u) => bow(rise, cx + x0, u);
+      for (let i = 0; i < 6; i++) {
+        const ends = [at(i / 6), at((i + 1) / 6)], y = ends.map((p) => p[1]).concat(i === 2 || i === 3 ? at(0.5)[1] : []);
+        city.addBox(ends[0][0], ends[1][0], bz - 0.3, bz + 0.3, Math.min(...y) - 0.35, Math.max(...y) + 0.35, false).over = true;
+      }
+      for (let i = 1; i < HANGERS; i++) { const [x, y] = at(i / HANGERS); city.solids.post(x, bz, 0.16, y, rise(x)); }
     }
   });
-  // the piers are solid
-  for (const z of lines) {
-    for (const [px] of piers) city.addBox(px - 1.6, px + 1.6, z - edge + 1.5, z + edge - 1.5, -3, under(px), false).deck = true;
-  }
+  instances(parent, new THREE.BoxGeometry(1, 1, 1), lens, lenses, false);
+
   // collision for the underside and edges; the surface itself comes from the arch's height
   for (const z of lines) {
     for (let x = minX; x < maxX - 0.1; x += 2) {
@@ -205,120 +194,351 @@ export function buildBridges(parent, city, { minX, maxX, lines, road, rise }) {
     }
   }
 
-  const steel = std(0xb0412f, { metalness: 0.55, roughness: 0.45 });
-  const pylons = [], cables = [], lamps = [], portals = [], footings = [];
+  // Every sixth crossing has a bastion at each corner, with a low capped pier on it. The waves part round
+  // their feet (see waves.js and water.js), so these keep to 32 from the middle and 4.6 by 3.4.
+  const bastions = [];
   lines.forEach((z, k) => {
     if (k % 6 !== 3) return;
-    for (const s of [-1, 1]) {
-      const pz = z + s * (road / 2 + 0.8);
-      for (const x of [minX + 8, maxX - 8]) {
-        pylons.push([matrix(x, -3, pz, 2.4, 47, 1.6)]);
-        lamps.push([matrix(x, 45, pz, 1.2, 1.2, 1.2)]);
-        city.addBox(x - 1.2, x + 1.2, pz - 0.8, pz + 0.8, 0, 44);
-        footings.push([matrix(x, -3, pz, 4.6, 3.3, 3.4)]);
-        city.addBox(x - 2.3, x + 2.3, pz - 1.7, pz + 1.7, -3, 0.3, false).deck = true;
-      }
-      // main cable sagging between the two towers
-      const n = 12;
-      for (let i = 0; i < n; i++) {
-        const at = (t) => [minX + 8 + (span - 16) * t, 12 + 32 * (2 * t - 1) ** 2];
-        const [x0, y0] = at(i / n), [x1, y1] = at((i + 1) / n);
-        const m = new THREE.Matrix4().compose(
-          new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, pz),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(y1 - y0, x1 - x0)),
-          new THREE.Vector3(Math.hypot(x1 - x0, y1 - y0), 0.35, 0.35));
-        cables.push([m]);
-        cables.push([matrix(x1, y1 / 2, pz, 0.12, y1, 0.12)]);
-      }
+    for (const s of [-1, 1]) for (const dx of [-32, 32]) {
+      const x = cx + dx, out = z + s * (edge + 0.8), top = rise(x) + 1.15;
+      bastions.push([matrix(x, rise(x), z, 1, 1, 1, s > 0 ? 0 : Math.PI)]);
+      city.addBox(x - 2.3, x + 2.3, out - 1.7, out + 1.7, -3, rise(x) - 0.7, false).deck = true;
+      const inner = z + s * edge, outer = out + s * 1.7, mid = z + s * (edge + 1.25);
+      city.addBox(x - 2.3, x + 2.3, Math.min(inner, outer), Math.max(inner, outer), -3, top, false);
+      city.addBox(x - 0.65, x + 0.65, mid - 0.65, mid + 0.65, top, top + 1.35, false).over = true;
     }
   });
-  // portal beams tying each pair of towers together above the road
-  lines.forEach((z, k) => {
-    if (k % 6 !== 3) return;
-    for (const x of [minX + 8, maxX - 8]) {
-      for (const y of [24, 40]) {
-        portals.push([matrix(x, y, z, 1.4, 1.8, road + 1.6)]);
-        city.addBox(x - 0.7, x + 0.7, z - road / 2, z + road / 2, y, y + 1.8, false);
-      }
-    }
-  });
-  instances(parent, bank, steel, pylons);
-  instances(parent, bank, steel, portals);
-  instances(parent, bank, concrete, footings);
-  instances(parent, new THREE.BoxGeometry(1, 1, 1), steel, cables, false);
-  instances(parent, new THREE.SphereGeometry(0.8, 8, 6), basic(0xffd9a0, 3), lamps, false);
+  instances(parent, mergeGeometries(bastion(edge), false), paint, bastions);
 }
 
-/** Parts of a through-truss, stone gatehouse, lift bridge and plate girder, all standing outside the road. */
-function superstructures({ cx, edge, rise, under, beam }) {
-  const truss = [], gate = [], lift = [], plate = [];
-  const GREEN = 0x2e3d37, GREY = 0x3b4147, OXIDE = 0x4a2e27, SLATE = 0x2a2f33, SLIT = 0x14181b;
-  const deck = rise(cx);
+// Between two crossings each wall has a flight of steps on one side of the middle and a green bank on the
+// other: which side is this, from the number of the gap and the way (1 or -1) from the wall to the water.
+const stepsAt = (gap, s) => ((gap * 5 + (s > 0 ? 0 : 3)) % 4 < 2 ? -1 : 1);
+const shortBank = (gap, s) => (gap + (s > 0 ? 1 : 0)) % 3 === 0; // room for a second flight beyond it
 
-  // through-truss: camel-backed sides, braced overhead well clear of the traffic
-  const high = [0, 6.4, 8.2, 9.1, 9.4, 9.1, 8.2, 6.4, 0];
-  const node = (i, s, up = 0) => [cx - 31 + i * 7.75, rise(cx - 31 + i * 7.75) + 0.1 + up, s * (edge + 0.45)];
-  const top = (i, s) => node(i, s, high[i]);
-  for (let i = 0; i < 8; i++) {
-    for (const s of [-1, 1]) {
-      truss.push(rod(node(i, s), node(i + 1, s), 0.5, GREEN), rod(top(i, s), top(i + 1, s), 0.55, GREEN));
-      if (i) truss.push(rod(node(i, s), top(i, s), 0.3, GREEN));
-      if (i && i < 7) truss.push(rod(i < 4 ? top(i, s) : node(i, s), i < 4 ? node(i + 1, s) : top(i + 1, s), 0.26, GREEN));
-    }
-    if (i) truss.push(rod(top(i, -1), top(i, 1), 0.3, GREEN));
-    if (i && i < 7) truss.push(rod(top(i, i % 2 ? -1 : 1), top(i + 1, i % 2 ? 1 : -1), 0.18, GREEN));
-  }
-
-  // two pairs of towers over the piers either side of the boat lanes
-  for (const x of [cx - 18, cx + 18]) {
-    const inward = x < cx ? 1 : -1;
-    for (const s of [-1, 1]) {
-      const z = s * (edge + 1.25);
-      for (const parts of [gate, lift]) parts.push(solid(block(3.8, 2.6, 4.2, x, -1.7, s * (edge + 0.4)), 0x4b463e));
-
-      // gatehouse: coursed stone, slit windows, a corbelled head and a slate roof
-      for (let k = 0; k < 10; k++) gate.push(solid(block(2.8, 1.24, 2.3, x, 0.22 + 1.24 * k, z), k % 2 ? 0x665d51 : 0x776d5f));
-      for (const y of [deck + 2.6, deck + 5.6]) gate.push(solid(block(0.45, 1.3, 2.34, x, y, z), SLIT), solid(block(2.84, 1.3, 0.45, x, y, z), SLIT));
-      gate.push(solid(block(3.2, 0.35, 2.5, x, deck + 0.2, z), 0x837969), solid(block(3.5, 0.9, 2.9, x, 12.45, z), 0x837969));
-      gate.push(solid(new THREE.ConeGeometry(2.4, 3.4, 4).rotateY(Math.PI / 4).scale(1, 1, 0.85).translate(x, 14.6, z), SLATE));
-
-      // lift bridge: braced steel legs, a sheave wheel on top, its counterweight and cables
-      const h = deck + 17, bay = (h + 0.5) / 6;
-      for (const dx of [-1.2, 1.2]) for (const dz of [-0.75, 0.75]) lift.push(rod([x + dx, -0.5, z + dz], [x + dx, h, z + dz], 0.28, GREY));
-      for (let k = 0; k < 6; k++) {
-        const y0 = k * bay - 0.5, y1 = y0 + bay, d = k % 2 ? 1.2 : -1.2;
-        for (const dz of [-0.75, 0.75]) lift.push(rod([x - d, y0, z + dz], [x + d, y1, z + dz], 0.14, GREY), rod([x - 1.2, y1, z + dz], [x + 1.2, y1, z + dz], 0.16, GREY));
-        for (const dx of [-1.2, 1.2]) lift.push(rod([x + dx, y1, z - 0.75], [x + dx, y1, z + 0.75], 0.16, GREY));
+/**
+ * Stepped stone fronts down to the water between the crossings, in one mesh. They are only for looking
+ * at: they start below the street, where nobody walks, and the wall behind them stays what is solid.
+ */
+function buildGhats(parent, city, paint, { minX, maxX, lines }) {
+  const parts = [], STEPS = 6, STONE = 0x8f8674, TREAD = 0x9c9482, OCHRE = 0x7c4a39, WHITE = 0xa8a293, DOME = 0x8a4a34, NICHE = 0x2b211b, GOLD = 0xb8620c;
+  for (let k = 0; k < lines.length - 1; k++) for (const [wall, s] of [[minX, 1], [maxX, -1]]) {
+    const middle = (lines[k] + lines[k + 1]) / 2, e = stepsAt(k, s), at = (i) => wall + s * i * 0.42, y = (i) => -0.42 - i * 0.18; // below the boots of a man skimming the water
+    // clear of the bastions, which reach 14.5 from their line
+    for (const [from, to] of shortBank(k, s) ? [[1.5, 35], [-35, -27]] : [[1.5, 35]]) {
+      const z0 = middle + Math.min(e * from, e * to), z1 = middle + Math.max(e * from, e * to);
+      for (let i = 0; i < STEPS; i++) {
+        const a = at(i), b = at(i + 1), h = y(i), foot = i === STEPS - 1 ? -2.2 : y(i + 1);
+        parts.push(quad(TREAD, [0, 1, 0], [a, h, z0], [b, h, z0], [b, h, z1], [a, h, z1]));
+        parts.push(quad(i % 2 ? OCHRE : STONE, [s, 0, 0], [b, h, z0], [b, foot, z0], [b, foot, z1], [b, h, z1]));
+        for (const [z, o] of [[z0, -1], [z1, 1]]) parts.push(quad(STONE, [0, 0, o], [a, h, z], [b, h, z], [b, -1.6, z], [a, -1.6, z]));
       }
-      lift.push(solid(block(3, 0.5, 2, x, h + 0.25, z), GREY));
-      lift.push(solid(new THREE.CylinderGeometry(1.15, 1.15, 0.4, 16).rotateX(Math.PI / 2).translate(x + inward * 0.6, h + 1.4, z), OXIDE));
-      lift.push(solid(block(1.9, 2.8, 1.1, x, deck + 9, z), OXIDE));
-      lift.push(rod([x - inward * 0.55, h + 1.4, z], [x - inward * 0.55, deck + 10.4, z], 0.12, SLATE));
-      lift.push(rod([x + inward * 1.75, h + 1.4, z], [x + inward * 1.75, deck + 0.6, s * (edge + 0.15)], 0.12, SLATE));
     }
-    // the lift towers are tied together high above the road
-    lift.push(solid(block(0.8, 1.1, edge * 2 + 1, x, deck + 16.2, 0), GREY));
-    lift.push(rod([x, deck + 13.6, -edge - 0.5], [x, deck + 13.6, edge + 0.5], 0.3, GREY));
-    for (let k = 0; k < 8; k++) {
-      const at = (j) => (edge + 0.5) * (j / 4 - 1);
-      lift.push(rod([x, deck + (k % 2 ? 15.8 : 13.6), at(k)], [x, deck + (k % 2 ? 13.6 : 15.8), at(k + 1)], 0.16, GREY));
+    // a landing stage breaks the flight, past the end of the moored boats
+    const mid = middle + e * 29.5;
+    parts.push(...pillar(oblong(3, 4, wall + s * 1.5, mid), -2.2, -0.4, [STONE]));
+    if ((k + (s > 0 ? 0 : 2)) % 4) continue;
+    // a small whitewashed shrine on the wall above it, an empty niche hung with marigolds
+    const x = wall - s * 0.1, front = x + s * 0.47;
+    parts.push(...pillar(oblong(1.1, 1.3, x, mid), 0, 0.5, [OCHRE, WHITE]), ...pillar(oblong(0.9, 1.05, x, mid), 0.5, 1.5, [WHITE]), ...pillar(oblong(1.1, 1.25, x, mid), 1.5, 1.62, [DOME]));
+    for (const [w, h0, h1] of [[0.8, 1.62, 1.9], [0.5, 1.9, 2.15], [0.2, 2.15, 2.45]]) parts.push(...pillar(oblong(w, w * 1.1, x, mid), h0, h1, [h0 > 2 ? DOME : WHITE]));
+    parts.push(quad(NICHE, [s, 0, 0], [front, 0.6, mid - 0.28], [front, 0.6, mid + 0.28], [front, 1.3, mid + 0.28], [front, 1.3, mid - 0.28]));
+    for (const e of [-1, 1]) parts.push(quad(GOLD, [s, 0, 0], [front + s * 0.02, 1.46, mid], [front + s * 0.02, 1.36, mid], [front + s * 0.02, 1.16, mid + e * 0.44], [front + s * 0.02, 1.46, mid + e * 0.48]));
+    city.solids.block(x, mid, 0, 0.55, 0.65, 2.2);
+  }
+  const ghats = new THREE.Mesh(mergeGeometries(parts, false), paint);
+  ghats.receiveShadow = true;
+  parent.add(ghats);
+}
+
+// ---- green banks ----
+// Two shapes of bank, 34 m long, each a curved spit of grass and mud with trees, shrubs and reeds on it. The
+// wall lies along x = 0 and the water towards +x. The grass stays under the boots of a man skimming the
+// water, as the steps do; only the trunks are solid. Nothing reaches the rowing boats' lane, 13 m out.
+const SHORES = [
+  { wide: (t) => 1.6 + 7 * (1 - t * t) * (1 + 0.16 * Math.sin(t * 7 + 1)), trees: [[4.4, -5.5, 0.8, 0], [3.9, 6.5, 0.66, 0]] },
+  { wide: (t) => 1.6 + 6 * (1 - t * t) * (1 + 0.34 * Math.sin(t * 4.6 - 0.7)), trees: [[4.2, 7, 0.76, 0], [3.3, -4, 0.62, 1]] },
+];
+
+/** One bank for one distance: 0 close by, 1 from across the river, 2 a few pixels high. Coloured by the vertex. */
+function shoreGeometry({ wide, trees }, level, kit, seed) {
+  const rng = mulberry32(seed), pos = [], nor = [], col = [], c = new THREE.Color(), d = new THREE.Color();
+  const TOP = 0x5f7734, TURF = 0x6c8040, MUD = 0x5d5138, WET = 0x37352a;
+  // the ground: [how far out, height, colour] from the wall down into the water
+  const section = level < 2 ? [[0, -0.45, TOP], [0.5, -0.56, TURF], [0.84, -0.86, TOP], [1, -1.17, MUD], [1.16, -1.9, WET]] : [[0, -0.45, TOP], [0.84, -0.8, TURF], [1.1, -1.7, MUD]];
+  const n = [14, 10, 5][level], rows = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (i / n) * 2 - 1, w = wide(t);
+    rows.push(section.map(([out, y, hex]) => ({ p: [w * out, y, t * 17], c: c.set(hex).multiplyScalar(0.82 + 0.36 * rng()).toArray() })));
+  }
+  const add = (v, normal, colour) => { pos.push(...v); nor.push(...normal); col.push(...colour); };
+  for (let i = 0; i < n; i++) for (let j = 0; j < section.length - 1; j++) {
+    const a = rows[i][j], b = rows[i][j + 1], e = rows[i + 1][j + 1], f = rows[i + 1][j], lean = j / section.length;
+    for (const v of [a, f, e, a, e, b]) add(v.p, [lean * 0.6, 1 - 0.3 * lean, 0], v.c);
+  }
+  /** Where t along the bank and a share of its width out is. */
+  const spot = (t, out) => [wide(t) * out, out < 0.84 ? -0.45 - 0.4 * out : -0.86 - (out - 0.84) * 2.2, t * 17];
+  // shrubs: along the wall, where they show from the street, and in clumps down the bank
+  const shrub = (x, y, z, r, tall, hex) => {
+    const g = new THREE.IcosahedronGeometry(1, level ? 0 : 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const [a, b, e] = [p.getX(i), p.getY(i), p.getZ(i)], rough = 1 + 0.17 * Math.sin(a * 7.3 + x) * Math.cos(e * 6.1 + z) + 0.1 * Math.sin(b * 9 + e * 8);
+      add([x + a * r * rough, y + (b * 0.62 + 0.3) * tall * rough, z + e * r * rough], [a * 0.8, b * 0.8 + 0.35, e * 0.8], c.set(0x2c4220).lerp(d.set(hex), Math.min(1, Math.max(0, 0.5 + 0.55 * b))).multiplyScalar(0.88 + 0.24 * Math.abs(Math.sin(a * 31 + e * 17))).toArray());
+    }
+  };
+  const leaves = [0x6d8a3e, 0x5d7c3a, 0x809447, 0x547438];
+  for (let i = 0; i < 9; i++) {
+    const t = -0.86 + (i / 8) * 1.72 + (rng() - 0.5) * 0.12, r = 0.75 + rng() * 0.6, wall = i % 3 !== 1, tall = r * (1 + rng() * 0.35), [x, y, z] = spot(t, wall ? 0 : 0.45 + rng() * 0.35);
+    const hex = i === 4 ? 0x9c4878 : leaves[Math.floor(rng() * 4)]; // one of them in flower
+    if (level < 2 || i % 3 === 0) shrub(Math.max(x, r + 0.1), y, z, level === 2 ? r * 1.5 : r, tall, hex);
+  }
+  // reeds along the water's edge, in clumps that leave gaps to see the water through
+  if (level < 2) for (let i = 0; i < 9; i++) {
+    const t0 = -0.92 + (i / 8) * 1.84 + (rng() - 0.5) * 0.1, blades = level ? 6 : 16;
+    for (let k = 0; k < blades; k++) {
+      const [x, , z] = spot(Math.max(-1, Math.min(1, t0 + (rng() - 0.5) * 0.09)), 0.95 + rng() * 0.16), a = rng() * 6.283, h = 1.1 + rng() * 1.1, w = level ? 0.13 : 0.055, bend = h * (0.12 + 0.25 * rng());
+      const u = [Math.cos(a) * w, 0, Math.sin(a) * w], tip = [x - Math.sin(a) * bend, -1.3 + h, z + Math.cos(a) * bend], l = [x - u[0], -1.35, z - u[2]], r = [x + u[0], -1.35, z + u[2]];
+      const low = c.set(0x45562a).toArray(), high = d.set(k % 5 ? 0x8b9a4c : 0xa08a52).toArray();
+      for (const [p, q] of [[l, r], [r, l]]) { add(p, [0.3, 0.9, 0], low); add(q, [0.3, 0.9, 0], low); add(tip, [0.3, 0.9, 0], high); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, list] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
+  if (!level) return g;
+  // from here on the trees are part of the same shape, on plain stems
+  const parts = [g];
+  for (const [i, tree] of trees.entries()) {
+    parts.push(crownOf(kit, tree, i, level === 1 ? 'far' : 'speck'));
+    const stem = solid(new THREE.CylinderGeometry(0.2, 0.36, 4.6, 5, 1, true).translate(0, 2.3, 0), 0x544c43);
+    parts.push(stem.applyMatrix4(standing(tree, i)));
+  }
+  return mergeGeometries(parts, false);
+}
+const standing = ([x, z, s], i) => matrix(x, -0.75, z, s * 1.05, s, s * 1.05, 1 + i * 2.4);
+
+/** A crown from the city's own trees, set in its place on the bank and in its own green. */
+function crownOf(kit, tree, i, shape) {
+  const g = kit.species[tree[3]][shape].clone().applyMatrix4(standing(tree, i)), a = g.attributes.color, tint = kit.greens[tree[3]][i * 3];
+  for (let k = 0; k < a.count; k++) a.setXYZ(k, a.getX(k) * tint.r, a.getY(k) * tint.g, a.getZ(k) * tint.b);
+  if (shape !== 'near') g.deleteAttribute('uv');
+  return g;
+}
+
+/** The green banks, instanced: leafy near the player, one plain shape further off, and none past 1300 m. */
+function plantShores(parent, city, { minX, maxX, lines }) {
+  const kit = treeKit(), SIZE = 208, lots = SHORES.map(() => []);
+  const tints = [0xffffff, 0xf0f4e2, 0xf6ead0, 0xe2ecd8].map((c) => new THREE.Color(c));
+  for (let k = 0; k < lines.length - 1; k++) for (const [wall, s] of [[minX, 1], [maxX, -1]]) {
+    const short = shortBank(k, s), z = (lines[k] + lines[k + 1]) / 2 - stepsAt(k, s) * (short ? 13.7 : 18), long = short ? 0.75 : 0.99, out = 0.92 + ((k * 7 + s) % 5) * 0.035;
+    const n = Math.abs(Math.floor(z / SIZE)) % 2; // one shape to a tile, so that each tile is a single draw
+    lots[n].push({ x: wall, z, matrix: matrix(wall, 0, z, out, 1, long, s > 0 ? 0 : Math.PI), color: tints[(k * 3 + (s > 0 ? 0 : 1)) % 4] });
+    for (const [tx, tz, size] of SHORES[n].trees) city.solids.tree(wall + s * tx * out, z + s * tz * long, size);
+  }
+  const banks = SHORES.map((shore, n) => {
+    const near = (shape) => mergeGeometries(shore.trees.map((tree, i) => (shape === 'near' ? crownOf(kit, tree, i, shape) : kit.species[tree[3]].trunk.clone().applyMatrix4(standing(tree, i)))), false);
+    return new Tiled(parent, lots[n], [
+      { geometry: shoreGeometry(shore, 0, kit, 61 + n), material: kit.farMat, to: 90, shadow: true },
+      { geometry: near('near'), material: kit.species[0].leaf, to: 90, shadow: true },
+      { geometry: near('trunk'), material: kit.species[0].bark, to: 90, shadow: true },
+      { geometry: shoreGeometry(shore, 1, kit, 61 + n), material: kit.farMat, from: 90, to: 320, shadow: false },
+      { geometry: shoreGeometry(shore, 2, kit, 61 + n), material: kit.farMat, from: 320, to: 1300, join: 8 },
+    ], SIZE);
+  });
+  city.architecture.push(...banks); // which the city updates as the player goes
+}
+
+// Where along a bridge, and on which side, its lamps stand; they fall between the street lamps.
+const LAMPS = [[18, 1], [-18, -1]];
+const BOWS = [-17.4, 0.6], BOW = 16.8, HANGERS = 7; // where the bowstrings start, how far they reach, and their bays
+/** The middle of a bowstring's rib, u from 0 to 1 along it, for the one starting at x0. */
+const bow = (rise, x0, u) => [x0 + BOW * u, rise(x0 + BOW * u) + 0.45 + 16.4 * u * (1 - u)];
+
+const YELLOW = 0xa8740c, BLACK = 0x1e1d1b, LAMP = 0x4a4d4e;
+// each kind of bridge in colours of its own: rails and trim, its sides, its underside, its piers, and the kerb
+const LOOKS = [
+  { trim: 0x617269, side: 0x55665e, under: 0x39443f, pile: 0x6c6961, kerb: [0x97928a, BLACK] },
+  { trim: 0x77736b, side: 0x6c6962, under: 0x4f4d48, pile: 0x625f58, kerb: [YELLOW, BLACK] },
+  { trim: 0x887660, side: 0x7b4e3d, under: 0x54453a, pile: 0x6a5b4c, kerb: [0x8f897e, BLACK] },
+  { trim: 0x878c8d, side: 0x757a7b, under: 0x585c5e, pile: 0x6b6b67, kerb: [YELLOW, BLACK] },
+];
+
+/** An upright block of any plan, [x, z] points in order, without its underside. `hexes` are bands from the foot up. */
+function pillar(plan, y0, y1, hexes, grow = 1) {
+  const parts = [], h = (y1 - y0) / hexes.length, at = ([x, z], y) => { const k = 1 + ((grow - 1) * (y - y0)) / (y1 - y0); return [x * k, y, z * k]; };
+  const mid = plan.reduce(([a, b], [x, z]) => [a + x / plan.length, b + z / plan.length], [0, 0]);
+  hexes.forEach((hex, i) => plan.forEach((a, k) => {
+    const b = plan[(k + 1) % plan.length], lo = y0 + i * h, out = [a[0] + b[0] - 2 * mid[0], 0, a[1] + b[1] - 2 * mid[1]];
+    parts.push(quad(hex, out, at(a, lo), at(b, lo), at(b, lo + h), at(a, lo + h)));
+  }));
+  const lid = new THREE.BufferGeometry(), v = [];
+  for (let k = 1; k < plan.length - 1; k++) v.push(...at(plan[0], y1), ...at(plan[k + 1], y1), ...at(plan[k], y1));
+  // plans may run either way round; the lid always looks up
+  if (new THREE.Vector3(v[3] - v[0], 0, v[5] - v[2]).cross(new THREE.Vector3(v[6] - v[0], 0, v[8] - v[2])).y < 0) for (let i = 0; i < v.length; i += 9) for (let c = 0; c < 3; c++) [v[i + 3 + c], v[i + 6 + c]] = [v[i + 6 + c], v[i + 3 + c]];
+  lid.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  lid.computeVertexNormals();
+  parts.push(solid(lid, hexes[hexes.length - 1]));
+  return parts;
+}
+const oblong = (w, d, x = 0, z = 0) => [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]];
+
+/**
+ * Everything of a painted steel girder bridge, a concrete slab, a brick arch and a pair of bowstring arches,
+ * each in one piece for one line. The first two are slim, with open rails, so that the river shows past them.
+ * No soffit hangs lower over the boats, 4.8 to 11.2 either side of the middle, than 0.7 below the road.
+ */
+function bridgeKinds({ cx, half, edge, rise }) {
+  const kinds = [[], [], [], []], [steel, slab, arch, bows] = kinds, piers = [-31, -18, 0, 18, 31];
+  const steps = (from, to, n) => Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+  const joined = (...lists) => [...new Set(lists.flat().map((x) => Math.round(x * 1000) / 1000))].filter((x) => Math.abs(x) <= half).sort((a, b) => a - b);
+  const ramp = steps(half - 20, half, 7), along = joined(ramp, ramp.map((x) => -x));
+  // a sheet running along the bridge between two lines, each [y above the road, z] or a function of x giving that
+  const sheet = (parts, hex, out, xs, lo, hi) => {
+    const at = (x, p) => { const [y, z] = typeof p === 'function' ? p(x) : p; return [cx + x, rise(cx + x) + y, z]; };
+    for (let i = 0; i < xs.length - 1; i++) {
+      parts.push(quad(typeof hex === 'function' ? hex(i, xs[i]) : hex, out, at(xs[i], lo), at(xs[i + 1], lo), at(xs[i + 1], hi), at(xs[i], hi)));
+    }
+  };
+  const flank = (s) => [0, 0, s], UP = [0, 1, 0], DOWN = [0, -1, 0];
+  const post = (parts, hex, x, z, w, d, y0, y1) => { const y = rise(cx + x); for (const p of upright(hex, cx + x, z, w, d, y + y0, y + y1)) parts.push(p); };
+  const upright = (hex, x, z, w, d, y0, y1) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, k]) => (i
+    ? quad(hex, [i, 0, 0], [x + (i * w) / 2, y0, z - d / 2], [x + (i * w) / 2, y0, z + d / 2], [x + (i * w) / 2, y1, z + d / 2], [x + (i * w) / 2, y1, z - d / 2])
+    : quad(hex, [0, 0, k], [x - w / 2, y0, z + (k * d) / 2], [x + w / 2, y0, z + (k * d) / 2], [x + w / 2, y1, z + (k * d) / 2], [x - w / 2, y1, z + (k * d) / 2])));
+
+  // how far each kind reaches out past the road's edge
+  const face = [edge + 0.02, edge + 0.05, edge + 0.1, edge + 0.6], kerb = steps(-half, half, 40);
+  kinds.forEach((parts, n) => {
+    const { trim, side, under, kerb: bands } = LOOKS[n], slim = n < 2, thick = slim ? 0.055 : 0.15, low = slim ? 1.06 : 0.98;
+    for (const s of [-1, 1]) {
+      const rail = s * (edge - 0.3);
+      // a kerb in two colours, the footing of the railing behind it, and the hand rail on top
+      sheet(parts, (i) => bands[i % 2], flank(-s), kerb, [-0.06, s * (edge - 0.55)], [0.25, s * (edge - 0.55)]);
+      sheet(parts, side, UP, along, [0.25, s * (edge - 0.55)], [0.25, s * face[n]]);
+      for (const k of [-1, 1]) sheet(parts, trim, flank(k), along, [low, rail + k * thick], [1.15, rail + k * thick]);
+      sheet(parts, trim, UP, along, [1.15, rail - thick], [1.15, rail + thick]);
+      if (!slim) {
+        sheet(parts, under, DOWN, along, [0.98, rail - 0.15], [0.98, rail + 0.15]);
+        for (const x of [-27, -18, -9, 0, 9, 18, 27]) parts.push(...pillar(oblong(0.5, 0.46, cx + x, rail), rise(cx + x) + 0.2, rise(cx + x) + 1.27, [trim]));
+      }
+      // posts in the same two colours at both ends
+      for (const x of [0.45 - half, half - 0.45]) parts.push(...pillar(oblong(0.6, 0.6, cx + x, rail), -0.05, 1.35, [bands[1], bands[0], bands[1], bands[0]]));
+    }
+    for (const [x, s] of LAMPS) {
+      const y = rise(cx + x) + 1.2, z = s * (edge - 0.2);
+      parts.push(solid(new THREE.CylinderGeometry(0.045, 0.085, 5.5, 5, 1, true).translate(cx + x, y + 2.75, z), LAMP));
+      parts.push(rod([cx + x, y + 5.45, z], [cx + x, y + 5.6, z - s * 1], 0.06, LAMP), solid(block(0.34, 0.12, 0.85, cx + x, y + 5.55, z - s * 1.35), LAMP));
+    }
+  });
+
+  // railings: slender bars on the steel, rails between posts on the slab, piers of brick on the arches, bars on the bowstrings
+  for (const s of [-1, 1]) {
+    const rail = s * (edge - 0.3);
+    const bars = (parts, hex, heights, tall, thin) => { for (const y of heights) for (const k of [-1, 1]) sheet(parts, hex, flank(k), along, [y, rail + k * thin], [y + tall, rail + k * thin]); };
+    for (let x = 3 - half; x < half - 1; x += 3) post(steel, LOOKS[0].trim, x, rail, 0.09, 0.09, 0.25, 1.08);
+    bars(steel, LOOKS[0].trim, [0.5, 0.78], 0.05, 0.025);
+    for (let x = 2.5 - half; x < half - 1; x += 2.5) post(slab, LOOKS[1].trim, x, rail, 0.16, 0.14, 0.25, 1.08);
+    bars(slab, LOOKS[1].trim, [0.62], 0.1, 0.04);
+    for (let x = 1.5 - half; x < half - 1; x += 1.5) if (Math.abs(x / 9 - Math.round(x / 9)) > 0.04) post(arch, LOOKS[2].side, x, rail, 0.42, 0.2, 0.25, 0.98);
+    for (let x = 2 - half; x < half - 1; x += 2) post(bows, LOOKS[3].trim, x, rail, 0.2, 0.2, 0.25, 0.98);
+    bars(bows, LOOKS[3].trim, [0.42, 0.7], 0.12, 0.05);
+  }
+
+  // --- arches: the soffit comes down to each pier in a quarter of an ellipse
+  const feet = [[-31, -1, 3.5, 0.7], [-31, 1, 5, 1.1], [-18, -1, 5, 1.9], [-18, 1, 5, 1.9], [0, -1, 2.7, 1.9], [0, 1, 2.7, 1.9], [18, -1, 5, 1.9], [18, 1, 5, 1.9], [31, -1, 5, 1.1], [31, 1, 3.5, 0.7]];
+  const drop = (x) => feet.reduce((d, [px, side, reach, deep]) => {
+    const off = (x - px) * side - 1.5; // out from the pier's face
+    return off < -1.5 - 1e-6 || off >= reach ? d : Math.max(d, deep * (1 - Math.sqrt(1 - Math.min(1, 1 - Math.max(0, off) / reach) ** 2)));
+  }, 0);
+  const curve = joined(along, piers, feet.flatMap(([px, side, reach]) => [0, 12, 26, 42, 60, 90].map((a) => px + side * (1.5 + reach * (1 - Math.cos((a * Math.PI) / 180))))));
+  const soffit = (z, up = 0) => (x) => [-0.7 - drop(x) + up, z];
+  sheet(arch, LOOKS[2].under, DOWN, curve, soffit(-edge + 0.1), soffit(edge - 0.1));
+  const spans = [[-half, -32.5], [-29.5, -19.5], [-16.5, -1.5], [1.5, 16.5], [19.5, 29.5], [32.5, half]];
+  for (const s of [-1, 1]) {
+    sheet(arch, LOOKS[2].side, flank(s), curve, soffit(s * (edge - 0.1)), [-0.1, s * (edge - 0.1)]);
+    sheet(arch, LOOKS[2].trim, flank(s), along, [-0.14, s * face[0]], [0.25, s * face[0]]);
+    sheet(arch, LOOKS[2].under, DOWN, along, [-0.14, s * (edge - 0.1)], [-0.14, s * face[0]]);
+    // the ring stands a little proud of the wall above it
+    for (const [from, to] of spans) {
+      const xs = curve.filter((x) => x >= from - 1e-3 && x <= to + 1e-3);
+      sheet(arch, LOOKS[2].trim, flank(s), xs, soffit(s * (edge + 0.04)), soffit(s * (edge + 0.04), 0.42));
+      sheet(arch, LOOKS[2].under, DOWN, xs, soffit(s * (edge - 0.1)), soffit(s * (edge + 0.04)));
+    }
+    for (const x of piers) arch.push(...pillar(oblong(1.5, 0.5, cx + x, s * edge), rise(cx + x) - 0.75 - drop(x), rise(cx + x) + 0.3, [LOOKS[2].side]));
+  }
+
+  // --- painted steel: a thin deck on four plate girders set back in its shade
+  sheet(steel, LOOKS[0].under, DOWN, along, [-0.16, -face[0]], [-0.16, face[0]]);
+  for (const s of [-1, 1]) {
+    sheet(steel, LOOKS[0].side, flank(s), along, [-0.16, s * face[0]], [0.25, s * face[0]]);
+    for (const [z, hex] of [[10.2, LOOKS[0].side], [3.6, LOOKS[0].under]]) {
+      for (const k of [-1, 1]) sheet(steel, k > 0 ? hex : LOOKS[0].under, flank(s * k), along, [-0.68, s * z + s * k * 0.17], [-0.16, s * z + s * k * 0.17]);
+      sheet(steel, LOOKS[0].under, DOWN, along, [-0.68, s * z - 0.17], [-0.68, s * z + 0.17]);
     }
   }
 
+  // --- concrete slab: thin wings and sloping webs to a flat belly
+  sheet(slab, LOOKS[1].under, DOWN, along, [-0.64, -8], [-0.64, 8]);
   for (const s of [-1, 1]) {
-    // crenellated stone wall from tower to tower
-    gate.push(solid(block(33.2, 1.5, 0.4, cx, deck + 0.45, s * (edge + 0.25)), 0x665d51));
-    for (let x = cx - 15; x <= cx + 15; x += 3) gate.push(solid(block(1.3, 0.5, 0.45, x, deck + 1.45, s * (edge + 0.25)), 0x776d5f));
-    // deep riveted plate girder with flanges and stiffeners
-    plate.push(solid(beam((x) => rise(x) + 0.5, under, s * (edge + 0.24), 0.14), OXIDE));
-    plate.push(solid(beam((x) => rise(x) + 0.64, (x) => rise(x) + 0.46, s * (edge + 0.28), 0.34), OXIDE));
-    plate.push(solid(beam((x) => under(x) + 0.14, (x) => under(x) - 0.04, s * (edge + 0.28), 0.34), OXIDE));
-    for (let x = cx - 38; x < cx + 39; x += 2.4) {
-      const low = under(x), crown = rise(x) + 0.5;
-      plate.push(solid(block(0.18, crown - low, 0.12, x, (low + crown) / 2, s * (edge + 0.36)), 0x38221d));
-    }
+    sheet(slab, LOOKS[1].side, flank(s), along, [-0.17, s * face[1]], [0.25, s * face[1]]);
+    sheet(slab, LOOKS[1].under, DOWN, along, [-0.17, s * face[1]], [-0.32, s * 9.7]);
+    sheet(slab, LOOKS[1].side, [0, -0.2, s], along, [-0.64, s * 8], [-0.32, s * 9.7]);
   }
-  return [truss, gate, lift, plate];
+
+  // --- bowstrings: a slab on cross beams, hung from two low arches a side between the middle piers
+  sheet(bows, LOOKS[3].under, DOWN, along, [-0.45, 0.2 - edge], [-0.45, edge - 0.2]);
+  for (let x = -37.2; x < 38; x += 2.4) {
+    const y = rise(cx + x), z = edge - 0.2, foot = (i) => [[cx + x + i * 0.17, y - 0.69, -z], [cx + x + i * 0.17, y - 0.69, z]];
+    bows.push(quad(LOOKS[3].under, DOWN, foot(-1)[0], foot(1)[0], foot(1)[1], foot(-1)[1]));
+    for (const i of [-1, 1]) bows.push(quad(LOOKS[3].under, [i, 0, 0], ...foot(i), [cx + x + i * 0.17, y - 0.44, z], [cx + x + i * 0.17, y - 0.44, -z]));
+  }
+  for (const s of [-1, 1]) {
+    const z = s * (edge + 0.3);
+    sheet(bows, LOOKS[3].side, flank(s), along, [-0.7, s * face[3]], [0.25, s * face[3]]);
+    sheet(bows, LOOKS[3].under, DOWN, along, [-0.7, s * (edge - 0.2)], [-0.7, s * face[3]]);
+    sheet(bows, LOOKS[3].under, flank(-s), along, [-0.7, s * (edge - 0.2)], [-0.45, s * (edge - 0.2)]);
+    for (const x0 of BOWS) {
+      const n = 10, at = (i, up, dz) => {
+        const u = i / n, [x, y] = bow(rise, cx + x0, u), lean = Math.atan((16.4 / BOW) * (1 - 2 * u)), t = 0.3 + 0.08 * Math.abs(1 - 2 * u);
+        return [x - Math.sin(lean) * up * t, y + Math.cos(lean) * up * t, z + dz * 0.28];
+      };
+      for (let i = 0; i < n; i++) {
+        for (const k of [-1, 1]) {
+          bows.push(quad(LOOKS[3].trim, flank(k), at(i, -1, k), at(i + 1, -1, k), at(i + 1, 1, k), at(i, 1, k)));
+          bows.push(quad(k > 0 ? LOOKS[3].trim : LOOKS[3].under, [0, k, 0], at(i, k, -1), at(i + 1, k, -1), at(i + 1, k, 1), at(i, k, 1)));
+        }
+      }
+      for (let i = 1; i < HANGERS; i++) { const [x, y] = bow(rise, cx + x0, i / HANGERS); post(bows, LOOKS[3].trim, x - cx, z, 0.24, 0.3, 0.25, y - rise(x) - 0.2); }
+    }
+    for (const x of [-18, 0, 18]) bows.push(...pillar(oblong(1.5, 0.75, cx + x, z), rise(cx + x) + 0.2, rise(cx + x) + 1.45, [LOOKS[3].side]));
+  }
+
+  // --- piers on low footings: two round columns under the steel, a slim blade under the slab, walls under the arches
+  const round = (w, long) => [-1, 1].flatMap((s) => steps(0, Math.PI, 6).map((a) => [s * w * Math.cos(a), s * (long - w + w * Math.sin(a))]));
+  const blade = [[-0.8, -8], [0, -9.2], [0.8, -8], [0.8, 8], [0, 9.2], [-0.8, 8]];
+  const column = (s) => steps(0, Math.PI * 2, 8).slice(0, 8).map((a) => [0.72 * Math.cos(a), s * 7 + 0.72 * Math.sin(a)]);
+  const shift = (plan, x) => plan.map(([a, z]) => [cx + x + a, z]);
+  for (const x of piers) {
+    const y = rise(cx + x) - 0.7, spring = y - drop(x), put = (n, plan, y0, y1, hex = LOOKS[n].pile) => kinds[n].push(...pillar(plan, y0, y1, [hex]));
+    for (let n = 1; n < 4; n++) put(n, oblong(n === 1 ? 2.8 : 4.2, 21, cx + x, 0), -3, -1.45); // under water
+    for (const s of [-1, 1]) { put(0, oblong(2.8, 4, cx + x, s * 7), -3, -1.45); put(0, shift(column(s), x), -3, y - 0.4); }
+    put(0, oblong(1.4, 19, cx + x, 0), y - 0.45, y + 0.04);
+    put(1, shift(blade, x), -3, y + 0.09);
+    put(2, shift(round(1.5, 10.7), x), -3, spring + 0.03);
+    put(2, shift(round(1.66, 10.86), x), spring - 0.3, spring + 0.02, LOOKS[2].trim); // a string course where they spring
+    put(3, shift(round(1.1, 10.5), x), -3, y + 0.03);
+    put(3, oblong(2.4, 23.4, cx + x, 0), y - 0.45, y + 0.04, LOOKS[3].side);
+  }
+  return kinds;
+}
+
+/** An eight-sided bastion against the parapet, with a coping and a low capped pier. Its road level is y = 0. */
+function bastion(edge) {
+  const z = edge + 0.8, eight = (k) => [[-2.3, -0.9], [-1.4, -1.7], [1.4, -1.7], [2.3, -0.9], [2.3, 0.8], [1.4, 1.7], [-1.4, 1.7], [-2.3, 0.8]].map(([x, d]) => [x * k, d * k]);
+  const { trim, side, pile } = LOOKS[2], at = (parts) => parts.map((g) => g.translate(0, 0, z));
+  const plinth = (plan, y0, y1, hex) => pillar(plan.map(([x, d]) => [x, Math.max(d, -0.8)]), y0, y1, [hex]);
+  return [
+    ...at(pillar(eight(1), -4.5, -0.7, [pile])), ...at(plinth(eight(1), -0.7, 0.95, side)), ...at(plinth(eight(1.06), 0.95, 1.15, trim)),
+    ...[pillar(oblong(1.1, 1.1), 1.15, 1.95, [side]), pillar(oblong(1.3, 1.3), 1.95, 2.12, [trim]), pillar(oblong(1.1, 1.1), 2.12, 2.5, [trim], 0.3)].flat().map((g) => g.translate(0, 0, edge + 1.25)),
+  ];
 }
 
 export function buildClockTower(parent, city, x, z) {
@@ -523,8 +743,7 @@ function buildSeaWall(parent, { shore, half, jettyZ }) {
   instances(parent, new THREE.IcosahedronGeometry(1, 0), rock, rocks, false);
 }
 
-// The barge and the container ship get their own fittings over the plain hulls from boats.js.
-const BARGE = { cols: [-2.02, -0.68, 0.68, 2.02], width: 1.24, rows: [-2, 2.65], length: 4.4, tiers: 2, beam: 5.8, lower: 1.15, funnel: [-8.1, 0.28, 2.9] };
+// The container ship gets its own fittings over the plain hull from boats.js.
 const SHIP = { cols: [-2.1, -0.7, 0.7, 2.1], width: 1.3, rows: [-2.6, 1.35, 5.3], length: 3.75, tiers: 3, beam: 6.5, lower: 2.6, funnel: [-8.35, 0.55, 5] };
 
 /** A shipping container lying fore and aft: corrugated walls inside a darker frame, a roof if on top. */
@@ -632,9 +851,9 @@ export class Boats {
   constructor(parent, { shore, riverX, half }) {
     const rng = mulberry32(12);
     const types = boatTypes();
-    const paint = [0xf0efe9, 0x9c3128, 0x24507f, 0xd9a43a, 0x1f2d3f, 0x2f6b55].map((c) => new THREE.Color(c));
+    const paint = [0xb9b5aa, 0x9c3128, 0x24507f, 0xa87516, 0x1f2d3f, 0x2f6b55].map((c) => new THREE.Color(c));
     const workaday = [0x1f2d3f, 0x642e28, 0x2c463c, 0x34383e, 0x2b4257].map((c) => new THREE.Color(c));
-    for (const [type, layout] of [[types.river[1], BARGE], [types.sea[2], SHIP]]) {
+    for (const [type, layout] of [[types.sea[2], SHIP]]) {
       Object.assign(type, { fittings: cargoFittings(type.hull, layout), cargo: true });
     }
     // Boats keep to lanes, one speed and direction each, spaced along it, so they never collide.
@@ -648,8 +867,24 @@ export class Boats {
     for (const dir of [-1, 1]) lane(riverX + dir * 8, 5, 4 + rng() * 4, dir, () => 0.7 + rng() * 0.25);
     // the sea: out beyond the end of the pier, the jetty and the lighthouse
     for (let i = 0; i < 8; i++) lane(shore + 390 + i * 42, 3, 5 + rng() * 8, i % 2 ? 1 : -1, () => 1 + rng() * 2.4);
-    // the foam runs from the bow, at z = 8, back 80 metres
-    this.wake = new THREE.InstancedMesh(new THREE.PlaneGeometry(48, 80).rotateX(-Math.PI / 2).translate(0, 0, -32), foamWakeMaterial(), this.boats.length);
+    const large = this.boats.length;
+    // Rowing boats keep to the arches next to the banks, one lane each way, wide of the piers at 18 and 31.
+    // Others lie still between the bridges: out of all four lanes, or in rows along the steps.
+    const small = (kind, x, z, speed = 0, turn = speed < 0) => this.boats.push({ x, z, speed, turn, kind, scale: 1, river: true, small: true });
+    for (const dir of [-1, 1]) {
+      const pace = dir * (1 + rng() * 0.4), gap = (this.limit * 2) / 8;
+      for (let i = 0; i < 8; i++) small(0, riverX + dir * 24.5, -this.limit + 22 + i * gap + (dir > 0 ? gap / 2 : 0), pace);
+    }
+    const afloat = this.boats.length;
+    for (let k = -6; k < 7; k++) {
+      const z = k * 104 + 52, s = k % 2 ? 1 : -1; // half way between two bridges
+      small(k % 4 === 0 ? 2 : 0, riverX + s * 15.5, z - 16 + rng() * 10, 0, rng() < 0.5);
+      if (k % 4 === 0) small(0, riverX - s * 15.5, z - 28 + rng() * 6, 0, rng() < 0.5);
+      if (k % 3 === 0) small(0, riverX, z + 8 + rng() * 10, 0, rng() < 0.5);
+      for (const side of Math.abs(k) > 5 ? [] : k % 2 ? [-1] : [-1, 1]) for (let i = 0; i < 3; i++) small(i === 0 && k % 3 === 0 ? 2 : 1, riverX + side * 35.5, z + stepsAt(k + 14, -side) * (22 - i * 7.6) + rng() * 0.8, 0, rng() < 0.3);
+    }
+    // the foam runs from the bow, at z = 8, back 80 metres; what lies still has none
+    this.wake = new THREE.InstancedMesh(new THREE.PlaneGeometry(48, 80).rotateX(-Math.PI / 2).translate(0, 0, -32), foamWakeMaterial(), afloat);
     this.wake.frustumCulled = false;
     parent.add(this.wake);
     // one tinted hull and one set of fittings per kind of boat
@@ -658,7 +893,7 @@ export class Boats {
     this.fleet = [...types.river, ...types.sea].map((type, t) => {
       const river = t < types.river.length;
       // alternate kinds along the lanes
-      const members = this.boats.map((b, i) => ({ b, i })).filter(({ b, i }) => b.river === river && (river ? i % types.river.length === t : i % types.sea.length === t - types.river.length));
+      const members = this.boats.map((b, i) => ({ b, i })).filter(({ b, i }) => i < large && b.river === river && (river ? i % types.river.length === t : i % types.sea.length === t - types.river.length));
       const meshes = [new THREE.InstancedMesh(type.hull, hullMat, members.length), new THREE.InstancedMesh(type.fittings, fitMat, members.length)];
       const colours = type.cargo ? workaday : paint;
       members.forEach(({ i }, k) => meshes[0].setColorAt(k, colours[(i * 7) % colours.length]));
@@ -669,6 +904,15 @@ export class Boats {
       for (const { b } of members) Object.assign(b, { hw: Math.max(box.max.x, -box.min.x) * b.scale, hl: Math.max(box.max.z, -box.min.z) * b.scale, top: -1.2 + box.max.y * b.scale });
       return { members, meshes };
     });
+    const tints = [0xffffff, 0xe6d2b4, 0xcfe0d8, 0xe0c0b0].map((c) => new THREE.Color(c));
+    smallBoats().forEach((geometry, kind) => {
+      const members = this.boats.map((b, i) => ({ b, i })).filter(({ b }) => b.small && b.kind === kind);
+      const mesh = new THREE.InstancedMesh(geometry, fitMat, members.length);
+      members.forEach(({ b, i }, k) => { mesh.setColorAt(k, tints[i % 4]); Object.assign(b, { hw: kind ? 0.9 : 1.3, hl: 3.3, top: kind === 2 ? 0.8 : 0.15 }); });
+      mesh.frustumCulled = false; parent.add(mesh);
+      this.fleet.push({ members, meshes: [mesh] });
+    });
+    this.time = 0;
     this.update(0);
   }
 
@@ -678,17 +922,23 @@ export class Boats {
       .map((b) => ({ x: b.x, z: b.z, yaw: 0, hw: b.hw, hl: b.hl, y0: -1.5, y1: b.top }));
   }
 
-  update(dt) {
+  update(dt, focus) {
+    this.time += dt;
     this.boats.forEach((b, i) => {
       b.z += b.speed * dt;
       if (b.z > this.limit) b.z = -this.limit; else if (b.z < -this.limit) b.z = this.limit;
-      const m = matrix(b.x, -1.2, b.z, b.scale, b.scale, b.scale, b.speed > 0 ? 0 : Math.PI);
-      b.matrix = m;
-      this.wake.setMatrixAt(i, matrix(b.x, -1.05, b.z, b.scale, 1, b.scale, b.speed > 0 ? 0 : Math.PI));
+      const yaw = (b.small ? b.turn : b.speed <= 0) ? Math.PI : 0, bob = b.small ? 0.035 * Math.sin(this.time * 1.7 + i * 2.4) : 0;
+      b.matrix = matrix(b.x, -1.2 + bob, b.z, b.scale, b.scale, b.scale, yaw);
+      const foam = b.small ? 0.36 : b.scale; // a rowing boat is about a third as long
+      if (i < this.wake.count) this.wake.setMatrixAt(i, matrix(b.x, -1.05, b.z, foam, 1, foam, yaw));
     });
     for (const { members, meshes } of this.fleet) {
       members.forEach(({ b }, k) => { for (const mesh of meshes) mesh.setMatrixAt(k, b.matrix); });
-      for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+      // on Low a kind of boat is left out while all of it is far off: ships after a kilometre or so, rowing boats much sooner
+      const show = !LEAN.on || !focus || members.some(({ b }) => Math.hypot(b.x - focus.x, b.z - focus.z) < (b.small ? 320 : b.river ? 700 : 1100));
+      // their shadows reach as far as the ones round the player do
+      const seen = !focus || members.some(({ b }) => SIGHT.sees(b.x, 4, b.z, b.hl || 12) || Math.hypot(b.x - focus.x, b.z - focus.z) < 260);
+      for (const mesh of meshes) { mesh.visible = seen; mesh.layers[show ? 'enable' : 'disable'](0); mesh.instanceMatrix.needsUpdate = true; }
     }
     this.wake.instanceMatrix.needsUpdate = true;
   }

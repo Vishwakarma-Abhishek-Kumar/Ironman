@@ -2,7 +2,7 @@
 //   const m = await import('/tools/moves.js'); await m.check();
 // Nothing here ships: the build does not include tools/.
 
-async function setup() {
+async function setup(rate = 30) {
   const { game: g } = window.__sf;
   const { SUITS } = await import('/src/suits/suits.js');
   g.start('free', 'veteran', g.player.def || SUITS[0]);
@@ -12,7 +12,7 @@ async function setup() {
   const RIVER = -572; // open air over the water
   const out = {};
 
-  const frame = (n = 1) => { for (let i = 0; i < n; i++) { g.update(1 / 30); input.endFrame(); } };
+  const frame = (n = 1) => { for (let i = 0, k = Math.max(1, Math.round((n * rate) / 30)); i < k; i++) { g.update(1 / rate); input.endFrame(); } };
   const hold = (...codes) => codes.forEach((c) => input.keys.add(c));
   const free = () => { input.keys.clear(); input.mouseAlt = false; };
   const tap = (...codes) => {
@@ -42,14 +42,15 @@ async function setup() {
   return { g, P, city, input, foot, RIVER, out, frame, hold, free, tap, place, air, street, drone, sound, test };
 }
 
-export async function check() {
-  const { g, P, city, input, foot, RIVER, out, frame, hold, free, tap, place, air, street, drone, test } = await setup();
+/** `rate` is the frames a second to pretend: 12 checks that slow frames lose nothing. */
+export async function check(rate = 30) {
+  const { g, P, city, input, foot, RIVER, out, frame, hold, free, tap, place, air, street, drone, test } = await setup(rate);
 
   // a building face to the +x side of open ground, for the wall moves
   let wall = null;
   for (let z = 30; z < 400 && !wall; z += 7) {
     for (let x = 14; x < 300; x += 0.5) {
-      if (city.pointInside({ x, y: 14, z }) && !city.pointInside({ x: x - 3, y: 14, z })) { wall = { x, z }; break; }
+      if ([-3, 0, 3].every((o) => city.pointInside({ x, y: 14, z: z + o }) && !city.pointInside({ x: x - 3, y: 14, z: z + o }))) { wall = { x, z }; break; }
     }
   }
 
@@ -86,7 +87,7 @@ export async function check() {
     const began = !!g.maneuvers.drift; free(); frame(2); return began && P.speed > 55;
   });
   test('dash', () => { air(); tap('KeyB'); frame(3); return P.speed > 60; });
-  test('kneel', () => { place(0, foot + 10, 50); hold('KeyC'); input.pressed.add('KeyC'); frame(45); return P.grounded && Math.abs(P.pos.y - foot) < 0.5; });
+  test('kneel', () => { place(52, foot + 10, -42); hold('KeyC'); input.pressed.add('KeyC'); frame(45); return P.grounded && Math.abs(P.pos.y - foot) < 0.5; });
 
   test('focus', () => { air(); const e = drone(25); tap('Tab'); return g.melee.focus === e; });
   test('combo', () => { air(); const e = drone(7); hold('KeyJ'); frame(30); return !e.alive || e.hp < e.maxHp; });
@@ -135,7 +136,7 @@ export async function sheet() {
   const ctx = page.getContext('2d');
   const size = renderer.getSize(new (g.camOffset.constructor)()), was = { w: size.x, h: size.y, ratio: renderer.getPixelRatio() };
   const poses = [
-    ['hero landing', () => { place(0, foot + 10, 50); hold('KeyC'); input.pressed.add('KeyC'); frame(30); }],
+    ['hero landing', () => { place(52, foot + 10, -42); hold('KeyC'); input.pressed.add('KeyC'); frame(30); }],
     ['punch', () => { street(); frame(2); hold('KeyJ'); frame(5); }],
     ['knee', () => { air(); drone(8).hp = 500; hold('KeyJ', 'KeyS'); for (let i = 0; i < 45 && g.melee.move?.kind !== 'knee'; i++) frame(); frame(4); }],
     ['guard', () => { street(); frame(2); hold('KeyK'); frame(12); }],

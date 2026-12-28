@@ -9,24 +9,28 @@ const lineAt = (k) => -HALF + k * PITCH;
 
 // where the player is, where the camera is and what it looks at
 const SHOTS = {
-  hero: { player: [-0.6, 70, 103], yaw: 0, cam: [-1.6, 70.6, 108.4], look: [2.5, 71, 60], fov: 62 },
-  avenue: { player: [6, 1, 60], cam: [-7, 2.2, 76], look: [2, 14, -20], fov: 68 },
-  aerial: { player: [0, 210, 320], cam: [0, 215, 330], look: [0, 60, -60], fov: 65 },
-  river: { player: [lineAt(8) + 40, 26, 40], cam: [lineAt(8) + 75, 28, 90], look: [lineAt(8) + 30, 2, -60], fov: 65 },
-  harbour: { player: [HALF + 130, 30, 40], cam: [HALF + 110, 34, 110], look: [HALF + 260, 0, -40], fov: 65 },
-  outskirts: { player: [-HALF - 520, 1, 60], cam: [-HALF - 514, 3, 80], look: [-HALF - 520, 8, -10], fov: 68 },
-  vendor: { job: 'cart' },
-  works: { job: 'works' },
-  queue: { job: 'shelter' },
+  hero: { player: [22, 34, 96], yaw: 0.35, cam: [23.5, 35, 101.5], look: [9, 31, 60], fov: 62 },
+  rooftop: { player: [126, 17, -180], cam: [118, 18, -190], look: [40, 9, -262], fov: 70 },
+  street: { player: [-714, 1, 50], cam: [-713.8, 2.1, 47], look: [-718.5, 3.6, 0], fov: 64 },
+  metro: { player: [30, 1, -205], cam: [24, 3.2, -196], look: [2, 8.5, -250], fov: 66 },
+  aerial: { player: [0, 150, 330], cam: [0, 155, 340], look: [-40, 40, -60], fov: 62 },
+  market: { player: [70, 1, -64], cam: [69.5, 2.1, -62.5], look: [76.5, 1.5, -69.5], fov: 60 },
+  temple: { player: [-128, 1, -306], cam: [-122, 4, -302], look: [-156, 20, -364], fov: 66 },
+  river: { player: [lineAt(8) + 40, 20, 40], cam: [lineAt(8) + 75, 22, 90], look: [lineAt(8) + 30, 2, -60], fov: 65 },
+  bank: { player: [lineAt(8) + 90, 3, 30], cam: [lineAt(8) + 84, 3.4, 44], look: [lineAt(8) + 30, 3, -60], fov: 65 },
+  hill: { player: [-HALF - 520, 40, 60], cam: [-HALF - 514, 46, 80], look: [-HALF - 620, 30, -200], fov: 62 },
+  sunward: { player: [-300, 1, -40], cam: [-306, 2.6, -53], look: [-250, 12, -20], fov: 70 },
+  chai: { job: 'cart' },
+  crowd: { crowd: true },
   rider: { rider: true },
 };
 
 const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function run(prefix = 'shot', only) {
+export async function run(prefix = 'shot', only, { time = 'day', weather = 'clear' } = {}) {
   const { game: g, renderer } = window.__sf;
   const suit = g.player.def || (await import('/src/suits/suits.js')).SUITS[0];
-  if (g.settings.time !== 'day') { g.settings.time = 'day'; g.settings.weather = 'clear'; g.applyEnvironment(); await settle(4000); }
+  if (g.settings.time !== time || g.settings.weather !== weather) { g.settings.time = time; g.settings.weather = weather; g.applyEnvironment(); await settle(4000); }
   g.start('free', 'veteran', suit);
   g.applyQuality();
   const out = {};
@@ -57,6 +61,13 @@ async function take(g, renderer, file, shot) {
     cam = [R.x + fx * 6 + fz * 3, 2.4, R.z + fz * 6 - fx * 3];
     look = [R.x + fx * 1, 1, R.z + fz * 1];
   };
+  if (shot.crowd) { // the nearest shopper in the market street, among the others
+    player = [70, 1, -200.5]; cam = [70, 5, -200]; look = [70, 0, -204];
+    step(40);
+    const near = g.city.people.near.filter((p) => p.r < 0.5).sort((a, b) => Math.hypot(a.x - 70, a.z + 197) - Math.hypot(b.x - 70, b.z + 197))[0];
+    if (!near) return 'none found';
+    look = [near.x - 1, 1.15, near.z]; cam = [near.x + 2.8, 1.75, near.z + 2.4]; player = [near.x + 7, 1, near.z + 3]; fov = 54;
+  }
   if (shot.job || shot.rider) {
     player = [0, 1, 0]; cam = [0, 5, 0]; look = [0, 0, 0];
     step(4);
@@ -93,9 +104,10 @@ async function take(g, renderer, file, shot) {
   // the suit stays out of the pictures that are not about it
   g.player.model.root.visible = file.endsWith('-hero');
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  g.city.lights?.update(renderer, c);
   const t0 = performance.now();
-  renderer.render(g.scene, c);
-  g.finishFrame(); // the glow of High quality, as in play
+  if (g.settings.quality === 'ultra') { g.drawFrame(c); g.drawFrame(c); } else g.drawFrame(c); // the mirror needs the shadow map first
+  g.finishFrame(c); // the glow of High quality, as in play
   renderer.getContext().finish();
   const ms = performance.now() - t0;
   const { calls, triangles } = renderer.info.render;

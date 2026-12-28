@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { glowColor, rand } from '../core/util.js';
-import { HALF, PITCH } from '../world/city.js';
+import { HALF, PITCH, laneOf } from '../world/city.js';
 
 // S.H.I.E.L.D.: shoot passers-by or blow up vehicles and they come for you. Drones first, then
 // armoured trucks, then a gunship; the drones and trucks throw nets (net.js). Stay out of their sight
@@ -118,9 +118,11 @@ export class Shield {
       const axis = Math.random() < 0.5 ? 'x' : 'z';
       const across = axis === 'x' ? P.z : P.x, along = axis === 'x' ? P.x : P.z;
       const line = -HALF + Math.round((across + HALF) / PITCH) * PITCH;
+      if (axis === 'z' && line === 0) continue; // the metro's pillars are in the way
       const dir = Math.random() < 0.5 ? 1 : -1;
       const s = along - dir * rand(90, 150);
-      const x = axis === 'x' ? s : line, z = axis === 'x' ? line : s;
+      const lane = line + laneOf(axis, dir);
+      const x = axis === 'x' ? s : lane, z = axis === 'x' ? lane : s;
       if (!this.game.city.waterAt(x, z, 4)) return { axis, dir, x, z };
     }
     return null;

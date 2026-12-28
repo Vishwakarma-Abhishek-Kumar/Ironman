@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { glowColor, lerp } from '../core/util.js';
 import { loadRig } from '../armour/three/armour';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lightSuit } from './lighter.js';
 
 // The armour plates come from the ironman-suits models. They hang on the joint groups below,
 // so walking, flying and firing are driven by one skeleton for every suit.
@@ -121,18 +122,21 @@ function joints(rig, giant) {
 /** A plain float copy of a mesh's geometry, placed where the mesh sits in its group. */
 function baked(mesh) {
   mesh.updateMatrix();
-  const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+  const source = mesh.geometry, order = source.index, corners = order ? order.count : source.attributes.position.count;
   const geometry = new THREE.BufferGeometry();
   const flip = mesh.matrix.determinant() < 0; // a mirrored plate needs its triangles wound the other way
   for (const name in source.attributes) {
     const from = source.attributes[name], array = new Float32Array(from.count * from.itemSize);
-    for (let i = 0; i < from.count; i++) {
-      const at = flip ? i - (i % 3) + [0, 2, 1][i % 3] : i;
-      for (let c = 0; c < from.itemSize; c++) array[i * from.itemSize + c] = from.getComponent(at, c);
-    }
+    for (let i = 0; i < from.count; i++) for (let c = 0; c < from.itemSize; c++) array[i * from.itemSize + c] = from.getComponent(i, c);
     geometry.setAttribute(name, new THREE.BufferAttribute(array, from.itemSize));
   }
-  if (source !== mesh.geometry) source.dispose();
+  // triangles go on sharing their corners: told apart, there would be five times as many to work out in every frame
+  const index = new Uint32Array(corners);
+  for (let i = 0; i < corners; i++) {
+    const at = flip ? i - (i % 3) + [0, 2, 1][i % 3] : i;
+    index[i] = order ? order.getX(at) : at;
+  }
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
   return geometry.applyMatrix4(mesh.matrix);
 }
 
@@ -205,7 +209,7 @@ export function buildSuit(def) {
     legs.push({ side, n, hip, knee, ankle, boot });
   }
 
-  let rig = null, dead = false;
+  let rig = null, dead = false, fewer = null;
   const welded = []; // geometry this suit built for itself
   const soles = []; // points under the feet that must stay above the floor
   const point = new THREE.Vector3(), inRoot = new THREE.Matrix4();
@@ -277,7 +281,8 @@ export function buildSuit(def) {
         const a = mesh.geometry?.attributes.position;
         if (!a || mesh.name === 'frame' || mesh.material === mats.flame) continue;
         const m = toAnkle.clone().multiply(mesh.matrixWorld);
-        for (let i = 0; i < a.count; i += 6) points.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m));
+        const order = welded.includes(mesh.geometry) ? mesh.geometry.index : null; // corner by corner
+        for (let i = 0; i < (order || a).count; i += 6) points.push(new THREE.Vector3().fromBufferAttribute(a, order ? order.getX(i) : i).applyMatrix4(m));
       }
       const lowest = points.reduce((y, p) => Math.min(y, p.y), Infinity);
       soles.push([l.ankle, points.filter((p) => p.y < lowest + 0.09 * def.build.scale)]);
@@ -424,6 +429,9 @@ export function buildSuit(def) {
       }
       mats.flame.opacity = 0.45 + thrust * 0.25 + boost * 0.2;
     },
+    /** Fewer triangles, where that does not show: asked for in every frame, with whether it may. */
+    light(on) { if (rig && !dead && (on || fewer)) (fewer ||= lightSuit(root)).show(on); },
+    get lightness() { return fewer?.counts; },
     setFlamesVisible(v) { for (const f of flames) f.mesh.visible = v; },
     /** Gives the armour its own reflections, so its metal takes them instead of the sky's. */
     reflect(env, intensity) {
@@ -463,6 +471,7 @@ export function buildSuit(def) {
     },
     dispose() {
       dead = true;
+      fewer?.dispose();
       if (rig) disposeRig(rig);
       welded.forEach((g) => g.dispose());
       Object.values(mats).forEach((m) => m.dispose());

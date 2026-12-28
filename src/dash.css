@@ -1,0 +1,86 @@
+/* ---------- Driving: the dial, and the wheel and pedals on a touch screen ---------- */
+#hud.driving :is(.hud-br, #hudKeys), #touch.driving :is(.tbtns, .stick, .tpow), #hudKeys[hidden] ~ .dash-keys { display: none; }
+.dash-dial[hidden], .dash-touch[hidden], #touch.netted .dash-touch { display: none; }
+
+.dash-dial { --d: 188px; position: absolute; right: calc(24px + env(safe-area-inset-right, 0px)); bottom: calc(22px + var(--safe-b)); width: var(--d); }
+.dash-face { position: relative; height: var(--d); }
+.dash-face svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; }
+.df-back { fill: rgba(9,16,35,.84); stroke: var(--gold); stroke-width: 2.4; }
+.chased .df-back { stroke: var(--danger); }
+.df path { fill: none; stroke-linecap: butt; }
+.df-rev { stroke: rgba(158,186,232,.26); stroke-width: 5; }
+.df-rev.red { stroke: rgba(255,77,94,.55); }
+.df-lit { stroke: var(--accent); stroke-width: 5; }
+.df-lit.hot { stroke: #ff6473; }
+.df-thin { stroke: rgba(214,228,250,.6); stroke-width: 1.6; }
+.df-bold { stroke: #f2f7ff; stroke-width: 3; }
+.df text { fill: #dce8fb; font-size: 15px; font-weight: 600; text-anchor: middle; }
+.df-needle { transform: rotate(-135deg); will-change: transform; }
+.df-needle path { fill: #ff5a4d; stroke: rgba(9,16,35,.8); stroke-width: 1; }
+.dash-gear { position: absolute; left: 50%; top: 50%; width: 23%; height: 23%; margin: -11.5% 0 0 -11.5%; display: grid; place-items: center; border-radius: 50%; background: #16223f; border: 1.5px solid var(--gold); font-size: calc(var(--d) * .135); font-weight: 800; line-height: 1; color: #ffe9bb; text-shadow: none; }
+.dash-gear.back { background: #6a4410; color: #fff; }
+.dash-kmh { position: absolute; left: 0; right: 0; top: 67%; text-align: center; font-size: calc(var(--d) * .205); font-weight: 700; line-height: 1; letter-spacing: 0; color: #fff; }
+.dash-face small { position: absolute; left: 0; right: 0; top: 87%; text-align: center; font-size: max(8px, calc(var(--d) * .056)); line-height: 1; letter-spacing: .12em; color: #dce8fb; }
+
+.dash-state { margin-top: 5px; padding: 5px 10px 7px; background: rgba(9,16,35,.8); border: 1px solid var(--line-strong); border-radius: 8px; }
+.dash-name { display: block; font-size: 12px; line-height: 1.2; font-weight: 700; letter-spacing: .1em; text-align: center; text-transform: uppercase; white-space: nowrap; }
+.dash-bar { height: 5px; margin-top: 4px; background: rgba(255,255,255,.16); border-radius: 3px; overflow: hidden; }
+.dash-bar i { display: block; height: 100%; background: #45d98a; transform-origin: 0 50%; transition: transform .2s; }
+[data-state=worn] .dash-bar i { background: #ffb43d; }
+[data-state=bad] .dash-bar i { background: #ff4d5e; }
+[data-state=bad] { border-color: #ff4d5e; }
+.dash-ready { margin-top: 5px; text-align: center; font-size: 11px; background: rgba(9,16,35,.8); color: #b4c4de; }
+
+/* ---------- By touch: everything in --u, so it grows with the screen ---------- */
+.dash-touch { position: absolute; inset: 0; pointer-events: none; --u: clamp(.9px, min(.27vh, .13vw), 1.3px); --w: clamp(130px, 44vh, 220px); --r: calc(14px + env(safe-area-inset-right, 0px)); --b: calc(12px + var(--safe-b)); }
+.dash-touch > * { pointer-events: auto; touch-action: none; -webkit-touch-callout: none; }
+.dash-steer { position: absolute; left: 0; bottom: 0; width: 44%; height: 66%; }
+.dash-hub { position: absolute; left: calc(20px + env(safe-area-inset-left, 0px)); bottom: var(--b); width: var(--w); height: var(--w); border-radius: 50%; background: radial-gradient(circle, rgba(8,14,30,.36) 60%, rgba(8,14,30,.5) 70%, transparent 71%); pointer-events: none; }
+.dash-hub.bars { background: radial-gradient(circle, rgba(8,14,30,.5) 30%, transparent 71%); }
+.dash-wheel { display: block; width: 100%; height: 100%; stroke: none; overflow: visible; will-change: transform; opacity: .94; }
+.dash-steer.active .dash-wheel { opacity: 1; }
+
+.dash-ped { position: absolute; bottom: var(--b); width: calc(var(--u) * 84); font-weight: 800; color: #fff; text-shadow: 0 1px 2px #060b18, 0 0 5px #060b18; transform-origin: 50% 100%; transition: transform .07s; }
+.dash-ped i { position: absolute; inset: 0; border-radius: 14px; border: 2px solid #0b111f; box-shadow: inset 0 0 0 1.5px rgba(220,232,250,.6);
+  background: repeating-linear-gradient(180deg, transparent 0 9px, rgba(9,14,27,.85) 9px 14px) 50% 12px / 66% calc(100% - 50px) no-repeat, linear-gradient(180deg, #8d9ab2, #56627a 45%, #363f54); }
+.dash-ped i::after { content: ''; position: absolute; inset: 0; border-radius: 12px; background: rgba(233,194,122,.42); opacity: 0; transition: opacity .07s; }
+.dash-ped b { position: absolute; left: 0; right: 0; bottom: 8px; font-size: 15px; font-weight: 800; line-height: 1.05; letter-spacing: .06em; }
+.dash-ped small { display: block; font-size: 9.5px; letter-spacing: .06em; }
+.dash-ped.gas { right: var(--r); height: calc(var(--u) * 112); }
+.dash-ped.brake { right: calc(var(--r) + var(--u) * 92); height: calc(var(--u) * 88); }
+.dash-ped.active { transform: perspective(260px) rotateX(16deg) scale(.96); }
+.dash-ped.active i::after { opacity: 1; }
+
+#touch .dash-touch .tb { background: rgba(10,18,40,.72); }
+#touch .dash-touch .tb.active { background: rgba(190,146,70,.88); color: #fff; }
+#touch .dash-fire { right: calc(var(--r) + var(--u) * 5); bottom: calc(var(--b) + var(--u) * 112 + 8px); width: calc(var(--u) * 74); height: calc(var(--u) * 74); border: 2px solid var(--gold); color: #ffe9bb; font-size: 17px; font-style: italic; font-weight: 900; }
+#touch .dash-msl { right: calc(var(--r) + var(--u) * 105); bottom: calc(var(--b) + var(--u) * 88 + 10px); width: calc(var(--u) * 58); height: calc(var(--u) * 58); font-size: 13px; }
+.dash-msl svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.dash-msl circle { stroke: var(--amber); stroke-width: 3.4; stroke-linecap: butt; }
+#touch .dash-msl.empty { color: #9fb0cc; }
+#touch .dash-small { --s: max(48px, calc(var(--u) * 50)); right: calc(var(--r) + var(--u) * 188); width: var(--s); height: var(--s); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 9px; letter-spacing: 0; white-space: nowrap; }
+.dash-small svg { width: 19px; height: 19px; flex: none; }
+#touch .dash-small.hand { bottom: var(--b); }
+#touch .dash-small.horn { bottom: calc(var(--b) + var(--s) + 8px); }
+#touch .dash-small.out { bottom: calc(var(--b) + var(--s) * 2 + 16px); border-color: var(--gold); color: #ffe9bb; }
+
+.by-touch .dash-dial { --u: clamp(.9px, min(.27vh, .13vw), 1.3px); --d: calc(var(--u) * 112); right: auto; left: calc(50% + 34px); bottom: auto; top: calc(8px + env(safe-area-inset-top, 0px)); } /* up in the sky, clear of what he drives */
+.by-touch .dash-state { width: 80%; margin-inline: auto; }
+@media (orientation: landscape) { .by-touch .dash-name { display: none; } .by-touch .dash-bar { margin-top: 0; } }
+.by-touch .dash-state { margin-top: 3px; padding: 3px 8px 5px; }
+.by-touch .dash-name { font-size: 11px; }
+.by-touch .dash-ready { display: none; }
+.by-touch .df text { font-size: 17px; }
+
+/* the health bars and messages stand clear of the wheel and the dial */
+.by-touch #hud.driving .use-prompt { display: none; }
+.by-touch #hud.driving .hud-power { bottom: auto; top: 26%; }
+@media (min-width: 821px) and (orientation: landscape) { .by-touch .dash-dial { left: calc(50% + 104px); } } /* the clock stands in the middle here */
+@media (min-width: 821px) { .by-touch #hud.driving .hud-bl { top: calc(134px + env(safe-area-inset-top, 0px)); bottom: auto; } }
+@media (max-height: 520px) { .by-touch #hud.driving :is(.hud-suit, .hud-perk) { display: none; } }
+@media (orientation: portrait) {
+  .dash-touch { --w: min(35vw, 200px); }
+  .dash-hub { left: 8px; }
+  .by-touch .dash-dial { left: calc(50% - var(--d) / 2); top: auto; bottom: calc(24px + var(--safe-b) + var(--u) * 200); }
+}
+@media (prefers-reduced-motion: reduce) { .dash-ped, .dash-ped i::after, .dash-bar i { transition: none; } }

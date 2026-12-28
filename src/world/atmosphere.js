@@ -1,79 +1,54 @@
 import * as THREE from 'three';
 
-// Drifting steam and smoke columns: one instanced draw, animated entirely on the GPU.
+// Kites gliding in slow circles over the roofs: one instanced draw, moved entirely on the GPU.
 
-// x, y, z, height, width. Over 100 m tall is a fire far off: darker, thicker smoke.
-const COLUMNS = [
-  // street vents at crossings
-  [5, 0, -104, 26, 5], [-4, 0, -312, 34, 6], [108, 0, -208, 30, 6], [-108, 0, 0, 22, 5],
-  [100, 0, 104, 20, 4], [-212, 0, -520, 46, 9],
-  // tall plumes behind the near blocks
-  [-430, 40, -720, 230, 34], [330, 60, -940, 260, 40], [720, 30, -180, 200, 30], [-760, 30, 260, 210, 32],
-  // and among the blocks up the avenue
-  [-160, 30, -620, 210, 26], [180, 30, -1080, 280, 40],
-  // and out past the edge of town, where they stand clear against the sky
-  [-130, 20, -1650, 420, 60], [-1080, 20, -1150, 380, 55], [3100, 10, -1120, 430, 62],
-];
+const REACH = 420; // they keep within this many metres of the camera, so that there are always some about
+// x, z, height, how wide they circle, how many
+const FLOCKS = [[-150, -260, 118, 34, 4], [210, -330, 142, 46, 3], [330, 120, 104, 30, 3], [-300, 190, 130, 40, 4]];
 
-export function createSmoke(scene) {
-  const quad = new THREE.PlaneGeometry(1, 1);
+export function createBirds(scene) {
+  // half a wing, x out and -z forward: shoulder, wrist, tip; mirrored for the other, with a wedge of tail
+  const front = [0, 0, -0.25], back = [0, 0, 0.28], bend = [0.52, 0, -0.34], crook = [0.5, 0, 0.02], tip = [1.15, 0, 0.04];
+  const wing = [front, back, crook, front, crook, bend, bend, crook, tip];
+  const shape = [...wing.flat(), ...wing.flatMap(([x, y, z]) => [-x, y, z]), 0, 0, 0.18, -0.13, 0, 0.58, 0.13, 0, 0.58];
   const geo = new THREE.InstancedBufferGeometry();
-  geo.index = quad.index;
-  geo.setAttribute('position', quad.attributes.position);
-  const base = [], shape = [];
-  COLUMNS.forEach(([x, y, z, h, w], c) => {
-    const puffs = h > 100 ? 30 : 22;
-    for (let i = 0; i < puffs; i++) {
-      base.push(x, y, z);
-      shape.push(h, w, (i + Math.random() * 0.5) / puffs, c * 7.31 + i * 1.77);
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape), 3));
+  const base = [], turn = [];
+  FLOCKS.forEach(([x, z, h, r, n], f) => {
+    for (let i = 0; i < n; i++) {
+      base.push(x, h + i * 5.3, z);
+      turn.push(r * (0.75 + 0.22 * i), i * 1.9 + f * 2.3);
     }
   });
   geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(new Float32Array(base), 3));
-  geo.setAttribute('aShape', new THREE.InstancedBufferAttribute(new Float32Array(shape), 4));
+  geo.setAttribute('aTurn', new THREE.InstancedBufferAttribute(new Float32Array(turn), 2));
   geo.instanceCount = base.length / 3;
 
   const material = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
-    transparent: true,
-    depthWrite: false,
+    side: THREE.DoubleSide,
     fog: true,
     vertexShader: /* glsl */`
-      attribute vec3 aBase; attribute vec4 aShape;
+      attribute vec3 aBase; attribute vec2 aTurn;
       uniform float uTime;
-      varying vec2 vUv; varying float vAlpha; varying float vSeed; varying float vDark;
       #include <fog_pars_vertex>
       void main(){
-        float h = aShape.x, w = aShape.y;
-        float t = fract(aShape.z + uTime * 3.2 / (h + 20.0));
-        vec3 p = aBase + vec3(h * 0.45 * t * t, h * t, h * 0.12 * t * t);
-        p.x += sin(aShape.w + uTime * 0.4) * w * 0.3 * t;
-        p.z += cos(aShape.w * 1.7 + uTime * 0.3) * w * 0.3 * t;
-        vec4 mvPosition = viewMatrix * vec4(p, 1.0);
-        float size = w * (0.45 + 2.0 * t);
-        mvPosition.xy += position.xy * size;
+        float r = aTurn.x, a = uTime * 9.0 / r + aTurn.y; // nine metres a second, whatever the circle
+        float x = position.x, wide = abs(x);
+        // wings held in a shallow M, banked into the turn, with a few beats now and then
+        float beat = smoothstep(0.55, 0.95, sin(uTime * 0.5 + aTurn.y * 3.0)) * sin(uTime * 8.0 + aTurn.y);
+        float lift = min(wide, 0.52) * 0.3 - max(wide - 0.52, 0.0) * 0.12 + x * 0.3 + wide * wide * 0.3 * beat;
+        vec2 out2 = vec2(cos(a), sin(a)), ahead = vec2(- out2.y, out2.x);
+        vec2 at = cameraPosition.xz + mod(aBase.xz - cameraPosition.xz + ${REACH}.0, ${REACH * 2}.0) - ${REACH}.0;
+        at += out2 * (r + x) - ahead * position.z;
+        vec4 mvPosition = viewMatrix * vec4(at.x, aBase.y + lift + 2.0 * sin(a * 0.7), at.y, 1.0);
         gl_Position = projectionMatrix * mvPosition;
-        vUv = position.xy * 2.0;
-        vSeed = aShape.w;
-        vDark = step(100.0, h);
-        // fades in at the vent, out at the top, and away when the camera is inside it
-        vAlpha = smoothstep(0.0, 0.1, t) * (1.0 - t) * smoothstep(size * 0.4, size * 1.6, -mvPosition.z);
         #include <fog_vertex>
-        #ifdef USE_FOG
-          vFogRay *= mix(1.0, 0.6, vDark); // far fires stay readable through the haze
-        #endif
       }`,
     fragmentShader: /* glsl */`
-      varying vec2 vUv; varying float vAlpha; varying float vSeed; varying float vDark;
       #include <fog_pars_fragment>
       void main(){
-        float lump = sin(vUv.x * 4.3 + vSeed) * sin(vUv.y * 3.7 - vSeed * 1.3) * 0.22;
-        float a = smoothstep(1.0, 0.15, length(vUv) + lump) * vAlpha * mix(0.4, 0.66, vDark);
-        if (a < 0.004) discard;
-        // a little warm on the sunward side, cool underneath
-        float lit = clamp(0.55 + 0.45 * dot(vUv, vec2(-0.6, 0.8)), 0.0, 1.0);
-        vec3 shade = mix(vec3(0.46, 0.50, 0.59), vec3(0.23, 0.24, 0.27), vDark);
-        vec3 sunny = mix(vec3(0.95, 0.89, 0.82), vec3(0.60, 0.57, 0.55), vDark);
-        gl_FragColor = vec4(mix(shade, sunny, lit), a);
+        gl_FragColor = vec4(0.2, 0.17, 0.16, 1.0); // a screen colour, as the haze is
         #include <fog_fragment>
       }`,
   });

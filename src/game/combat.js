@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { segPointDist, rand, glowColor, damp } from '../core/util.js';
-import { HALF, PITCH, N, CORE, deckAt } from '../world/city.js';
+import { HALF, PITCH, N, CORE, deckAt, laneOf } from '../world/city.js';
 import { MachineKit, animate } from './machines.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MISSILE_FORCE } from './wrecks.js';
@@ -150,7 +150,7 @@ export class Projectiles {
         p.pos.copy(struck.point);
         dead = true; impact = true;
         fx.blood(struck.point, p.dir, Math.max(0, struck.who.atY));
-        this.audio.hit();
+        this.audio.from(struck.point, () => this.audio.hit());
         if (p.splash) this.explode(p, enemies);
         if (this.onCivilian) this.onCivilian(1, struck.point);
       }
@@ -216,7 +216,7 @@ export class Projectiles {
 
   explode(p, enemies) {
     this.fx.explosion(p.pos, 1.9);
-    this.audio.boom(1.3);
+    this.audio.from(p.pos, () => this.audio.boom(1.3), 90);
     this.city?.splash(p.pos, Math.min(1.1, p.splash / 13));
     if (this.onBlast) this.onBlast(p.pos, p.splash);
     if (p.owner === 'player') this.wrecks?.blast(p.pos, p.splash * 0.6, p.splash > 10 ? MISSILE_FORCE : MISSILE_FORCE * 0.45);
@@ -303,7 +303,7 @@ export class Enemies {
     const line = -HALF + k * PITCH;
     const axis = Math.random() < 0.5 ? 'x' : 'z';
     const s = -HALF + PITCH * (N / 2 - reach + Math.floor(Math.random() * reach * 2)) + PITCH / 2;
-    if (axis === 'x') g.position.set(s, 0, line); else g.position.set(line, 0, s);
+    if (axis === 'x') g.position.set(s, 0, line); else g.position.set(line || PITCH, 0, s); // the metro's pillars stand down the street at x = 0
     const hp = 90 * diff.hp;
     return this.add({
       type: 'crawler', ...parts, radius: 4, hp, maxHp: hp, fireCd: rand(2, 4), dmg: 10, score: 250, target: true,
@@ -321,23 +321,28 @@ export class Enemies {
   /** Keeps to the street grid, turning toward the suit at each junction, and pulls up in range. */
   drive(e, dt, P, city) {
     const along = e.axis === 'x' ? 'x' : 'z', across = along === 'x' ? 'z' : 'x';
+    const line = -HALF + Math.round((e.pos[across] + HALF) / PITCH) * PITCH;
     if (Math.hypot(P.x - e.pos.x, P.z - e.pos.z) > 32) {
       const from = e.pos[along], to = from + e.dir * e.moveSpeed * dt;
       const k0 = Math.floor((from + HALF) / PITCH), k1 = Math.floor((to + HALF) / PITCH);
       e.pos[along] = to;
       const junction = -HALF + Math.max(k0, k1) * PITCH;
-      const here = `${along}${junction}:${e.pos[across]}`;
+      const here = `${along}${junction}:${line}`;
       if (k0 !== k1 && here !== e.junction) {
         const ahead = P[along] - junction, side = P[across] - e.pos[across];
         if (Math.abs(side) > Math.abs(ahead) && Math.abs(side) > PITCH / 2) {
           e.pos[along] = junction;
-          e.junction = `${across}${e.pos[across]}:${junction}`;
+          e.junction = `${across}${line}:${junction}`;
           e.axis = across;
           e.dir = Math.sign(side);
         } else {
           e.junction = here;
           e.dir = Math.sign(ahead) || e.dir;
         }
+      }
+      if (e.axis === along) { // into the left lane by the time the planted strip begins
+        const step = e.moveSpeed * dt * 0.45;
+        e.pos[across] += Math.max(-step, Math.min(step, line + laneOf(e.axis, e.dir) - e.pos[across]));
       }
       // never into the water
       if (city.waterAt(e.pos.x, e.pos.z, deckAt(e.pos.x, e.pos.z))) { e.pos[along] = from; e.dir = -e.dir; }
@@ -354,7 +359,7 @@ export class Enemies {
     if (!e.alive) return;
     e.hp -= amount;
     e.hitT = 0.12;
-    this.audio.hit();
+    this.audio.from(e.pos, () => this.audio.hit(), 120); // so that a hit far off still answers
     if (e.hp <= 0) this.kill(e);
   }
 
@@ -362,7 +367,7 @@ export class Enemies {
     e.alive = false;
     const scale = e.type === 'carrier' ? 3 : e.type === 'heavy' ? 1.5 : e.type === 'drone' ? 0.9 : 1.2;
     this.fx.explosion(e.pos, scale);
-    this.audio.boom(scale);
+    this.audio.from(e.pos, () => this.audio.boom(scale), 90);
     this.scene.remove(e.mesh);
     if (this.onKill) this.onKill(e);
   }
@@ -449,7 +454,7 @@ export class Enemies {
         if (kPrev !== kNext) {
           const cross = -HALF + Math.max(kPrev, kNext) * PITCH;
           const edge = Math.max(kPrev, kNext) <= 1 || Math.max(kPrev, kNext) >= N - 1;
-          if (Math.random() < 0.35 || edge) {
+          if ((Math.random() < 0.35 || edge) && !(e.axis === 'x' && cross === 0)) { // no turning in among the metro's pillars
             const other = e.axis === 'x' ? e.pos.z : e.pos.x;
             if (e.axis === 'x') { e.pos.x = cross; e.axis = 'z'; } else { e.pos.z = cross; e.axis = 'x'; }
             const lineOther = other;
@@ -485,6 +490,6 @@ export class Enemies {
       const dir = aim.sub(o).normalize();
       proj.spawn({ owner: 'enemy', kind: 'ebolt', pos: o.clone().addScaledVector(dir, e.radius + 0.5), dir, speed, damage: e.dmg * diff.dmg, color: e.type === 'heavy' ? 0xff8a1a : 0xff2a3a, life: 3 });
     }
-    this.audio.enemyZap();
+    this.audio.from(o, () => this.audio.enemyZap(), 55);
   }
 }

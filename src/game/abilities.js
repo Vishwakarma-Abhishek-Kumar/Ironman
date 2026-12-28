@@ -627,7 +627,7 @@ export class Abilities {
     let best = null, near = 16;
     for (const c of traffic.cars) {
       if (c.hidden) continue;
-      const x = c.axis === 'x' ? c.s : c.line, z = c.axis === 'x' ? c.line : c.s;
+      const x = (c.axis === 'x' ? c.s : c.line) + (c.ox || 0), z = (c.axis === 'x' ? c.line : c.s) + (c.oz || 0);
       const dx = x - P.pos.x, dz = z - P.pos.z, d = Math.hypot(dx, dz);
       if (d >= near || (d > 3.5 && (dx * fx + dz * fz) / d < 0.45)) continue;
       const y = traffic.deck(x, z);
@@ -859,6 +859,8 @@ export class Abilities {
 
   /** The left-click bolts all leave the right palm, so the right arm comes up and points like a pistol. */
   aimHand(dt, w) {
+    const D = this.game.driving;
+    if (D?.active) { D.rider.aim(w, this.kick); return; } // from the seat, only the arm moves
     const P = this.game.player, m = P.model, { arms, torso } = m.joints, a = arms[1];
     const turn = angleDiff(P.bodyYaw, P.yaw);
     // walking or sat down, the legs stay as they are and the chest turns to the target; otherwise all of him does

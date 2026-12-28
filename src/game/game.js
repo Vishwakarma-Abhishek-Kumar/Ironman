@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { City, HALF } from '../world/city.js';
+import { City, HALF, topAt } from '../world/city.js';
+import { ViewRoom } from './viewRoom.js';
 import { loadHDR, SKY_FILES } from '../world/assets.js';
 import { Sky, Rain, TIME_PRESETS } from '../world/sky.js';
 import { FX } from './fx.js';
 import { Player } from './player.js';
 import { Projectiles, Enemies, surfacePoint } from './combat.js';
-import { Pickups, RingCourse, createMode, MODES, DIFFICULTY } from './modes.js';
+import { Pickups, RingCourse, createMode, DIFFICULTY } from './modes.js';
 import { Shield } from './shield.js';
 import { Wrecks } from './wrecks.js';
 import { Net } from './net.js';
@@ -15,7 +16,15 @@ import { Tricks } from './tricks.js';
 import { Melee } from './melee.js';
 import { Abilities } from './abilities.js';
 import { Errands } from './errands.js';
+import { Driving } from './driving.js';
+import { StreetSound } from './streetSound.js';
 import { createFinish } from '../world/finish.js';
+import { createShade } from '../world/shade.js';
+import { createRush } from '../world/rush.js';
+import { setUltra } from '../world/ultra.js';
+import { Mirror } from '../world/mirror.js';
+import { SIGHT } from '../world/sight.js';
+import { photographTrees } from '../world/vegetation.js';
 import { damp, clamp, rand, lerp } from '../core/util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -25,8 +34,10 @@ const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
 const _r = new THREE.Vector3();
-const _near = new THREE.Vector3();
+const _near = new THREE.Vector3(), _mid = new THREE.Vector3();
 const _c = new THREE.Color();
+const NOTHING = new Set();
+const _from = new THREE.Vector3();
 
 import { applyEnvironment } from '../world/lighting.js';
 import { makeStudioEnv } from '../core/studio.js';
@@ -76,7 +87,9 @@ export class Game {
     s.fog = this.fog;
 
     this.city = new City(s, 1337);
+    this.room = new ViewRoom(this.city, topAt);
     await this.city.build(progress);
+    photographTrees(this.renderer);
 
     this.fx = new FX(s);
     this.proj = new Projectiles(s, this.fx, this.audio);
@@ -101,14 +114,16 @@ export class Game {
     this.melee = new Melee(this);
     this.abilities = new Abilities(this);
     this.errands = new Errands(this); // first, so that an open menu gets the number keys
+    this.driving = new Driving(this);
     this.moves = [this.errands, this.maneuvers, this.tricks, this.melee, this.abilities];
     // a raised guard takes its share of a hit first, and the ward only counts what gets through
     this.player.absorb = (amount, from) => {
-      const left = this.melee.absorb(amount, from);
+      const left = this.melee.absorb(this.driving.absorb(amount), from);
       return left > 0 ? this.abilities.absorb(left) : 0;
     };
 
     this.enemies.onKill = (e) => this.handleKill(e);
+    this.streetSound = new StreetSound(this);
     this.city.others = () => this.enemies.list;
     this.city.onSplash = (x, z, power) => {
       this.fx.splash(x, z, power);
@@ -131,7 +146,12 @@ export class Game {
     this.sun.castShadow = q !== 'low';
     this.city?.waves.setQuality(this.renderer, q);
     if (this.city && this.city.street) this.city.street.setEnabled(q !== 'low');
-    this.sun.shadow.mapSize.set(q === 'high' ? 1536 : 1024, q === 'high' ? 1536 : 1024);
+    this.city?.setLean?.(q === 'low', this.player?.pos);
+    const ultra = q === 'ultra', map = ultra ? 2048 : q === 'high' ? 1536 : 1024;
+    setUltra(ultra);
+    if (ultra && this.city) this.mirror ||= new Mirror(this);
+    this.mirror?.tag(ultra); // setLean has just put the layers back
+    this.sun.shadow.mapSize.set(map, map);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     this.sun.shadow.needsUpdate = true; // the new map is empty until drawn, even while paused
   }
@@ -158,7 +178,7 @@ export class Game {
     this.mode.start();
     this.pickups.powerT = 0;
     this.pickups.keepPower(0, this.player.pos, this.city);
-    this.audio.playMusic(MODES.find((m) => m.id === modeId).music);
+    this.audio.stopMusic(); // out here it is the city that is heard
   }
 
   /**
@@ -176,6 +196,8 @@ export class Game {
     this.fx.explosion(ahead(0, 3, -20), 1);
     this.wrecks.prime(ahead);
     this.net.prime();
+    this.driving.prime(ahead);
+    (this.rush ||= createRush(this.renderer)).render(this.camera, null, /high|ultra/.test(this.settings.quality) ? 7 : 4);
     this.city.waves.prime(this.renderer, this.player.pos);
     this.update(1 / 30);
     await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
@@ -184,7 +206,13 @@ export class Game {
     this.stop();
   }
 
+  /** Builds the shaders a change to or from Ultra needs, without holding up the page while the graphics card does it. */
+  async prepare() {
+    await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+  }
+
   clearWorld() {
+    this.driving.reset();
     for (const move of this.moves) move.reset();
     this.enemies.clear();
     this.proj.clear();
@@ -247,30 +275,49 @@ export class Game {
   }
 
   // ------------------------------------------------------------
-  update(rawDt) {
-    if (!this.running || this.paused) return;
-    const dt = Math.min(rawDt, 0.05) * this.timeScale;
-    this.clock += dt;
+  movePlayer(dt) {
     const P = this.player;
-
     const caught = this.net.caught;
     this.net.before(this.input);
-    for (const move of this.moves) move.before(dt, caught ? this.bound : this.input);
+    const D = this.driving;
+    D.before(dt, this.input);
+    for (const move of this.moves) move.before(dt, caught ? this.bound : D.active ? D.seat : this.input);
     if (this.freezePlayer) {
       P.vel.set(0, 0, 0);
       const fwd = this.input.forward; // allow look only
       P.update(dt, { ...stubInput, takeLook: () => this.input.takeLook() }, this.city, this.settings);
-    } else {
+    } else if (D.active) D.move(dt);
+    else {
       P.update(dt, caught || this.moves.some((m) => m.locked) ? this.still : this.input, this.city, this.settings);
     }
     for (const move of this.moves) move.after(dt);
     this.net.after(dt);
+  }
+
+  update(rawDt) {
+    if (!this.running || this.paused) return;
+    const dt = Math.min(rawDt, 0.1) * this.timeScale;
+    this.clock += dt;
+    const P = this.player;
+
+    // The suit moves in steps of 50 ms at most. A slow frame gets two, rather than the time past the
+    // first being dropped, which would put the whole game in slow motion.
+    if (dt <= 0.05) this.movePlayer(dt);
+    else {
+      this.movePlayer(dt / 2);
+      const input = this.input, { pressed, altPressed } = input, from = _from.copy(P.prevPos);
+      input.pressed = NOTHING; input.altPressed = false; // a key is pressed once
+      this.movePlayer(dt / 2);
+      input.pressed = pressed; input.altPressed = altPressed;
+      P.prevPos.copy(from); // rings and pickups look at the whole way flown
+    }
 
     this.updateCamera(dt);
     if (!this.freezePlayer && !this.net.caught) this.updateWeapons(dt);
 
     this.enemies.update(dt, { player: P, proj: this.proj, city: this.city, diff: this.diff, time: this.clock });
     this.proj.update(dt, P, this.enemies, this.city);
+    this.driving.update(dt);
     this.wrecks.update(dt);
     this.shield.update(dt);
     this.net.update(dt);
@@ -294,10 +341,14 @@ export class Game {
       if (this.deathT > 1.6) { this.timeScale = 1; this.finish(false, 'SUIT OFFLINE'); }
     }
 
+    SIGHT.look(this.camera);
     this.city.people.camera = this.camera; // only the people in view are posed and drawn
     this.city.update(dt, this.clock, this.player.pos);
+    this.city.conceal(SIGHT.eye, P.pos, this.sunDir, SHADOW_HALF, this.settings.quality === 'ultra');
     this.city.waves.update(dt, { player: P, camera: this.camera, city: this.city, renderer: this.renderer, rain: this.settings.weather === 'rain' });
     this.fx.update(dt);
+    // a struggling device draws the suit with fewer triangles while the camera is some way off
+    P.model?.light?.(this.city.far < 0.9 && this.camera.position.distanceTo(P.pos) > 2.8 * P.def.build.scale);
     this.rain.update(dt, this.camera);
     this.sky.follow(this.camera);
     // keep the shadow frustum on the player
@@ -309,12 +360,13 @@ export class Game {
     // The shadow map is redrawn every other frame, and not at all from high up. While walking it is
     // every frame, or the shadow of your own feet would lag behind them.
     this.sun.shadow.autoUpdate = false;
-    this.shadowTurn = !this.shadowTurn;
-    if (P.pos.y < 260 && (this.shadowTurn || (P.grounded && P.speed > 0.5))) this.sun.shadow.needsUpdate = true;
+    this.shadowTurn = ((this.shadowTurn || 0) + 1) % (this.city.far < 0.5 ? 3 : 2); // every third when the game is struggling
+    if (P.pos.y < 260 && (!this.shadowTurn || (P.grounded && P.speed > 0.5))) this.sun.shadow.needsUpdate = true;
     this.sun.position.copy(_v).addScaledVector(this.sunDir, 600);
     this.sun.target.position.copy(_v);
 
-    this.audio.engine(P.alive ? P.thrust : 0, P.speed, P.boosting, P.alive);
+    this.audio.engine(P.alive ? P.thrust : 0, this.driving.active ? 0 : P.speed, P.boosting, P.alive, P.grounded); // a car has its own wind
+    this.streetSound.update(dt);
     if (this.hud) this.hud.update(this, dt);
   }
 
@@ -324,48 +376,42 @@ export class Game {
     P.lookDir(_f);
     const speed = P.speed;
     const g = P.groundAmt || 0;
-    const dist = lerp((3.6 + Math.min(speed, 260) * 0.014) * Math.max(1, sc * 0.9), 3.3 * Math.max(1, sc * 0.85), g);
-    const target = _v.copy(P.pos).addScaledVector(UP, lerp(0.55, 0.75, g) * sc);
+    const D = this.driving.chase; // behind a car there is more to see round
+    const dist = D ? D.dist : lerp((3.6 + Math.min(speed, 260) * 0.014) * Math.max(1, sc * 0.9), 3.3 * Math.max(1, sc * 0.85), g);
+    const target = _v.copy(P.pos).addScaledVector(UP, D ? D.up : lerp(0.55, 0.75, g) * sc);
     // over-the-shoulder offset on foot
-    const side = _r.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).multiplyScalar(0.55 * sc * g);
+    const side = _r.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).multiplyScalar(D ? 0 : 0.55 * sc * g);
     target.add(side);
-    const desired = _w.copy(target).addScaledVector(_f, -dist).addScaledVector(UP, lerp(0.75, 0.35, g) * sc * (1 - Math.abs(_f.y) * 0.4));
-    // camera collision
-    const steps = 10;
-    for (let i = 1; i <= steps; i++) {
-      const t = i / steps;
-      const qx = target.x + (desired.x - target.x) * t, qy = target.y + (desired.y - target.y) * t, qz = target.z + (desired.z - target.z) * t;
-      if (this.city.pointInside({ x: qx, y: qy, z: qz })) {
-        const k = Math.max(0.12, t - 0.12);
-        desired.set(target.x + (desired.x - target.x) * k, target.y + (desired.y - target.y) * k, target.z + (desired.z - target.z) * k);
-        break;
-      }
-    }
+    const desired = _w.copy(target).addScaledVector(_f, -dist).addScaledVector(UP, (D ? D.over : lerp(0.75, 0.35, g) * sc) * (1 - Math.abs(_f.y) * 0.4));
+    // kept out of everything solid, moving or not: see viewRoom.js
+    const room = this.room, R = 0.35, middle = _mid.copy(P.pos).addScaledVector(UP, D ? D.up : lerp(0.35, 0.6, g) * sc);
+    room.look(P.pos, dist + 3);
+    const shoulder = _near.copy(target);
     if (desired.y < 0.8) desired.y = 0.8;
+    room.place(middle, shoulder, desired, R, sc);
     // smoothing works on the offset from the suit, so the camera can never fall behind or overshoot at speed
     desired.sub(P.pos);
     if (this.snapCamera) { this.camOffset.copy(desired); this.snapCamera = false; }
     else this.camOffset.lerp(desired, 1 - Math.exp(-16 * dt));
-    this.camera.position.copy(P.pos).add(this.camOffset);
+    const eye = this.camera.position.copy(P.pos).add(this.camOffset);
     // smoothing can leave it trailing through a slope: ride just over the ground instead
-    const buried = this.city.hillAt(this.camera.position.x, this.camera.position.z) + 0.4 - this.camera.position.y;
-    if (buried > 0 && buried < 3) this.camera.position.y += buried;
-    // ...and through a corner: go straight to the clear spot found above
-    if (this.city.pointInside(this.camera.position) && !this.city.pointInside(_near.copy(P.pos).add(desired))) {
-      this.camOffset.copy(desired);
-      this.camera.position.copy(_near);
-    }
+    const buried = this.city.hillAt(eye.x, eye.z) + 0.4 - eye.y;
+    if (buried > 0 && buried < 3) eye.y += buried;
+    // ...and through a corner, or something has moved into it: in at once, and out again gently
+    room.slide(eye, R);
+    if (room.pull(shoulder, eye, R) < 1) this.camOffset.subVectors(eye, P.pos);
     const look = target.addScaledVector(_f, 40);
     this.camera.lookAt(look);
     if (P.shake > 0) {
       const s = P.shake * 0.25;
       this.camera.position.x += rand(-s, s); this.camera.position.y += rand(-s, s); this.camera.position.z += rand(-s, s);
     }
-    const fovT = 70 + (P.boosting ? 14 : 0) + Math.min(10, speed * 0.04);
+    const fovT = 70 + (P.boosting ? 14 : 0) + (D ? D.fov : Math.min(10, speed * 0.04));
     this.camera.fov = damp(this.camera.fov, fovT, 4, dt);
     // depth precision is what stops distant surfaces flickering: push the near plane out as we climb
     // ...but never so far that it slices into the suit
-    this.camera.near = Math.max(0.4, Math.min(this.camera.position.y / 100, 2.5, this.camOffset.length() * 0.35));
+    // ...nor into a wall or a train beside it
+    this.camera.near = room.lens(eye, this.camera, Math.max(0.4, Math.min(eye.y / 100, 2.5, this.camOffset.length() * 0.35)));
     this.camera.updateProjectionMatrix();
   }
 
@@ -373,7 +419,8 @@ export class Game {
   computeAim() {
     const cam = this.camera;
     cam.getWorldDirection(_camDir);
-    let best = null, bestDot = Math.cos(THREE.MathUtils.degToRad(4.5));
+    // with one thumb on the wheel, a shot finds its mark from further off
+    let best = null, bestDot = Math.cos(THREE.MathUtils.degToRad(this.driving.active && this.input.isTouch ? 9 : 4.5));
     let lock = null, lockDot = Math.cos(THREE.MathUtils.degToRad(15));
     for (const e of this.enemies.list) {
       if (!e.alive) continue;
@@ -395,10 +442,10 @@ export class Game {
       return { point, target: best };
     }
     // walk the sight line to the first thing it meets, starting just past the suit
-    const from = cam.position.clone().addScaledVector(_camDir, this.camOffset.length() + 1.5);
+    const from = cam.position.clone().addScaledVector(_camDir, this.camOffset.length() + (this.driving.ride ? 3 : 1.5));
     // someone under the crosshair is what the shot goes to, or a vehicle, ahead of it if it is moving
     const onto = (end) => {
-      const point = this.city.people?.strike(from, end)?.point, met = this.wrecks.strike(from, end, 0.35);
+      const point = this.city.people?.strike(from, end)?.point, met = this.wrecks.strike(from, end, 0.35, this.driving.garage.driven);
       if (!met || (point && from.distanceToSquared(point) < from.distanceToSquared(met.point))) return point && { point, target: null };
       if (met.car) met.point.addScaledVector(met.car.velocity(_v), met.point.distanceTo(this.player.pos) / 330);
       return { point: met.point, target: null, car: met.car };
@@ -417,7 +464,7 @@ export class Game {
 
   updateWeapons(dt) {
     const P = this.player;
-    const inp = this.input;
+    const inp = this.driving.active ? this.driving.seat : this.input;
     this.fireCd -= dt;
     this.missileCd = Math.max(this.missileCd - dt, this.abilities.cd.salvo); // the HUD's missile light
     const aim = this.computeAim();
@@ -462,15 +509,43 @@ export class Game {
 
   render(composer) {
     if (composer) return composer.render();
-    this.renderer.render(this.scene, this.camera);
+    this.city.lights?.update(this.renderer, this.camera);
+    this.drawFrame(this.camera);
     this.finishFrame();
   }
 
-  /** High quality only: the glow and vignette, laid over the frame just drawn. */
-  finishFrame() {
-    if (this.settings.quality !== 'high') return;
+  /** The world as `camera` sees it; on Ultra what the water and the puddles mirror is drawn first. */
+  drawFrame(camera) {
+    const { scene, renderer } = this;
+    const first = this.settings.quality === 'ultra' && this.mirror?.render(renderer, scene, camera, this.settings.weather === 'rain');
+    if (first) scene.matrixWorldAutoUpdate = false; // everything has just been put in its place
+    renderer.render(scene, camera);
+    scene.matrixWorldAutoUpdate = true;
+  }
+
+  /** High and Ultra: the glow and vignette, laid over the frame just drawn; Ultra's corner shade and lit air under them. */
+  finishFrame(camera = this.camera) {
+    const q = this.settings.quality;
+    if (q !== 'high' && q !== 'ultra') { this.blur(camera, 4); return; }
+    if (q === 'ultra') {
+      this.shade ||= createShade(this.renderer);
+      const { time, weather } = this.settings, lit = this.airGlow ||= { color: new THREE.Color(), way: this.sunDir, amount: 0 };
+      // screen colours, as the haze is; no brighter than the glow pass lets by
+      if (time === 'night') lit.color.setRGB(0.3, 0.37, 0.52); else if (time === 'dusk') lit.color.setRGB(0.88, 0.6, 0.42); else lit.color.setRGB(0.94, 0.76, 0.5);
+      lit.way = this.sunDir;
+      // the shadow map is not kept up from high above
+      lit.amount = (time === 'night' ? 0.35 : 1) * (weather === 'clear' ? 1 : 0.4) * clamp((255 - this.player.pos.y) / 80, 0, 1);
+      this.shade.render(camera, this.sun, lit);
+    }
+    this.blur(camera, 7);
     this.glow ||= createFinish(this.renderer);
     this.glow.render();
+  }
+
+  /** The street rushing past while he drives fast, on every setting; a machine that is struggling goes without. */
+  blur(camera, looks) {
+    const motion = camera === this.camera && !this.struggling && this.driving.motion;
+    if (motion) (this.rush ||= createRush(this.renderer)).render(camera, motion, looks, this.settings.quality === 'ultra' ? this.shade.depths : null);
   }
 
   resize(w, h) {

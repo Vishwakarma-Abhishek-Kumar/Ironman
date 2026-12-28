@@ -1,4 +1,4 @@
-// The solid ground of the hills in the outskirts, and the houses on them. Every hill is one shape,
+// The solid ground of the hills in the outskirts, and the houses and little towers on them. Every hill is one shape,
 // stretched, turned and tinted, so its surface is looked up in the very triangles that are drawn:
 // boots stand on what is seen.
 
@@ -171,8 +171,12 @@ export class Hill {
 }
 const _slope = { x: 0, z: 0 };
 
-const EAVES = 0.2;           // how far past the walls, in metres, a roof still bears
-const FLUE = [0.225, 0.335, -0.15, -0.025]; // the chimney [x0, x1, z0, z1] of the unit house
+const EAVES = 0.2;           // how far past the walls, in metres, a pitched roof still bears
+// A flat roof: how high it lies in a house one unit high, then in metres its parapet's height and thickness
+export const DECK = 0.8, PARAPET = 0.6, THICK = 0.3;
+// What stands on a flat roof, in metres: `x` and `z` in from two of its walls to the middle, then half
+// widths and heights of the head of the stairs, of the plinth a tank has without one, and of the tank
+export const TOPS = { x: 1.6, z: 1.45, stair: [1.1, 1, 2.1], plinth: [0.65, 0.65, 0.5], tank: [0.56, 0.56, 1.25] };
 const _real = new Float32Array(2), _bits = new Uint32Array(_real.buffer);
 
 /** Two numbers 0..1 of the house at (x, z), which decide its roof. ROOF_GLSL works out the same ones. */
@@ -184,61 +188,120 @@ function roofDice(x, z) {
   n ^= n >>> 13;
   return [(n & 0xffff) / 65536, (n >>> 16) / 65536];
 }
-const HIPPED = [0.45, 0.75], LEVEL = 0.75, BARE = 0.45; // shares of roofs, and of houses without a chimney
-/** For a house's instanceMatrix: `hipped`, `level` and `flue`, each 0 or 1. Whole numbers, so that every graphics card agrees. */
+const HIPPED = [0.08, 0.16], LEVEL = 0.16; // shares of roofs: a few pitched ones of clay tile, the rest flat
+const BARE = 0.18, STAIRS = 0.55;          // and of flat ones: with nothing on it, with a tank, with stairs and a tank
+/**
+ * For a house's instanceMatrix: `hipped` and `level`, each 0 or 1, and `topped`, 0 for a bare roof, 1
+ * for a tank and 2 for a tank on the head of the stairs. Whole numbers, so that every graphics card agrees.
+ */
 export const ROOF_GLSL = `
         uvec2 ground = floatBitsToUint(instanceMatrix[3].xz);
         uint dice = (ground.x ^ (ground.y * 0x9e3779b1u)) * 0x85ebca6bu;
         dice ^= dice >> 15; dice *= 0xc2b2ae35u; dice ^= dice >> 13;
-        float roof = float(dice & 0xffffu) / 65536.0;
+        float roof = float(dice & 0xffffu) / 65536.0, crown = float(dice >> 16) / 65536.0;
         float hipped = roof >= ${HIPPED[0]} && roof < ${HIPPED[1]} ? 1.0 : 0.0, level = roof >= ${LEVEL} ? 1.0 : 0.0;
-        float flue = float(dice >> 16) / 65536.0 >= ${BARE} ? 1.0 : 0.0;`;
+        float topped = level < 0.5 || crown < ${BARE} ? 0.0 : crown < ${STAIRS} ? 1.0 : 2.0;`;
 
 /** A solid house of the outskirts: `wide`, `high` and `deep`, its foot at y, turned by `yaw`. */
 export class House {
   constructor(x, y, z, wide, high, deep, yaw) {
-    const [roof, flue] = roofDice(x, z);
+    const [roof, crown] = roofDice(x, z);
     Object.assign(this, { x, y, z, wide, high, deep, yaw, c: Math.cos(yaw), s: Math.sin(yaw) });
     this.level = roof >= LEVEL;
     this.hipped = roof >= HIPPED[0] && roof < HIPPED[1];
-    this.hw = wide / 2 + EAVES;
-    this.hd = deep / 2 + EAVES;
-    this.flue = flue >= BARE ? { x0: FLUE[0] * wide, x1: FLUE[1] * wide, z0: FLUE[2] * deep, z1: FLUE[3] * deep, top: y + high * (this.level ? 0.92 : 1.16) } : null;
-    this.maxY = Math.max(y + high * (this.level ? 0.68 : 1), this.flue?.top ?? 0);
+    this.hw = wide / 2 + (this.level ? 0 : EAVES); // a flat roof ends with its walls
+    this.hd = deep / 2 + (this.level ? 0 : EAVES);
+    this.blocks = [];
+    if (this.level && crown >= BARE) {
+      const on = crown < STAIRS ? TOPS.plinth : TOPS.stair, cx = wide / 2 - TOPS.x, cz = TOPS.z - deep / 2, deck = y + high * DECK;
+      const block = ([w, d], top) => this.blocks.push({ x0: cx - w, x1: cx + w, z0: cz - d, z1: cz + d, top });
+      block(on, deck + on[2]);
+      block(TOPS.tank, deck + on[2] + TOPS.tank[2]);
+    }
+    this.maxY = Math.max(this.level ? y + high * DECK + PARAPET : y + high, ...this.blocks.map((b) => b.top));
     this.halfX = Math.abs(this.hw * this.c) + Math.abs(this.hd * this.s);
     this.halfZ = Math.abs(this.hw * this.s) + Math.abs(this.hd * this.c);
   }
 
   /** Height of the roof over a spot in the house's own axes. */
   roof(lx, lz) {
+    if (this.level) { // flat, and up the sloping inside of the parapet
+      const rim = Math.min(this.hw - Math.abs(lx), this.hd - Math.abs(lz));
+      return this.y + this.high * DECK + PARAPET * Math.max(0, Math.min(1, 1 - rim / THICK));
+    }
     const u = Math.abs(lx) / this.wide, w = Math.abs(lz) / this.deep;
-    let h = (this.level ? 0.68 : 1) - (this.level ? 0.08 : 0.4) * w / 0.57;
-    if (this.hipped) h = Math.min(h, 0.62 + (0.5 - u) / 0.275 * 0.35);
+    let h = 1 - 0.4 * w / 0.57;
+    if (this.hipped) h = Math.min(h, 1 - 0.4 * (u - 0.2475) / 0.3025); // from the end of the ridge, as houseMaterial leans it
     return this.y + h * this.high;
   }
 
-  /** Height of the roof or chimney at (x, z), or 0 beside the house. */
+  /** Height of the roof, or of what stands on it, at (x, z), or 0 beside the house. */
   top(x, z) {
-    const dx = x - this.x, dz = z - this.z, lx = dx * this.c - dz * this.s, lz = dx * this.s + dz * this.c, f = this.flue;
+    const dx = x - this.x, dz = z - this.z, lx = dx * this.c - dz * this.s, lz = dx * this.s + dz * this.c;
     if (Math.abs(lx) > this.hw || Math.abs(lz) > this.hd) return 0;
-    return f && lx > f.x0 && lx < f.x1 && lz > f.z0 && lz < f.z1 ? f.top : this.roof(lx, lz);
+    return stacked(this.blocks, lx, lz, this.roof(lx, lz));
   }
 
-  /** Pushes a sphere out of the walls, the roof and the chimney. */
+  /** Pushes a sphere out of the walls, the roof and what stands on it. */
   collide(pos, r, out) {
     if (pos.y - r > this.maxY || pos.y + r < this.y) return;
     const dx = pos.x - this.x, dz = pos.z - this.z;
     _own.x = dx * this.c - dz * this.s; _own.y = pos.y; _own.z = dx * this.s + dz * this.c;
     if (Math.abs(_own.x) > this.hw + r || Math.abs(_own.z) > this.hd + r) return;
-    const f = this.flue;
     let hit = pushOut(_own, r, -this.hw, this.hw, this.y, (x, z) => this.roof(x, z), -this.hd, this.hd, _way);
-    if (f) hit = pushOut(_own, r, f.x0, f.x1, this.y, () => f.top, f.z0, f.z1, _way) || hit;
-    if (!hit) return;
-    pos.x = this.x + _own.x * this.c + _own.z * this.s;
-    pos.y = _own.y;
-    pos.z = this.z - _own.x * this.s + _own.z * this.c;
-    out.hit = true;
-    out.nx = _way.x * this.c + _way.z * this.s; out.ny = _way.y; out.nz = -_way.x * this.s + _way.z * this.c;
+    for (const b of this.blocks) hit = pushOut(_own, r, b.x0, b.x1, this.y, () => b.top, b.z0, b.z1, _way) || hit;
+    if (hit) handBack(this, pos, out);
+  }
+}
+
+/** The highest of upright blocks { x0, x1, z0, z1, top } over (lx, lz), if above `least`. */
+function stacked(blocks, lx, lz, least) {
+  for (const b of blocks) if (b.top > least && lx > b.x0 && lx < b.x1 && lz > b.z0 && lz < b.z1) least = b.top;
+  return least;
+}
+
+/** Puts _own and _way, in the axes of something standing at x, z and turned, back into the world's. */
+function handBack({ x, z, c, s }, pos, out) {
+  pos.x = x + _own.x * c + _own.z * s;
+  pos.y = _own.y;
+  pos.z = z - _own.x * s + _own.z * c;
+  out.hit = true;
+  out.nx = _way.x * c + _way.z * s; out.ny = _way.y; out.nz = -_way.x * s + _way.z * c;
+}
+
+// The little stone tower on the top of a hill, in metres from the ground it stands on: each block is
+// [middle x, middle z, half width, half depth, foot, top]. The steps are low enough to walk up, and
+// outskirts.js draws these same blocks.
+export const SHRINE = [
+  [0, 0.6, 5.6, 6.4, -2.6, 0.35], [0, 0.6, 4.7, 5.5, 0.35, 0.9],               // two broad steps
+  [0, -1.2, 2.7, 2.7, 0.9, 4.1], [0, 2.9, 1.9, 1.6, 0.9, 3.4],                 // the room and its porch
+  [0, -1.2, 2.95, 2.95, 4.1, 4.5], [0, -1.2, 2.25, 2.25, 4.5, 5.7], [0, -1.2, 1.75, 1.75, 5.7, 6.8],
+  [0, -1.2, 1.25, 1.25, 6.8, 7.8], [0, -1.2, 0.75, 0.75, 7.8, 8.7],            // the tower, step by step
+];
+
+/** That tower as a solid: its ground at y, `k` times its size, turned by `yaw`. */
+export class Shrine {
+  constructor(x, y, z, k, yaw) {
+    Object.assign(this, { x, y: y + SHRINE[0][4] * k, z, yaw, c: Math.cos(yaw), s: Math.sin(yaw) });
+    this.blocks = SHRINE.map(([cx, cz, w, d, y0, y1]) => ({ x0: (cx - w) * k, x1: (cx + w) * k, z0: (cz - d) * k, z1: (cz + d) * k, y0: y + y0 * k, top: y + y1 * k }));
+    this.maxY = Math.max(...this.blocks.map((b) => b.top));
+    this.reach = Math.max(...this.blocks.map((b) => Math.hypot(Math.max(-b.x0, b.x1), Math.max(-b.z0, b.z1))));
+    this.halfX = this.halfZ = this.reach;
+  }
+
+  /** Height of the highest block at (x, z), or 0 beside it. */
+  top(x, z) {
+    const dx = x - this.x, dz = z - this.z;
+    return stacked(this.blocks, dx * this.c - dz * this.s, dx * this.s + dz * this.c, 0);
+  }
+
+  collide(pos, r, out) {
+    const dx = pos.x - this.x, dz = pos.z - this.z;
+    if (pos.y - r > this.maxY || pos.y + r < this.y || Math.hypot(dx, dz) > this.reach + r) return;
+    _own.x = dx * this.c - dz * this.s; _own.y = pos.y; _own.z = dx * this.s + dz * this.c;
+    let hit = false;
+    for (const b of this.blocks) hit = pushOut(_own, r, b.x0, b.x1, b.y0, () => b.top, b.z0, b.z1, _way) || hit;
+    if (hit) handBack(this, pos, out);
   }
 }
 const _own = { x: 0, y: 0, z: 0 }, _way = { x: 0, y: 0, z: 0 };
@@ -264,6 +327,50 @@ export function pushOut(pos, r, x0, x1, y0, top, z0, z1, way) {
   pos.x += dx * push; pos.y += dy * push; pos.z += dz * push;
   way.x = dx; way.y = dy; way.z = dz;
   return true;
+}
+
+/** One of the great bushes of the hills, every leaf of it: `matrix` places the triangles of `geometry`, and the body is those. */
+export class Bush {
+  constructor(geometry, matrix) {
+    const e = matrix.elements, reach = (i) => 1.14 * Math.hypot(e[i], e[i + 8]) + 0.4 * Math.abs(e[i + 4]);
+    this.geometry = geometry; this.matrix = matrix;
+    this.x = e[12]; this.z = e[14];
+    this.halfX = reach(0) + 0.5; this.halfZ = reach(2) + 0.5;
+    this.y = e[13] - reach(1) - 0.5; this.maxY = e[13] + e[5] + reach(1);
+  }
+
+  /** The corners of its triangles seen from above, worked out when somebody first comes near. */
+  get faces() {
+    if (this.list) return this.list;
+    const p = this.geometry.attributes.position.array, i = this.geometry.index.array, e = this.matrix.elements, out = this.list = new Float32Array(i.length * 3);
+    for (let k = 0; k < i.length; k++) for (let a = 0; a < 3; a++) out[k * 3 + a] = p[i[k] * 3] * e[a] + p[i[k] * 3 + 1] * e[a + 4] + p[i[k] * 3 + 2] * e[a + 8] + e[a + 12];
+    return out;
+  }
+
+  top(x, z) {
+    let y = -Infinity;
+    if (Math.abs(x - this.x) > this.halfX || Math.abs(z - this.z) > this.halfZ) return y;
+    const f = this.faces;
+    for (let k = 0; k < f.length; k += 9) {
+      const ax = f[k + 3] - f[k], az = f[k + 5] - f[k + 2], bx = f[k + 6] - f[k], bz = f[k + 8] - f[k + 2], area = ax * bz - az * bx;
+      if (Math.abs(area) < 1e-6) continue;
+      const px = x - f[k], pz = z - f[k + 2], u = (px * bz - pz * bx) / area, v = (ax * pz - az * px) / area;
+      if (u >= 0 && v >= 0 && u + v <= 1) y = Math.max(y, f[k + 1] + u * (f[k + 4] - f[k + 1]) + v * (f[k + 7] - f[k + 1]));
+    }
+    return y;
+  }
+
+  /** Pushes a sphere straight out from whichever face is under it. */
+  collide(pos, r, out) {
+    const gap = pos.y - this.top(pos.x, pos.z);
+    if (gap >= r * 4 || pos.y < this.y) return;
+    let { x, z } = slope((px, pz) => this.top(px, pz), pos.x, pos.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) x = z = 0; // at its very edge
+    const long = Math.hypot(x, 1, z), push = r - gap / long;
+    if (push <= 0) return;
+    out.hit = true; out.nx = -x / long; out.ny = 1 / long; out.nz = -z / long;
+    pos.x += out.nx * push; pos.y += out.ny * push; pos.z += out.nz * push;
+  }
 }
 
 /** How fast the ground `top` climbs at (x, z), towards +x and +z. */

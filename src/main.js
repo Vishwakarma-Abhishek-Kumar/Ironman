@@ -1,14 +1,17 @@
 import * as THREE from 'three';
+import './world/ultra.js'; // before any material is made
 import { Input } from './core/input.js';
 import { AudioSys } from './core/audio.js';
 import { Game } from './game/game.js';
 import { MODES, DIFFICULTY } from './game/modes.js';
-import { MANUAL } from './game/controls.js';
+import { MANUAL as KEY_MANUAL, TOUCH_MANUAL } from './game/controls.js';
 import { SUITS, suitById, deriveStats } from './suits/suits.js';
 import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
 import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
 import { fmtTime } from './core/util.js';
+import { Pace } from './core/pace.js';
+import { playSideways } from './ui/turn.js';
 import { tick } from './world/city.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,12 +31,14 @@ const audio = new AudioSys();
 audio.setVolumes(settings.music, settings.sfx);
 audio.setMuted(settings.muted);
 const input = new Input(canvas, $('touch'));
+document.body.classList.toggle('by-touch', input.isTouch);
+const sideways = input.isTouch ? playSideways({ onUpright: () => { if (state === 'playing') pause(); } }) : null;
+const MANUAL = input.isTouch ? TOUCH_MANUAL : KEY_MANUAL;
 const hud = new Hud();
 const hangar = new HangarScene(renderer);
 const game = new Game(renderer, audio, input, settings);
 game.hud = hud;
-if (import.meta.env.DEV) // Debug hook, development builds only.
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV) { // Debug hook, development builds only.
 window.__sf = {
   renderer, game, hangar, input, get state() { return state; },
   // render one frame and save it (with the DOM UI omitted) to .shots/<name>.jpg
@@ -51,7 +56,7 @@ window.__sf = {
 // through a post-processing chain, and a good deal cheaper.
 function maxPixelRatio() {
   const q = settings.quality;
-  const dprCap = q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1;
+  const dprCap = q === 'high' || q === 'ultra' ? 1.5 : q === 'medium' ? 1.25 : 1;
   return Math.min(window.devicePixelRatio || 1, dprCap);
 }
 function setupRenderer() {
@@ -59,23 +64,27 @@ function setupRenderer() {
   renderer.setSize(innerWidth, innerHeight, false);
 }
 
-// In play, High and Medium keep the screen's full resolution while frames come quickly, and ease
-// down when they run long: never below the page's own (100%) resolution on a scaled display.
-let slowTime = 0, slowFrames = 0;
-function adaptResolution(seconds) {
-  if (settings.quality === 'low' || seconds > 0.2) return; // a tab switch or a load says nothing
-  slowTime += seconds; slowFrames++;
-  if (slowTime < 1.5) return;
-  const average = slowTime / slowFrames;
-  slowTime = slowFrames = 0;
-  const max = maxPixelRatio(), min = max > 1 ? 1 : max * 0.8, now = renderer.getPixelRatio();
-  // the gap between the two limits stops it hunting back and forth
-  const next = average > 0.03 ? Math.max(min, now - 0.125) : average < 0.018 ? Math.min(max, now + 0.125) : now;
-  if (next !== now) { renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight, false); }
+// In play the game minds its own pace: when frames run long, what is far off thins out a step at a time, and
+// only after that is the resolution eased down: on High and Medium never below the page's own (100%) on a
+// scaled display. What a device settled on is remembered, so that its next flight starts out smooth.
+const PACE_KEY = 'skyforge.pace';
+const recall = () => { try { const [q, level] = JSON.parse(localStorage.getItem(PACE_KEY)); return q === settings.quality ? level : 0; } catch { return 0; } };
+const pace = new Pace(recall());
+let preparing = false; // nothing is drawn while new shaders are built
+function keepPace(seconds) {
+  if (pace.frame(seconds)) applyPace(true);
+}
+function applyPace(keep) {
+  game.struggling = pace.fine < 1;
+  game.city?.ease(pace.far);
+  const max = maxPixelRatio(), min = settings.quality === 'low' ? max * 0.75 : max > 1 ? 1 : max * 0.8, next = min + (max - min) * pace.fine;
+  if (Math.abs(next - renderer.getPixelRatio()) > 0.001) { renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight, false); }
+  if (keep) try { localStorage.setItem(PACE_KEY, JSON.stringify([settings.quality, pace.level])); } catch { /* private window */ }
 }
 
 // ---------------- State ----------------
-let state = 'loading';  // loading | menu | hangar | playing | paused | results
+var state = 'loading';  // (var: the sideways card asks for it before it is set)
+// loading | menu | hangar | playing | paused | results
 // Saves made with an earlier roster: give back the XP spent on suits that no longer exist.
 if (profile.owned.some((id) => !SUITS.some((s) => s.id === id))) {
   profile.owned = []; profile.spent = 0; saveProfile(profile);
@@ -109,9 +118,9 @@ function closeModal(id) {
 }
 function closeTopModal() { const id = modalStack[modalStack.length - 1]; if (id && id !== 'pause' && id !== 'results') closeModal(id); return !!id; }
 
-function toast(text) {
+function toast(text, ms = 2600) {
   const t = $('toast'); t.textContent = text; t.classList.add('show');
-  clearTimeout(toast.to); toast.to = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toast.to); toast.to = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 // ---------------- Flight manual ----------------
@@ -120,6 +129,7 @@ let manualResumes = false; // opened with H mid-flight, so H hands straight back
 
 /** "A A / D D" -> key caps, with "/" (either), "+" (together) and "–" (range) between them. */
 function keyCaps(keys) {
+  if (input.isTouch) return `<kbd>${keys}</kbd>`;
   return keys.split(' ').map((k) => (['/', '+', '–'].includes(k) ? `<i>${k}</i>` : `<kbd>${k}</kbd>`)).join('');
 }
 function renderManual(tab = manualTab) {
@@ -154,6 +164,7 @@ function toggleManual() {
 }
 
 // ---------------- Menu ----------------
+const asset = (name) => new URL(`${import.meta.env.BASE_URL}assets/site/${name}.webp`, document.baseURI).href;
 function bestText(mode) {
   if (mode.id === 'free') return profile.stats.shards ? `${profile.stats.shards} SHARDS LOGGED` : '';
   const vals = Object.entries(profile.best).filter(([k]) => k.startsWith(mode.id + '_'));
@@ -169,16 +180,16 @@ function showKeys() {
 function renderModeList() {
   const list = $('modeList');
   list.innerHTML = '';
-  MODES.forEach((m, i) => {
+  for (const m of MODES) {
     const b = document.createElement('button');
-    b.className = 'mode-card' + (i === 0 ? ' active' : '');
+    b.className = 'mode-card';
+    b.style.setProperty('--pic', `url("${asset(m.id)}")`);
     const best = bestText(m);
-    b.innerHTML = `<span class="mc-num mono">${String(i + 1).padStart(2, '0')}</span><span class="mc-text"><b>${m.name}</b><small>${m.short}</small>${best ? `<span class="mc-best">${best}</span>` : ''}</span><span class="mc-go">›</span>`;
-    b.addEventListener('mouseenter', () => { list.querySelectorAll('.mode-card').forEach((x) => x.classList.remove('active')); b.classList.add('active'); audio.hover(); });
+    b.innerHTML = `<i></i><span class="mc-text"><b>${m.name.toLowerCase()}</b><small>${best || m.short}</small></span>`;
+    b.addEventListener('mouseenter', () => audio.hover());
     b.addEventListener('click', () => openBriefing(m));
     list.appendChild(b);
-  });
-  $('hangarNum').textContent = String(MODES.length + 1).padStart(2, '0');
+  }
 }
 
 function renderPilot() {
@@ -190,39 +201,48 @@ function renderPilot() {
   $('hangarCount').textContent = `${SUITS.filter(isUnlocked).length}/${SUITS.length}`;
 }
 
-function renderNameplate() {
-  const i = SUITS.indexOf(currentSuit);
-  $('npIndex').textContent = `${String(i + 1).padStart(2, '0')} / ${String(SUITS.length).padStart(2, '0')}`;
-  $('npName').textContent = currentSuit.name;
-  $('npClass').textContent = currentSuit.cls.toUpperCase();
-  $('npTicks').innerHTML = SUITS.map((s) => `<i class="${s === currentSuit ? 'on' : isUnlocked(s) ? '' : 'locked'}"></i>`).join('');
-  renderSpecs(currentSuit);
+/** The row of suits: a tap wears one that is owned, and opens the Hangar on one that is not. */
+function renderSuits() {
+  const row = $('suitRow');
+  if (!row.childElementCount) {
+    for (const s of SUITS) {
+      const b = document.createElement('button');
+      b.className = 'suit-card cut';
+      b.innerHTML = `<img src="${asset(`suit-${s.id}`)}" alt="" loading="lazy" draggable="false" /><b>${s.name.toLowerCase()}</b><small></small>`;
+      b.addEventListener('click', () => { if (isUnlocked(s)) wearSuit(s); else goHangar(s); });
+      row.appendChild(b);
+    }
+  }
+  SUITS.forEach((s, i) => {
+    const b = row.children[i], on = s === currentSuit, locked = !isUnlocked(s);
+    b.classList.toggle('on', on); b.classList.toggle('locked', locked);
+    b.ariaPressed = on;
+    b.lastElementChild.textContent = on ? 'Wearing' : locked ? `${s.unlock.toLocaleString()} XP` : s.cls;
+  });
+  $('flySuit').textContent = currentSuit.name.toLowerCase();
+  const c = row.children[SUITS.indexOf(currentSuit)];
+  if (c.offsetLeft < row.scrollLeft || c.offsetLeft + c.offsetWidth > row.scrollLeft + row.clientWidth + 2) row.scrollLeft = c.offsetLeft;
+}
+function pageSuits(dir) {
+  const row = $('suitRow');
+  row.scrollBy({ left: dir * row.clientWidth, behavior: 'smooth' });
+  audio.click();
 }
 
-/** The four ratings as segmented bars, shared by the menu and the hangar. */
+/** The four ratings as segmented bars. */
 function barsHtml(def) {
   return [['Speed', 'speed'], ['Armor', 'armor'], ['Power', 'power'], ['Energy', 'energy']]
     .map(([label, key]) => `<div class="spec-bar"><span>${label}</span><i style="--v:${Math.min(1, def.stats[key] / 10)}"></i><b class="mono">${def.stats[key]}</b></div>`).join('');
 }
 
-/** The workshop readouts beside the suit on the menu. */
-function renderSpecs(def) {
-  const d = deriveStats(def);
-  const rows = (list) => list.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${v}</dd>`).join('');
-  $('spName').textContent = def.name;
-  $('spDesc').textContent = def.desc;
-  $('spFacts').innerHTML = rows([['Class', def.cls], ['Frame scale', `${def.build.scale.toFixed(2)}×`]]);
-  $('spBars').innerHTML = barsHtml(def);
-  $('spNumbers').innerHTML = rows([['Top speed', `${Math.round(d.maxSpeed * 3.6)} km/h`], ['Armor points', d.maxHp], ['Energy cells', d.maxEnergy], ['Bolt damage', Math.round(d.boltDamage)]]);
-}
-
 function cycleMenuSuit(dir) {
   const unlocked = SUITS.filter(isUnlocked);
-  let i = unlocked.indexOf(currentSuit);
-  i = (i + dir + unlocked.length) % unlocked.length;
-  equipSuit(unlocked[i]);
-  hangar.setSuit(currentSuit);
-  renderNameplate();
+  wearSuit(unlocked[(unlocked.indexOf(currentSuit) + dir + unlocked.length) % unlocked.length]);
+}
+function wearSuit(def) {
+  equipSuit(def);
+  hangar.setSuit(def); // loads it, so that take-off need not wait
+  renderSuits();
   audio.click();
 }
 
@@ -234,6 +254,7 @@ function equipSuit(def) {
 
 function goMenu() {
   state = 'menu';
+  menuFrames = 0;
   game.stop();
   input.enabled = false;
   input.exitLock();
@@ -242,7 +263,7 @@ function goMenu() {
   hangar.setLayout('menu');
   hangar.dragEnabled = false;
   if (!hangar.def || hangar.def.id !== currentSuit.id) hangar.setSuit(currentSuit);
-  renderModeList(); renderPilot(); renderNameplate();
+  renderModeList(); renderPilot(); renderSuits();
   showScreen('menu');
   audio.playMusic('menu');
 }
@@ -305,10 +326,10 @@ function browseHangar(i) {
   showHangarSuit();
   audio.click();
 }
-function goHangar() {
+function goHangar(def = currentSuit) {
   document.activeElement?.blur(); // so Enter means "equip", not "press the last button again"
   state = 'hangar';
-  hangarIndex = SUITS.indexOf(currentSuit);
+  hangarIndex = SUITS.indexOf(def);
   hangar.setLayout('hangar');
   hangar.dragEnabled = true;
   showHangarSuit();
@@ -342,6 +363,7 @@ function updateDiff() {
 
 // ---------------- Play ----------------
 function launch() {
+  sideways?.hold();
   closeModal('briefing');
   profile.lastDiff = selectedDiff; saveProfile(profile);
   audio.init();
@@ -358,6 +380,7 @@ function pause() {
   state = 'paused';
   game.paused = true;
   input.reset();
+  input.enabled = false; // the arrows, Tab and Space belong to the menu now
   input.exitLock();
   audio.engine(0, 0, false, false);
   openModal('pause');
@@ -369,6 +392,7 @@ function resume() {
   state = 'playing';
   game.paused = false;
   input.reset();
+  input.enabled = true;
   input.requestLock();
 }
 
@@ -430,15 +454,33 @@ function renderStats() {
 // ---------------- Settings ----------------
 function syncSettingsForm() {
   $('sQuality').value = settings.quality; $('sTime').value = settings.time; $('sWeather').value = settings.weather;
-  $('sSens').value = settings.sens; $('sMusic').value = settings.music; $('sSfx').value = settings.sfx;
+  $('sSens').value = settings.sens; $('sSensAt').textContent = settings.sens.toFixed(2); $('sMusic').value = settings.music; $('sSfx').value = settings.sfx;
   $('sInvert').checked = settings.invert; $('sFps').checked = settings.showFps; $('sKeys').checked = settings.showKeys;
+}
+/** The picture stands still behind a notice until every surface's shader is ready. */
+async function rebuild(notice, change) {
+  preparing = true;
+  toast(notice, 1e6);
+  await new Promise((r) => setTimeout(r, 60)); // so that the notice shows
+  try { change?.(); await game.prepare(); } finally { preparing = false; }
+  toast('GRAPHICS READY');
 }
 function bindSettings() {
   const on = (id, ev, fn) => $(id).addEventListener(ev, fn);
-  on('sQuality', 'change', (e) => { settings.quality = e.target.value; saveSettings(settings); setupRenderer(); game.applyQuality(); });
+  on('sQuality', 'change', async (e) => {
+    const was = settings.quality;
+    settings.quality = e.target.value; saveSettings(settings);
+    pace.reset(); applyPace(true);
+    if ((was === 'ultra') === (settings.quality === 'ultra')) { setupRenderer(); game.applyQuality(); return; }
+    e.target.disabled = true;
+    await rebuild(settings.quality === 'ultra' ? 'PREPARING ULTRA · UP TO A MINUTE' : 'CHANGING GRAPHICS', () => { setupRenderer(); game.applyQuality(); });
+    e.target.disabled = false;
+  });
+  // another sky means new shaders as well; on Ultra they are long enough to build to be worth a notice
+  game.onSky = () => { if (settings.quality === 'ultra' && state !== 'loading' && !preparing) rebuild('CHANGING THE SKY'); };
   on('sTime', 'change', (e) => { settings.time = e.target.value; saveSettings(settings); game.applyEnvironment(); });
   on('sWeather', 'change', (e) => { settings.weather = e.target.value; saveSettings(settings); game.applyEnvironment(); });
-  on('sSens', 'input', (e) => { settings.sens = +e.target.value; saveSettings(settings); });
+  on('sSens', 'input', (e) => { settings.sens = +e.target.value; $('sSensAt').textContent = settings.sens.toFixed(2); saveSettings(settings); });
   on('sMusic', 'input', (e) => { settings.music = +e.target.value; audio.setVolumes(settings.music, settings.sfx); saveSettings(settings); });
   on('sSfx', 'input', (e) => { settings.sfx = +e.target.value; audio.setVolumes(settings.music, settings.sfx); saveSettings(settings); });
   on('sInvert', 'change', (e) => { settings.invert = e.target.checked; saveSettings(settings); });
@@ -448,7 +490,7 @@ function bindSettings() {
     if (!confirm('Reset all XP, records and unlocked suits? This cannot be undone.')) return;
     profile = resetProfile();
     currentSuit = SUITS[0]; hangar.setSuit(currentSuit);
-    renderModeList(); renderPilot(); renderNameplate();
+    renderModeList(); renderPilot(); renderSuits();
     toast('PROGRESS RESET');
   });
 }
@@ -475,13 +517,14 @@ function restart() {
   state = 'playing';
   game.paused = false;
   input.reset();
+  input.enabled = true;
   game.start(game.modeId, game.diffKey, currentSuit);
   input.requestLock();
 }
 function systemKey(code) {
   if (code === 'KeyM') { toggleSound(); toast(settings.muted ? 'SOUND OFF' : 'SOUND ON'); }
   else if (code === 'F3') { settings.showFps = !settings.showFps; saveSettings(settings); syncSettingsForm(); }
-  else if (code === 'KeyN') setEnvironment('time', settings.time === 'day' ? 'dusk' : 'day');
+  else if (code === 'KeyN') { const all = ['day', 'dusk', 'night']; setEnvironment('time', all[(all.indexOf(settings.time) + 1) % all.length]); }
   else if (code === 'KeyO') { const all = ['clear', 'rain', 'fog']; setEnvironment('weather', all[(all.indexOf(settings.weather) + 1) % all.length]); }
   else if (code === 'KeyR' && (state === 'playing' || (state === 'paused' && modalStack[modalStack.length - 1] === 'pause')) && !game.ended) restart();
 }
@@ -505,7 +548,15 @@ function bindUI() {
   document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openModal(b.dataset.open)));
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { closeModal(b.closest('.modal').id); audio.click(); }));
   document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'pause' && m.id !== 'results') closeModal(m.id); }));
-  $('btnHangar').addEventListener('click', goHangar);
+  $('btnHangar').addEventListener('click', () => goHangar());
+  $('btnFly').addEventListener('click', () => { selectedMode = MODES[0]; launch(); });
+  $('powerRow').addEventListener('click', (e) => { if (e.target.closest('button')) { manualTab = MANUAL.findIndex((p) => p.tab === 'Combat'); openModal('controls'); } });
+  // the hero leans a little after the mouse
+  $('menu').addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    $('hero').style.setProperty('--mx', (e.clientX / innerWidth - 0.5).toFixed(3));
+    $('hero').style.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
+  });
   $('hangarBack').addEventListener('click', () => { goMenu(); audio.click(); });
   $('hPrev').addEventListener('click', () => browseHangar(hangarIndex - 1));
   $('hSuitUp').addEventListener('click', () => { if (hangar.show) hangar.stopSuitUp(); else hangar.playSuitUp(); audio.click(); });
@@ -523,8 +574,8 @@ function bindUI() {
     }
     equipSuit(s); renderPilot(); renderHangar(); toast(`${s.name} ${bought ? 'UNLOCKED' : 'EQUIPPED'}`); audio.pickup();
   });
-  $('menuPrev').addEventListener('click', () => cycleMenuSuit(-1));
-  $('menuNext').addEventListener('click', () => cycleMenuSuit(1));
+  $('menuPrev').addEventListener('click', () => pageSuits(-1));
+  $('menuNext').addEventListener('click', () => pageSuits(1));
   $('bDiff').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { selectedDiff = b.dataset.d; updateDiff(); audio.click(); }));
   $('bLaunch').addEventListener('click', launch);
   $('pResume').addEventListener('click', resume);
@@ -594,7 +645,7 @@ function onResize() {
 }
 
 // ---------------- Loop ----------------
-let last = performance.now();
+let last = performance.now(), menuFrames = 0;
 let perfTime = 0, perfFrames = 0;
 /** F3: frame rate, frame time and the size actually being drawn, refreshed twice a second. */
 function perfReadout(seconds) {
@@ -603,20 +654,21 @@ function perfReadout(seconds) {
   perfTime += seconds; perfFrames++;
   if (perfTime < 0.5) return;
   const c = renderer.domElement;
-  el.textContent = `${Math.round(perfFrames / perfTime)} FPS · ${((perfTime / perfFrames) * 1000).toFixed(1)} ms · ${c.width}×${c.height}`;
+  el.textContent = `${Math.round(perfFrames / perfTime)} FPS · ${((perfTime / perfFrames) * 1000).toFixed(1)} ms · ${c.width}×${c.height}${pace.level ? ` · FAR ${Math.round(pace.far * 100)}%` : ''}`;
   perfTime = perfFrames = 0;
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  if (preparing) { last = now; return; }
   const dt = Math.min(0.1, (now - last) / 1000);
   perfReadout(Math.max(0, (now - last) / 1000));
-  if (state === 'playing') adaptResolution((now - last) / 1000);
+  if (state === 'playing') keepPace((now - last) / 1000); else pace.pause();
   last = now;
   const inGame = state === 'playing' || state === 'paused' || (state === 'results' && game.player.model);
   if (inGame) {
     game.update(dt);
     game.render(null);
-  } else if (state !== 'loading') {
+  } else if (state === 'hangar' || (state === 'menu' && menuFrames++ < 120)) { // the landing page covers the showroom: a few frames get it ready, then it rests
     hangar.active = true;
     hangar.update(dt);
     if (state === 'hangar') {
@@ -641,6 +693,7 @@ async function boot() {
   try {
     await game.init(progress);
     game.applyQuality();
+    applyPace();
     game.resize(innerWidth, innerHeight);
     game.player.setSuit(currentSuit);
     await game.player.model.ready;

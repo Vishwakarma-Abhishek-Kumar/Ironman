@@ -79,25 +79,46 @@ export class Player {
 
   get speed() { return this.vel.length(); }
 
+  /** Turns the view by what the mouse or thumb has moved since last time. */
+  look(dt, input, settings) {
+    const [lx, ly] = input.takeLook();
+    const sens = 0.0021 * settings.sens, yaw = this.yaw;
+    this.yaw -= lx * sens;
+    this.pitch -= ly * sens * (settings.invert ? -1 : 1);
+    if (input.edgeTurn) {
+      const [ex, ey] = input.edgeTurn;
+      this.yaw -= ex * 2.2 * settings.sens * dt;
+      this.pitch -= ey * 1.2 * settings.sens * dt * (settings.invert ? -1 : 1);
+    }
+    this.pitch = clamp(this.pitch, -1.38, 1.38);
+    this.looked = Math.abs(this.yaw - yaw) + Math.abs(ly) * sens;
+  }
+
+  /** In or on something he is driving: he looks about and recovers, and where he is comes from that (driving.js). */
+  ride(dt, input, settings) {
+    this.time += dt;
+    this.prevPos.copy(this.pos);
+    this.look(dt, input, settings);
+    const S = this.stats;
+    this.grounded = true;
+    this.powerless = this.boosting = this.running = false;
+    this.thrust = this.stride = this.fly = 0;
+    this.rollT = Math.max(0, this.rollT - dt);
+    this.energy = Math.min(S.maxEnergy, this.energy + WALK_REGEN * dt);
+    if (this.time - this.lastHit > 5) this.hp = Math.min(S.maxHp, this.hp + 3.5 * dt);
+    this.distance += this.speed * dt;
+    this.topSpeed = Math.max(this.topSpeed, this.speed);
+    this.hurt = Math.max(0, this.hurt - dt * 1.5);
+    this.shake = Math.max(0, this.shake - dt * 2.5);
+    this.groundAmt = damp(this.groundAmt, 1, 7, dt);
+    this.syncModel(dt);
+  }
+
   update(dt, input, city, settings) {
     this.time += dt;
     this.prevPos.copy(this.pos);
     const S = this.stats;
-
-    // Look
-    const [lx, ly] = input.takeLook();
-    const sens = 0.0021 * settings.sens;
-    this.yaw -= lx * sens;
-    this.pitch -= ly * sens * (settings.invert ? -1 : 1);
-    if (input.cursorSteer) {
-      // cursor offset from screen center sets turn rate (yaw) and target pitch
-      const dz = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.07) / 0.93;
-      const nx = dz(input.mouseNX), ny = dz(input.mouseNY);
-      this.yaw -= nx * Math.abs(nx) * 2.6 * settings.sens * dt;
-      const tp = -ny * 1.15 * (settings.invert ? -1 : 1);
-      this.pitch = damp(this.pitch, tp, 3, dt);
-    }
-    this.pitch = clamp(this.pitch, -1.38, 1.38);
+    this.look(dt, input, settings);
 
     if (!this.alive) {
       this.vel.y -= 30 * dt;
@@ -157,13 +178,14 @@ export class Player {
       this.pos.y += 0.25 * sc;
       city.collideSphere(this.pos, 0.45 * sc, hitInfo);
       this.pos.y -= 0.25 * sc;
+      city.block(this.pos, 0.4 * sc, this.pos.y - foot + 0.8, this.pos.y + 0.7 * sc); // over a parapet, but not through a cart
       city.solids.push(this.pos, 0.36 * sc, this.pos.y - foot + 0.3, this.pos.y + 0.9 * sc, this.vel);
       city.walk(x0, z0, this.pos, this.vel, dt);
-      const gy = city.heightAt(this.pos.x, this.pos.z, this.pos.y);
+      const gy = Math.max(city.heightAt(this.pos.x, this.pos.z, this.pos.y), city.solids.standAt(this.pos, this.pos.y - foot));
       // there is no walking on water: the boots fire and hold the suit just above it
       if (city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot)) { this.grounded = false; this.vel.y = 0; this.audio.roll(); }
       else if (gy < this.pos.y - foot - 1.2) { this.grounded = false; this.vel.y = -2; } // stepped off a ledge
-      else this.pos.y = gy + foot;
+      else this.pos.y = Math.max(foot, Math.min(gy + foot, this.pos.y + Math.max(0.3, 9 * dt, Math.hypot(this.vel.x, this.vel.z) * 4 * dt))); // up a step quickly, never in one jump
       const hs = Math.hypot(this.vel.x, this.vel.z);
       this.stride = Math.min(1, hs / 2.2);
       this.running = run && hs > 4.5;
@@ -217,14 +239,17 @@ export class Player {
         this.thrust = 0;
       }
       const above = this.pos.y;
-      this.pos.addScaledVector(this.vel, dt);
-
-      hitInfo.hit = false;
-      if (!rescue) {
+      // in steps shorter than the suit is wide, so that nothing is so thin that it can be shot through
+      const steps = Math.max(1, Math.ceil((this.vel.length() * dt) / (0.8 * r)));
+      let touched = false;
+      for (let i = 0; i < steps; i++) {
+        this.pos.addScaledVector(this.vel, dt / steps);
+        hitInfo.hit = false;
+        if (rescue) continue;
         city.collideSphere(this.pos, r, hitInfo);
         city.solids.push(this.pos, 0.4 * sc, this.pos.y - foot + 0.3, this.pos.y + 0.9 * sc, this.vel);
-      }
-      if (hitInfo.hit) {
+        if (!hitInfo.hit) continue;
+        touched = true;
         _n.set(hitInfo.nx, hitInfo.ny, hitInfo.nz);
         const vn = this.vel.dot(_n);
         if (vn < 0) {
@@ -239,8 +264,9 @@ export class Player {
           }
         }
       }
+      hitInfo.hit = touched;
       const wet = city.waterAt(this.pos.x, this.pos.z, this.pos.y - foot);
-      const gy = floor();
+      const gy = Math.max(floor(), city.solids.standAt(this.pos, above - foot)); // on the ground, a roof, or a car
       if (wet) {
         // ride just over the surface when left alone, with spray kicked up by the boots
         const height = this.pos.y - foot - HOVER_Y;

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 // city.js imports this file back, so these may only be read inside functions
 import { N, PITCH, ROAD, BLOCK, HALF, SHORE, RIVER_X } from './city.js';
+import { FILM_SUN } from './sky.js';
 
 // The river and sea surface: dark blue-grey water broken by moving wind ripples, small and sharp
-// near the eye and calmer far off. It mirrors the sky more towards the horizon, and near bridges,
+// near the eye and calmer far off. On a clear day, whose haze has a negative fogNear (see sky.js), it is
+// gentler and takes the colours of that sky: peach-gold at a shallow angle, green-blue only when looking
+// down into it, with a broken path of glitter under the sun. It mirrors the sky more towards the horizon, and near bridges,
 // banks and piers it mirrors and is shaded by them. All of that is worked out from where they stand:
 // no extra passes. Close by it also shows the waves worked out in waves.js.
 
@@ -20,6 +23,7 @@ export const seaPlaces = () => Object.entries({ SEA_N: N, SEA_PITCH: PITCH, SEA_
  */
 export function makeWaterMaterial(waves, near = false) {
   const material = new THREE.MeshStandardMaterial({ color: 0x0b2236, roughness: 0.16, metalness: 0 });
+  material.surface = 0; // it has its own waves; what Ultra adds is the mirror's picture, below
   material.onBeforeRender = clock;
   material.customProgramCacheKey = () => (near ? 'water-near' : 'water');
   material.onBeforeCompile = (shader) => {
@@ -39,6 +43,8 @@ uniform sampler2D uWaves;
 uniform vec4 uWin;
 uniform float uWaveCell, uRain;
 ${seaPlaces()}
+const vec3 SEA_SUN = normalize(vec3(${FILM_SUN.join(', ')}));
+bool seaClear = false; // the clear-day look; set in main, since the haze is declared further down
 float seaHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -97,13 +103,13 @@ vec3 seaStructures(vec2 p, vec3 r, vec2 wob) {
       town = 1.0 - smoothstep(roof - 7.0, roof + 7.0, (reach + 16.0) * climb);
     }
     if (abs(p.y) < SEA_HALF + 30.0) {
-      float high = 3.6 * smoothstep(0.0, 20.0, bank) + 0.5; // underside of the arch above the water
+      float high = 3.6 * smoothstep(0.0, 20.0, bank) + 0.6; // underside of the deck above the water
       // the deck the mirrored ray runs into, between its underside and its parapet
-      float za = w.y + SEA_HALF + dir.y * high, zb = za + dir.y * 1.6, zm = 0.5 * (za + zb);
+      float za = w.y + SEA_HALF + dir.y * high, zb = za + dir.y * 0.9, zm = 0.5 * (za + zb);
       float hit = floor(zm / SEA_PITCH + 0.5);
       if (hit >= 0.0 && hit <= SEA_N) dark = max(dark, 1.0 - smoothstep(-2.5, 3.0, abs(zm - hit * SEA_PITCH) - 0.5 * SEA_ROAD - 0.5 * abs(zb - za)));
-      // the deck's shadow, thrown towards -z by the afternoon sun
-      float zs = p.y + SEA_HALF + 0.58 * high;
+      // the deck's shadow, thrown towards -z by the afternoon sun; longer under the low sun of a clear day
+      float zs = p.y + SEA_HALF + (seaClear ? SEA_SUN.z / SEA_SUN.y : 0.58) * high;
       float over = floor(zs / SEA_PITCH + 0.5);
       if (over >= 0.0 && over <= SEA_N) shade = max(shade, 0.85 * (1.0 - smoothstep(-1.0, 1.6, abs(zs - over * SEA_PITCH) - 0.5 * SEA_ROAD)));
       // the piers of the nearest crossing, 0, 18 and 31 either side of the middle (districts.js)
@@ -158,6 +164,9 @@ ${near ? '' : `if (uWin.w > 0.5) { // the square of moving water goes here
 // cannot turn it olive, and the lit part is left to carry the sun's glint
 diffuseColor.rgb *= 0.08;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+#ifdef USE_FOG
+seaClear = fogNear < 0.0;
+#endif
 float seaDist = length(cameraPosition - vSea);
 float seaSpan = length(fwidth(vSea.xz)); // metres of water under one pixel
 // wind patches, drawn out along the current: ruffled water and glassy slicks
@@ -174,7 +183,7 @@ float seaRise = 0.0, seaFoam = 0.0;
   vec2 bent = p + slope * 5.0; // the swell bends the ripples riding on it, so they do not read as blobs
   slope += (seaBand(bent, 1.6, 0.085, 0.9, 0.65, seaSpan)
     + seaBand(bent, 0.7, 0.075, 0.15, 1.1, seaSpan)) * (0.55 + 0.9 * seaGust);
-  slope *= 1.0 - 0.5 * smoothstep(60.0, 600.0, seaDist); // calmer far off
+  slope *= (1.0 - 0.5 * smoothstep(60.0, 600.0, seaDist)) * (seaClear ? 0.62 : 1.0); // calmer far off
   if (uRain > 0.0 && seaSpan < 0.16) slope += seaDrops(p) * (1.0 - smoothstep(0.03, 0.16, seaSpan));
 ${near ? `
   vec2 uv = (p - uWin.xy) * uWin.z;
@@ -207,7 +216,7 @@ ${THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_DIR_LIGHTS > 0 )', 
 #if NUM_DIR_LIGHTS > 0
 {
   vec3 sun = directionalLights[0].color;
-  reflectedLight.directSpecular = seaLamps + (reflectedLight.directSpecular - seaLamps) * mix(0.6, 0.026, smoothstep(0.6, 1.8, max(sun.r, max(sun.g, sun.b))));
+  reflectedLight.directSpecular = seaLamps + (reflectedLight.directSpecular - seaLamps) * mix(0.6, seaClear ? 0.018 : 0.026, smoothstep(0.6, 1.8, max(sun.r, max(sun.g, sun.b))));
 }
 #endif`)
       // the sky's mirror image is drawn below from the haze colour, so the env map is not read at all
@@ -217,19 +226,42 @@ ${THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_DIR_LIGHTS > 0 )', 
 {
   vec3 view = normalize(cameraPosition - vSea);
   vec3 r = reflect(-view, seaUp);
+  float glint = seaClear ? max(dot(r, SEA_SUN), 0.0) : 0.0;
   r.y = abs(r.y) + 0.06; // ripples seen at a shallow angle show sky from well above the horizon
-  float fresnel = 0.04 + 0.7 * pow(1.0 - clamp(dot(seaUp, view), 0.0, 1.0), 3.0);
+  float graze = 1.0 - clamp(dot(seaUp, view), 0.0, 1.0);
+  float fresnel = seaClear ? 0.05 + 0.72 * graze * graze * graze : 0.04 + 0.7 * graze * graze * graze;
   // pale low down, slate blue overhead; the haze colour follows the time of day
   vec3 sky = fogColor * mix(vec3(0.92, 0.98, 1.04), vec3(0.5, 0.6, 0.75), smoothstep(0.08, 0.6, r.y));
+  // on a clear day gold low down, then the pink above it, and the blue only from high overhead
+  if (seaClear) sky = mix(mix(vec3(0.86, 0.68, 0.5), vec3(0.72, 0.63, 0.6), smoothstep(0.06, 0.3, r.y)), vec3(0.44, 0.57, 0.67), smoothstep(0.22, 0.6, r.y));
   vec3 built = seaStructures(vSea.xz, vec3(-view.x, view.y, -view.z), seaNudge);
+#ifdef ULTRA
+  float mirrored = uWeather.y;
+  if (mirrored > 0.5) { // what really stands over there, broken up by the ripples
+    float bend = min(seaDist * 0.05, 1.0);
+    // ripples too small to draw smear it, most of all up and down
+    vec3 seen = vec3(0.0), away = vec3(-view.x, 0.0, -view.z) * (0.3 + 0.045 * seaDist);
+    vec3 shift = vec3(seaNudge.x, 0.0, seaNudge.y) * (0.07 + 0.22 * bend); // more than this folds the picture over into thin lines
+    for (float i = -4.0; i < 4.5; i++) seen += ultraMirror(vSea + shift * (1.0 + 0.3 * i) + away * i * 0.3);
+    sky = mix(sky, seen / 9.0, 0.72); // the rest is the open sky that the steeper ripples show
+    fresnel = 0.09 + 0.75 * graze * graze;
+    built *= vec3(0.12, 0.12, 0.35); // the mirror shows what these stand in for
+  }
+#endif
   built.x *= 0.35 + 0.65 * smoothstep(0.03, 0.22, view.y); // fainter where it would only shimmer
-  vec3 body = fogColor * vec3(0.15, 0.215, 0.27) * (0.85 + 0.3 * seaGust) + gl_FragColor.rgb;
-  vec3 sea = mix(body, sky, min(fresnel * (1.2 - 0.4 * seaGust), 0.52) * (1.0 - max(0.7 * built.x, built.z)));
-  sea = mix(sea, fogColor * vec3(0.36, 0.33, 0.33), 0.26 * built.y * (1.0 - built.x));
-  sea = mix(sea, fogColor * vec3(0.09, 0.13, 0.18), 0.55 * built.x);
+  vec3 body = (seaClear ? vec3(0.165, 0.3, 0.325) : fogColor * vec3(0.15, 0.215, 0.27)) * (0.85 + 0.3 * seaGust) + gl_FragColor.rgb;
+  vec3 sea = mix(body, sky, min(fresnel * (1.2 - 0.4 * seaGust), seaClear ? 0.56 : 0.52) * (1.0 - max((seaClear ? 0.45 : 0.7) * built.x, (seaClear ? 0.75 : 1.0) * built.z)));
+  sea = mix(sea, seaClear ? vec3(0.52, 0.45, 0.38) : fogColor * vec3(0.36, 0.33, 0.33), 0.26 * built.y * (1.0 - built.x));
+  sea = mix(sea, seaClear ? vec3(0.3, 0.32, 0.24) : fogColor * vec3(0.09, 0.13, 0.18), (seaClear ? 0.45 : 0.55) * built.x);
+  // a broad gold sheen towards the sun, and glints where a ripple faces it, more of them where the wind ruffles it
+  if (seaClear) {
+    float sheen = pow(glint, 12.0), spark = sheen * sheen;
+    spark *= spark * sheen;
+    sea = mix(sea, vec3(0.94, 0.77, 0.49), (0.26 * sheen + (0.25 + 0.5 * seaGust) * spark) * (1.0 - max(built.x, built.z)));
+  }
   sea *= 1.0 + clamp(seaRise * 0.9, -0.22, 0.3); // light comes through a crest
   sea = mix(sea, fogColor * vec3(1.04, 1.07, 1.09), 0.88 * seaFoam);
-  gl_FragColor.rgb = sea * (1.0 - 0.4 * built.z);
+  gl_FragColor.rgb = sea * (1.0 - (seaClear ? 0.3 : 0.4) * built.z);
 }
 #endif
 #include <fog_fragment>`);

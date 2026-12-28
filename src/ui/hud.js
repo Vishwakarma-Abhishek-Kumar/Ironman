@@ -115,7 +115,7 @@ export class Hud {
 
     const inp = game.input;
     let hint = '';
-    if (!inp.isTouch && !inp.locked) hint = inp.lockFailed ? 'MOVE THE CURSOR AWAY FROM CENTER TO STEER' : 'STEER WITH THE CURSOR · CLICK FOR MOUSE LOOK';
+    if (!inp.isTouch && !inp.locked) hint = 'MOVE THE MOUSE TO LOOK AROUND';
     if (game.clock > 8) hint = '';
     if (this.cache.lh !== hint) { this.cache.lh = hint; this.el.lockHint.textContent = hint; this.el.lockHint.classList.toggle('show', !!hint); }
 
@@ -149,7 +149,7 @@ export class Hud {
       const behind = _p.clone().sub(cam.position).dot(_d) < 0;
       _p.project(cam);
       let x = (_p.x * 0.5 + 0.5) * w, y = (-_p.y * 0.5 + 0.5) * h;
-      const color = m.kind === 'power' ? '#3d7bff' : m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
+      const color = m.kind === 'power' ? '#3d7bff' : m.kind === 'ring' ? '#f0c27a' : m.kind === 'shard' ? '#7af0ff' : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
       const onScreen = !behind && x > 20 && x < w - 20 && y > 20 && y < h - 20;
       if (m.kind === 'shard' && !onScreen) continue;
       if (m.kind === 'shard' && dist > 600) continue;
@@ -158,7 +158,7 @@ export class Hud {
         const s = m.kind === 'boss' ? 16 : m.kind === 'ring' ? 12 : m.kind === 'shard' ? 5 : 8;
         c.beginPath(); c.moveTo(x, y - s); c.lineTo(x + s, y); c.lineTo(x, y + s); c.lineTo(x - s, y); c.closePath(); c.stroke();
         if (m.kind !== 'shard') {
-          c.font = '600 11px "Chakra Petch", sans-serif'; c.textAlign = 'center';
+          c.font = '600 11px "Exo 2", sans-serif'; c.textAlign = 'center';
           c.fillText(`${Math.round(dist)}m`, x, y + s + 14);
         }
         if (m.e && m.e.hp < m.e.maxHp) {
@@ -188,11 +188,11 @@ export class Hud {
         const x = (_p.x * 0.5 + 0.5) * w, y = (-_p.y * 0.5 + 0.5) * h;
         const ready = game.missileCd <= 0;
         const s = 22 + Math.sin(game.clock * 10) * 2;
-        c.strokeStyle = ready ? '#ffb347' : 'rgba(255,179,71,.4)'; c.lineWidth = 2;
+        c.strokeStyle = ready ? '#f0c27a' : 'rgba(240,194,122,.4)'; c.lineWidth = 2;
         for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
           c.beginPath(); c.moveTo(x + sx * s, y + sy * (s - 8)); c.lineTo(x + sx * s, y + sy * s); c.lineTo(x + sx * (s - 8), y + sy * s); c.stroke();
         }
-        if (ready) { c.fillStyle = '#ffb347'; c.font = '700 10px "Chakra Petch", sans-serif'; c.textAlign = 'center'; c.fillText('LOCK', x, y - s - 6); }
+        if (ready) { c.fillStyle = '#f0c27a'; c.font = '700 10px "Exo 2", sans-serif'; c.textAlign = 'center'; c.fillText('LOCK', x, y - s - 6); }
       }
     }
 
@@ -212,7 +212,7 @@ export class Hud {
       c.beginPath(); c.arc(cx, cy, 26, Math.PI * 0.65, Math.PI * 0.65 + Math.PI * 0.7 * (P.energy / P.stats.maxEnergy)); c.stroke();
       c.globalAlpha = 1;
       if (this.killT > 0 || this.hitT > 0) {
-        c.strokeStyle = this.killT > 0 ? '#ffb347' : '#ffffff'; c.lineWidth = 2;
+        c.strokeStyle = this.killT > 0 ? '#f0c27a' : '#ffffff'; c.lineWidth = 2;
         const k = 10, o = 16;
         c.beginPath();
         c.moveTo(cx - o, cy - o); c.lineTo(cx - o + k, cy - o + k);
@@ -223,26 +223,14 @@ export class Hud {
       }
     }
 
-    // cursor-steer indicator
-    if (game.input.cursorSteer && game.player.alive) {
-      const mx = (game.input.mouseNX * 0.5 + 0.5) * w, my = (game.input.mouseNY * 0.5 + 0.5) * h;
-      c.strokeStyle = glow; c.globalAlpha = 0.35; c.lineWidth = 1;
-      c.beginPath(); c.arc(cx, cy, Math.min(w, h) * 0.035, 0, Math.PI * 2); c.stroke();
-      c.globalAlpha = 0.8;
-      c.beginPath(); c.arc(mx, my, 5, 0, Math.PI * 2); c.stroke();
-      c.globalAlpha = 0.3; c.setLineDash([4, 6]);
-      c.beginPath(); c.moveTo(cx, cy); c.lineTo(mx, my); c.stroke(); c.setLineDash([]);
-      c.globalAlpha = 1;
-    }
-
     // score pops
     c.textAlign = 'center';
     let yy = cy - 60;
     for (const p of this.pops) {
       p.t -= dt;
       c.globalAlpha = Math.max(0, Math.min(1, p.t));
-      c.fillStyle = '#ffb347';
-      c.font = '700 15px "Chakra Petch", sans-serif';
+      c.fillStyle = '#f0c27a';
+      c.font = '700 15px "Exo 2", sans-serif';
       c.fillText(p.text, cx + 90, yy - (1.4 - p.t) * 30);
       yy -= 20;
     }
@@ -278,7 +266,7 @@ export class Hud {
       let [x, y] = toMap(m.pos.x, m.pos.z);
       const d = Math.hypot(x, y), lim = S / 2 - 6;
       if (d > lim) { x *= lim / d; y *= lim / d; }
-      c.fillStyle = m.kind === 'ring' ? '#ffb347' : m.kind === 'shard' ? '#7af0ff' : '#ff4d5e';
+      c.fillStyle = m.kind === 'ring' ? '#f0c27a' : m.kind === 'shard' ? '#7af0ff' : '#ff4d5e';
       const r = m.kind === 'boss' ? 6 : m.kind === 'shard' ? 2 : 3.5;
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     }
@@ -308,14 +296,14 @@ export class Hud {
         } else if (!b.shape && Math.abs(x) < S && Math.abs(y) < S) c.fillRect(x, y, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
       }
     }
-    if (city.spire) { const [x, y] = toMap(city.spire.x, city.spire.z); c.fillStyle = '#3fe0ff'; c.fillRect(x - 3, y - 3, 6, 6); }
+    if (city.spire) { const [x, y] = toMap(city.spire.x, city.spire.z); c.fillStyle = '#6db3ff'; c.fillRect(x - 3, y - 3, 6, 6); }
     c.restore();
     // player arrow (always up)
     c.save();
     c.translate(S / 2, S / 2);
     c.fillStyle = '#ffffff';
     c.beginPath(); c.moveTo(0, -9); c.lineTo(6, 7); c.lineTo(0, 3); c.lineTo(-6, 7); c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(63,224,255,.35)'; c.lineWidth = 1;
+    c.strokeStyle = 'rgba(109,179,255,.35)'; c.lineWidth = 1;
     c.beginPath(); c.arc(0, 0, S / 4, 0, Math.PI * 2); c.stroke();
     c.restore();
   }

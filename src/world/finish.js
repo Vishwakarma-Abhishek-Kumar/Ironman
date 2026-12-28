@@ -26,7 +26,7 @@ const COOL_TINT = [0.04, 0.12];  // and more blue than red
 const TIGHT = 0.65;               // close halo, from the quarter-size blur
 const WIDE = [1.62, 1.5, 1.32];   // soft outer halo, from the eighth-size blur, a little warm
 const SOFTEN = 0.6;               // how far the glow holds back what is under it, against flat white
-const VIGNETTE = 0.2;             // how much darker the very corners are
+const VIGNETTE = 0.06;            // how much darker the very corners are
 const VIGNETTE_FROM = 0.4;        // where that starts: 0 is the centre, 1 the corner
 
 const f = (x) => x.toFixed(6);

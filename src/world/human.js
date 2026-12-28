@@ -1,19 +1,22 @@
 import * as THREE from 'three';
-import { BONES, KIND, ARM_LINE, ARM_JOINTS } from './humanShape.js';
+import { BONES, KIND, ARM_JOINTS, PALLU, DUPATTA, BLOUSE } from './humanShape.js';
 
 // The half of a person that needs the graphics card: the paint, worked out in the shader from
 // where a point lay on the standing figure, and the skeleton. humanShape.js makes the bodies.
+
+const num = (v) => v.toFixed(4);
+const line = ([y, rise]) => `(${num(y)} + (p.x + 0.15) * ${num(rise)})`; // an edge of the cloth across the chest
 
 const PAINT = /* glsl */`
 flat varying float vKind;
 varying float vLine;
 varying vec3 vRest;
-uniform vec3 uSkin, uHair, uTop, uBottom, uShirt, uShoe, uApron;
-uniform vec4 uWear; // beard (0 to 1), high-visibility vest, apron, tights
-uniform vec2 uCut;  // open neckline, sneakers
+uniform vec3 uSkin, uHair, uTop, uBottom, uDrape, uEdge, uShoe, uApron; // uDrape and uEdge: a dupatta or a sari's end, and borders
+uniform vec4 uWear; // beard (0 to 1), or flowers in a woman's hair; high-visibility vest; apron; moustache, or a woman's bindi
+uniform vec4 uCut;  // a sari, sneakers, pattern (1 stripes, 2 checks, 3 sprigs), belt
 uniform float uWoman;
 uniform vec4 uSeam[3]; // where garments meet: height, kind above, kind below, reach
-uniform float uShort;  // short sleeves
+uniform vec2 uSleeve;  // where the sleeves end (1 the elbow, 2 the wrist, 0 not cut short), and their kind
 float gRough = 0.8;
 float hPx;
 float hHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -37,38 +40,47 @@ vec3 skinPaint(vec3 p) {
   vec3 c = uSkin * (1.0 + grain(p, 0.016) * 0.16 + grain(p, 0.0024) * 0.14);
   c.r *= 1.0 + grain(p + 7.0, 0.034) * 0.14;
   gRough = 0.56;
-  if (uWear.w > 0.5 && p.y < 0.75) { gRough = 0.72; return uBottom * (1.0 + grain(p, 0.0025) * 0.25); }
   if (p.y < 1.5) return c;
   c = mix(c, uHair * 1.8 + 0.008, 0.8 * smoothstep(-0.011, 0.003, vLine + grain(p, 0.0026) * 0.009)); // roots
   if (p.z < 0.02) return c;
   vec2 f = vec2(abs(p.x), p.y);
-  c = mix(c, c * vec3(1.14, 0.64, 0.68), 0.4 * smoothstep(0.03, 0.0, distance(f, vec2(0.043, 1.636))));
-  c = mix(c, c * vec3(1.16, 0.76, 0.76), 0.45 * smoothstep(0.017, 0.0, distance(f, vec2(0.0, 1.629))));
-  c *= 1.0 - 0.07 * smoothstep(0.014, 0.0, distance(f * vec2(0.7, 1.0), vec2(0.022, 1.6505)));
+  c = mix(c, c * vec3(1.14, 0.64, 0.68), 0.18 * smoothstep(0.032, 0.0, distance(f, vec2(0.045, 1.638))));
+  c = mix(c, c * vec3(1.16, 0.76, 0.76), 0.2 * smoothstep(0.017, 0.0, distance(f, vec2(0.0, 1.629))));
   // stubble or a beard
-  float beard = smoothstep(1.624, 1.606, p.y) * smoothstep(1.548, 1.566, p.y) * uWear.x;
+  float beard = smoothstep(1.624, 1.606, p.y) * smoothstep(1.548, 1.566, p.y) * uWear.x * (1.0 - uWoman);
   c = mix(c, uHair * 1.3 + 0.006, beard * clamp(0.75 + grain(p, 0.0021) * 0.8, 0.0, 1.0));
+  // a moustache, broken up at its lower edge
+  float tash = min(seg(f, vec2(0.004, 1.6135), vec2(0.0165, 1.6112)) - 0.0046, seg(f, vec2(0.0165, 1.6112), vec2(0.027, 1.6045)) - 0.003) * step(0.05, p.z) + step(p.z, 0.05);
+  c = mix(c, uHair * 1.1 + 0.004, (1.0 - uWoman) * uWear.w * 0.92 * smoothstep(0.0016, -0.0012, tash + grain(vec3(p.x * 0.6, p.y * 0.3, p.z), 0.0018) * 0.0028));
+  if (uWoman * uWear.w > 0.5) c = mix(c, vec3(0.16, 0.006, 0.012), thin(distance(f, vec2(0.0, 1.6885)), 0.0034)); // a bindi
   // brows, broken into hairs
-  float fine = uWoman > 0.5 ? 0.66 : 1.0;
-  float brow = min(seg(f, vec2(0.012, 1.6798), vec2(0.031, 1.6836)) - 0.0029 * fine, seg(f, vec2(0.031, 1.6836), vec2(0.0505, 1.6794)) - 0.0021 * fine); // near level, so nobody frowns
-  c = mix(c, uHair * 0.9, 0.72 * smoothstep(0.0022, -0.0016, brow + grain(vec3(p.x * 2.6 - p.y, p.y * 0.5, p.z), 0.0022) * 0.0024));
+  float fine = uWoman > 0.5 ? 0.62 : 0.9;
+  float brow = min(seg(f, vec2(0.0165, 1.6848), vec2(0.034, 1.6872)) - 0.0026 * fine, seg(f, vec2(0.034, 1.6872), vec2(0.051, 1.6808)) - 0.0018 * fine); // high and well apart, so nobody frowns
+  c = mix(c, uHair * 0.9, 0.62 * smoothstep(0.0022, -0.0016, brow + grain(vec3(p.x * 2.6 - p.y, p.y * 0.5, p.z), 0.0022) * 0.0024));
   // lashes, and the fold above the lid
   float lid = min(seg(f, vec2(0.0196, 1.663), vec2(0.031, 1.6667)), seg(f, vec2(0.031, 1.6667), vec2(0.0424, 1.6634)));
   c = mix(c, vec3(0.02, 0.011, 0.008), 0.85 * thin(lid, uWoman > 0.5 ? 0.0012 : 0.0008));
   float crease = min(seg(f, vec2(0.022, 1.6712), vec2(0.032, 1.6748)), seg(f, vec2(0.032, 1.6748), vec2(0.043, 1.6715)));
-  c *= 1.0 - 0.14 * thin(crease, 0.0007);
+  c *= 1.0 - 0.08 * thin(crease, 0.0007);
   // lips
-  float lip = min(min(seg(f, vec2(0.0228, 1.6002), vec2(0.0068, 1.6052)) - 0.0029, seg(f, vec2(0.0068, 1.6052), vec2(0.0, 1.6035)) - 0.0042),
-    seg(f, vec2(0.0175, 1.5968), vec2(0.0, 1.5935)) - 0.0048);
+  float smile = 4.2 * f.x * f.x; // the corners turn up a little, as humanShape.js models them
+  vec2 m = vec2(f.x, p.y - smile);
+  float lip = min(min(seg(m, vec2(0.0228, 1.6012), vec2(0.0068, 1.6052)) - 0.0021, seg(m, vec2(0.0068, 1.6052), vec2(0.0, 1.604)) - 0.0036),
+    seg(m, vec2(0.0175, 1.5975), vec2(0.0, 1.5945)) - 0.0038);
   float onLip = smoothstep(0.0013, -0.0007, lip) * step(0.066, p.z);
-  c = mix(c, c * (uWoman > 0.5 ? vec3(1.02, 0.46, 0.5) : vec3(0.84, 0.6, 0.64)) * (1.0 + grain(p * vec3(3.0, 1.0, 1.0), 0.003) * 0.3), onLip * 0.9);
+  c = mix(c, c * (uWoman > 0.5 ? vec3(0.98, 0.56, 0.58) : vec3(0.86, 0.68, 0.7)) * (1.0 + grain(p * vec3(3.0, 1.0, 1.0), 0.003) * 0.3), onLip * 0.9);
   gRough = mix(gRough, 0.45, onLip);
-  c = mix(c, c * 0.25, thin(abs(p.y - 1.5996), 0.0006) * smoothstep(0.021, 0.015, f.x) * step(0.066, p.z));
-  c *= 1.0 - 0.5 * smoothstep(0.0048, 0.002, distance(f, vec2(0.0067, 1.6206))) * step(0.078, p.z);
+  c = mix(c, c * 0.35, thin(abs(m.y - 1.5996), 0.0006) * smoothstep(0.022, 0.014, f.x) * step(0.06, p.z));
+  c *= 1.0 - 0.35 * smoothstep(0.0044, 0.002, distance(f, vec2(0.0067, 1.6206))) * step(0.078, p.z);
   return c;
 }
 
 vec3 hairPaint(vec3 p) {
+  if (uWoman > 0.5 && p.z < -0.05) {
+    if (p.y < 1.215) return uEdge * (0.8 + grain(p, 0.004)); // the band at the end of a plait
+    vec3 b = p - vec3(0.0, 1.652, -0.112); // jasmine round a bun
+    if (uWear.x > 0.5 && abs(b.z) < 0.0095 && length(b.xy) > 0.034) return mix(vec3(0.36, 0.34, 0.28), vec3(0.1, 0.11, 0.06), 0.5 + grain(p, 0.007));
+  }
   float top = smoothstep(1.71, 1.75, p.y);
   float strand = p.y < 1.66 ? grain(vec3(p.x, p.y * 0.08, p.z), 0.0022)
     : mix(grain(vec3(p.x * 0.14, p.y * 0.14, p.z), 0.0022), grain(vec3(p.x, p.y * 0.14, p.z * 0.14), 0.0022), top);
@@ -84,80 +96,132 @@ vec3 headPaint(vec3 p) {
   vec3 s = skinPaint(p);
   if (vLine < -0.02) return s;
   float skinRough = gRough;
-  float t = smoothstep(-0.003, 0.013, vLine + grain(p, 0.0026) * 0.01);
+  // ragged and thin at the edge, or it looks like a cap: more so on men, whose hair is short there
+  float t = smoothstep(-0.004, uWoman > 0.5 ? 0.014 : 0.018, vLine + grain(p, 0.0026) * 0.012 + grain(p, 0.012) * (uWoman > 0.5 ? 0.004 : 0.006));
   vec3 h = hairPaint(p);
   gRough = mix(skinRough, gRough, t);
   return mix(s, h, t);
 }
 
-vec3 jacketPaint(vec3 p) {
-  float ax = abs(p.x), open_ = 0.02 + 0.043 * smoothstep(1.15, 1.47, p.y);
-  vec3 c = uTop * (1.0 + grain(p, 0.0042) * 0.42 + grain(p, 0.035) * 0.2);
-  gRough = 0.86;
-  if (p.z > 0.02 && ax < 0.085) {
-    if (ax < open_) { // the shirt under the open front
-      c = uShirt * (1.0 + grain(p, 0.0035) * 0.22) * (0.62 + 0.38 * smoothstep(0.0, 0.016, open_ - ax));
-      float band = smoothstep(1.47, 1.473, p.y + p.x * p.x * 6.0); // the ribbed neckband
-      c *= 1.0 - band * (0.16 + 0.1 * sin(p.x * 1400.0) * clamp(1.5 - hPx / 0.003, 0.0, 1.0));
-      return c;
-    }
-    c = mix(c, vec3(0.012), thin(ax - open_, 0.0075));
-    float teeth = thin(abs(ax - open_ - 0.0038), 0.001) * step(0.4, fract(p.y * 390.0));
-    c = mix(c, vec3(0.16, 0.15, 0.13), teeth * clamp(1.5 - hPx / 0.002, 0.0, 1.0));
-    gRough = mix(gRough, 0.45, teeth);
+// a printed or woven pattern: how much of its own colour shows here. Gone once too fine to see.
+// It lies flat on the chest and the sleeves, or goes round what hangs from the waist.
+float pattern(vec3 p, bool round_) {
+  if (uCut.z < 0.5) return 0.0;
+  vec2 q = vec2(round_ && abs(p.x) < 0.22 ? atan(p.x, p.z) * 0.16807 : p.x + p.z * 0.8, p.y); // 24 sprigs or 44 stripes to the turn
+  float fade = clamp(1.7 - hPx / 0.006, 0.0, 1.0);
+  if (fade <= 0.0) return 0.0;
+  if (uCut.z > 2.5) {
+    q /= 0.044;
+    q.x += 0.5 * mod(floor(q.y), 2.0);
+    return thin(length(fract(q) - 0.5) * 0.044, 0.0052) * fade;
   }
-  // lapels folded back from the opening
-  float fold_ = open_ + 0.04 * smoothstep(1.22, 1.44, p.y);
-  if (p.z > 0.02 && p.y > 1.22) {
-    c *= 1.0 + 0.16 * step(ax, fold_);
-    c *= 1.0 - 0.5 * thin(abs(ax - fold_), 0.0018);
-    c *= 1.0 - 0.3 * step(fold_, ax) * (1.0 - smoothstep(0.0, 0.012, ax - fold_));
-  }
-  // welt pockets, shoulder seams, and ribbing at the hem and cuffs
-  c *= 1.0 - 0.55 * thin(seg(vec2(ax, p.y), vec2(0.066, 1.045), vec2(0.104, 1.122)), 0.0026) * step(0.03, p.z);
-  c *= 1.0 - 0.4 * thin(abs(ax - 0.146 - (p.y - 1.4) * 0.35), 0.0012) * step(1.33, p.y);
-  float cuff = step(distance(vec3(ax, p.y, p.z), vec3(0.377, 0.944, 0.002)), 0.047);
-  float hem = step(p.y, 1.008) * step(ax, 0.17);
-  float rib = sin((hem > 0.5 ? p.x : p.z + p.x) * 900.0) * clamp(1.5 - hPx / 0.0045, 0.0, 1.0);
-  return c * (1.0 + max(cuff, hem) * (rib * 0.3 - 0.22));
+  vec2 l = abs(fract(q / 0.024) - 0.5) * 0.024;
+  float upright = thin(l.x, 0.0018);
+  return (uCut.z > 1.5 ? 0.5 * (upright + thin(l.y, 0.0018)) : upright) * fade;
 }
 
-vec3 coatPaint(vec3 p) {
-  float ax = abs(p.x);
-  vec3 c = uTop * (1.0 + grain(p, 0.006) * 0.3 + grain(p, 0.04) * 0.16);
-  gRough = 0.9;
-  if (p.z > 0.02 && ax < 0.13) {
-    float v = 0.064 * smoothstep(1.24, 1.47, p.y);
-    if (ax < v && p.y > 1.24) return uShirt * (1.0 + grain(p, 0.0035) * 0.22) * (0.6 + 0.4 * smoothstep(0.0, 0.016, v - ax));
-    float fold_ = v + 0.044 * smoothstep(1.18, 1.42, p.y);
-    if (p.y > 1.2) { c *= 1.0 + 0.14 * step(ax, fold_); c *= 1.0 - 0.5 * thin(abs(ax - fold_), 0.002); }
-    // where one side laps over the other, and its buttons
-    c *= 1.0 - 0.45 * thin(abs(p.x - 0.014), 0.0018) * step(p.y, 1.25);
-    float button = thin(length(vec2(p.x + 0.004, mod(p.y - 0.8, 0.11) - 0.055)), 0.0105) * step(p.y, 1.24) * step(0.8, p.y);
-    c = mix(c, uTop * 0.35 + 0.006, button);
-    gRough = mix(gRough, 0.45, button);
+// a sari's end or a dupatta, d metres in from its edge
+vec3 drapePaint(vec3 p, float d, float fold_) {
+  vec3 c = uDrape * (1.0 + grain(p, 0.004) * 0.24) * (1.0 + 0.13 * fold_);
+  gRough = 0.78;
+  if (uCut.z > 2.5) c = mix(c, uEdge, pattern(p, false) * 0.8);
+  float wide = uCut.x > 0.5 ? 0.024 : 0.013;
+  c = mix(c, uEdge * (1.0 + grain(p, 0.003) * 0.3), 1.0 - smoothstep(wide - hPx, wide + hPx, d));
+  c = mix(c, uEdge * 0.9, thin(abs(d - wide * 1.45), 0.0016) * 0.8);
+  return c * (0.66 + 0.34 * smoothstep(0.0, 0.006, d)); // rounded over at the edge
+}
+
+// how far inside the cloth drawn across the chest a point is; below 0, outside it. As in humanShape.js.
+float wrapped(vec3 p) {
+  if (uCut.x > 0.5) {
+    if (p.z < -0.01) return (${line(PALLU.behind)} - p.y) / 1.28;
+    return min(min((${line(PALLU.upper)} - p.y) / 1.41, (p.y - ${line(PALLU.lower)}) / 1.37), ${num(PALLU.outer)} - p.x);
   }
-  if (uWoman > 0.5) c *= 1.0 - 0.34 * thin(abs(p.y - 1.075), 0.024); // a belt
-  c *= 1.0 - 0.5 * thin(seg(vec2(ax, p.y), vec2(0.075, 0.9), vec2(0.13, 0.94)), 0.003) * step(0.03, p.z);
-  c *= 1.0 - 0.2 * step(distance(vec3(ax, p.y, p.z), vec3(0.377, 0.944, 0.002)), 0.058);
+  if (p.z < 0.0) return -1.0;
+  return ${num(DUPATTA[2])} - abs(p.y - ${num(DUPATTA[0])} - ${num(DUPATTA[1])} * p.x * p.x) / length(vec2(1.0, ${num(2 * DUPATTA[1])} * p.x));
+}
+
+// a collared shirt buttoned down the front, with a pocket on the breast
+vec3 shirtPaint(vec3 p) {
+  float ax = abs(p.x);
+  vec3 c = uTop * (1.0 + grain(p, 0.0042) * 0.24 + grain(p, 0.035) * 0.12);
+  c = mix(c, uEdge, pattern(p, false) * 0.6);
+  gRough = 0.86;
+  if (p.z > 0.015) {
+    float open_ = 0.034 * smoothstep(1.415, 1.49, p.y);
+    if (ax < open_) return skinPaint(p) * (0.7 + 0.3 * smoothstep(0.0, 0.012, open_ - ax));
+    c *= 1.0 - 0.28 * thin(abs(p.x - 0.016), 0.0011) * step(p.y, 1.42);
+    c = mix(c, uTop * 0.45 + 0.03, thin(length(vec2(p.x, mod(p.y - 1.0, 0.082) - 0.041)), 0.0048) * step(p.y, 1.42));
+    vec2 q = abs(vec2(p.x - 0.077, p.y - 1.285)) - vec2(0.037, 0.043);
+    float pocket = max(q.x, q.y);
+    c *= 1.0 - 0.3 * thin(abs(pocket), 0.0012);
+    c *= 1.0 - 0.22 * step(pocket, 0.0) * step(1.316, p.y) * thin(abs(p.y - 1.317), 0.0016);
+    // the collar's points, lying on the chest
+    vec2 f = vec2(ax, p.y);
+    float tip = min(seg(f, vec2(0.012, 1.452), vec2(0.05, 1.418)), seg(f, vec2(0.05, 1.418), vec2(0.082, 1.466)));
+    c *= 1.0 - 0.42 * thin(tip, 0.0017);
+  }
+  c *= 1.0 - 0.3 * thin(abs(ax - 0.146 - (p.y - 1.4) * 0.35), 0.0012) * step(1.33, p.y); // shoulder seams
   return c;
 }
 
+// a kurta: a band round the neck and a short buttoned opening. A kameez: a scooped neck and a dupatta
+vec3 tunicPaint(vec3 p) {
+  float ax = abs(p.x);
+  vec3 c = uTop * (1.0 + grain(p, 0.005) * 0.26 + grain(p, 0.04) * 0.14);
+  gRough = 0.88;
+  if (p.y < 0.79 && ax > 0.1) { // open at the side from the hip down: the trousers show there
+    float gap = (0.79 - p.y) * 0.15, z = abs(p.z + 0.008);
+    if (z < gap) return uBottom * (0.5 + grain(p, 0.004) * 0.2);
+    c *= 1.0 - 0.35 * thin(z - gap, 0.0025);
+  }
+  if (uWoman > 0.5) {
+    float d = wrapped(p);
+    if (d > 0.0) return drapePaint(p, d, sin(d * 330.0));
+    c *= 0.62 + 0.38 * smoothstep(0.0, 0.014, -d);
+    c = mix(c, uEdge, pattern(p, true) * 0.55);
+    float neck = length(vec2(p.x, (p.y - 1.5) * 0.92)) - (p.z > 0.0 ? 0.074 : 0.07);
+    if (neck < 0.0 && ax < 0.1) return skinPaint(p);
+    float trim_ = max(thin(neck - 0.007, 0.006) * step(1.4, p.y), step(p.y, 0.586) * step(0.54, p.y));
+    float along = 1.0 + dot(vec2(ax, p.y) - vec2(${ARM_JOINTS[1][0]}, ${ARM_JOINTS[1][1]}), vec2(0.0974, -0.241)) / 0.0676; // down the forearm, as the sleeve is cut
+    trim_ = max(trim_, step(uSleeve.x - 0.07, along) * step(1.0, uSleeve.x) * step(0.26, ax));
+    return mix(c, uEdge * (1.0 + grain(p, 0.004) * 0.4), trim_ * 0.9);
+  }
+  if (p.z > 0.02) { // the opening, as far as the middle of the chest
+    float band = step(1.24, p.y) * step(p.y, 1.485);
+    c *= 1.0 - 0.32 * band * thin(abs(ax - 0.0155), 0.0012);
+    c *= 1.0 - 0.3 * thin(abs(p.y - 1.24), 0.0014) * step(ax, 0.0155);
+    c = mix(c, uTop * 0.4 + 0.02, thin(length(vec2(p.x, mod(p.y - 1.25, 0.062) - 0.031)), 0.0046) * band);
+  }
+  c *= 1.0 - 0.24 * thin(abs(p.y - 1.507 + 0.03 * smoothstep(-0.05, 0.07, p.z)), 0.0018) * step(ax, 0.085); // where the band of the collar is sewn on
+  c *= 1.0 - 0.22 * thin(abs(p.y - 0.582), 0.0014) * step(p.y, 0.6);
+  return c * (1.0 - 0.2 * thin(abs(distance(vec3(ax, p.y, p.z), vec3(0.377, 0.944, 0.002)) - 0.05), 0.0014));
+}
+
+// a tee, a woman's top, or a sari's blouse with what crosses it
 vec3 knitPaint(vec3 p) {
   float ax = abs(p.x);
-  float rib = sin((p.x + p.z) * 1300.0) * clamp(1.5 - hPx / 0.0038, 0.0, 1.0);
-  vec3 c = uTop * (1.0 + grain(p, 0.0032) * 0.3 + grain(p, 0.03) * 0.16);
+  vec3 c = uTop * (1.0 + grain(p, 0.0032) * 0.26 + grain(p, 0.03) * 0.14);
   gRough = 0.88;
-  if (uCut.x > 0.5 && p.z > 0.015 && p.y > 1.39) {
-    float v = (p.y - 1.39) * 0.55;
-    if (ax < v) return skinPaint(p);
-    c *= 1.0 - 0.3 * thin(ax - v, 0.006);
-  } else {
-    c *= 1.0 - thin(abs(length(vec2(p.x, (p.y - 1.505) * 1.15)) - 0.063), 0.0065) * step(1.43, p.y) * (0.2 + rib * 0.1);
+  if (uCut.x > 0.5) {
+    float d = ax < 0.19 ? wrapped(p) : -1.0;
+    if (d > 0.0) { // folds fan out from where it is gathered on the shoulder
+      vec2 from = vec2(${num(PALLU.knot[0])} - p.x, ${num(PALLU.knot[1])} - p.y);
+      return drapePaint(p, d, sin(atan(from.x, from.y) * 40.0) * smoothstep(0.02, 0.1, length(from)));
+    }
+    float neck = length(vec2(p.x, (p.y - 1.5) * 0.9)) - 0.076;
+    vec3 bare = skinPaint(p);
+    c = mix(c, uEdge * 0.8 + uTop * 0.2, thin(abs(neck - 0.005), 0.004));
+    if ((neck < 0.0 && ax < 0.1) || (p.y < ${num(BLOUSE)} && ax < 0.19)) c = bare;
+    else gRough = 0.88;
+    c *= 1.0 - 0.4 * thin(abs(p.y - ${num(BLOUSE)}), 0.0022) * step(ax, 0.19);
+    return c * (0.62 + 0.38 * smoothstep(0.0, 0.014, -d)); // in the shadow of the cloth
   }
-  float hem = step(p.y, 1.008) * step(ax, 0.19);
-  float cuff = step(distance(vec3(ax, p.y, p.z), vec3(0.377, 0.944, 0.002)), 0.047);
-  c *= 1.0 + max(hem, cuff) * (rib * 0.25 - 0.14);
+  c = mix(c, uEdge, pattern(p, false) * 0.55);
+  float neck = length(vec2(p.x, (p.y - 1.505 - 0.036 * smoothstep(0.0, 0.05, -p.z)) * (uWoman > 0.5 ? 0.92 : 1.15))) - (uWoman > 0.5 && p.z > 0.0 ? 0.07 : 0.06); // higher at the nape
+  if (neck < 0.0 && ax < 0.1) return skinPaint(p);
+  c *= 1.0 - thin(abs(neck - 0.0065), 0.0065) * step(1.41, p.y) * 0.2;
+  c *= 1.0 - 0.25 * thin(abs(p.y - 1.0), 0.0014) * step(ax, 0.19);
   return c * (1.0 - 0.3 * thin(abs(ax - 0.146 - (p.y - 1.4) * 0.35), 0.0012) * step(1.33, p.y));
 }
 
@@ -176,25 +240,42 @@ vec3 trousersPaint(vec3 p) {
   stitch = max(stitch, thin(abs(pocket), 0.0012) * step(p.z, -0.07) * 0.8);
   stitch = max(stitch, thin(abs(p.y - 0.093), 0.0016));
   gRough = 0.9;
-  return mix(c, mix(uBottom * 1.8 + 0.012, vec3(0.24, 0.15, 0.055), denim), stitch * 0.75);
+  c = mix(c, mix(uBottom * 1.8 + 0.012, vec3(0.24, 0.15, 0.055), denim), stitch * 0.75);
+  if (uCut.w > 0.5 && p.y > 0.944) { // a belt
+    float buckle = step(ax, 0.02) * step(0.04, p.z);
+    gRough = mix(0.55, 0.35, buckle);
+    c = mix(vec3(0.022, 0.013, 0.009), vec3(0.2, 0.17, 0.11), buckle * step(0.007, max(ax - 0.006, abs(p.y - 0.958) + 0.001)));
+  }
+  return c;
 }
 
-vec3 skirtPaint(vec3 p) {
-  float a = atan(p.x, p.z);
-  vec3 c = uBottom * (1.0 + grain(p, 0.004) * 0.3) * (1.0 + 0.14 * sin(a * 15.0) * smoothstep(0.95, 0.65, p.y));
+// a sari's skirt, or plain loose trousers
+vec3 cottonPaint(vec3 p) {
+  vec3 c = uBottom * (1.0 + grain(p, 0.004) * 0.24 + grain(vec3(p.x, p.y * 0.2, p.z), 0.014) * 0.16);
   gRough = 0.85;
-  return c * (1.0 - 0.35 * thin(abs(p.y - 0.985), 0.012));
+  if (uCut.x < 0.5) return c * (1.0 - 0.25 * thin(abs(p.y - 0.112), 0.0014));
+  c = mix(c, uEdge, step(2.5, uCut.z) * pattern(p, true) * 0.8);
+  c = mix(c, uEdge * (1.0 + grain(p, 0.003) * 0.3), 1.0 - smoothstep(0.142 - hPx, 0.142 + hPx, p.y));
+  c = mix(c, uEdge * 0.9, thin(abs(p.y - 0.156), 0.0022) * 0.8);
+  return c * (1.0 - 0.3 * thin(abs(p.y - 1.012), 0.0016)); // tucked in at the waist
 }
 
 vec3 shoePaint(vec3 p) {
   float x = abs(p.x) - 0.103, lace = uCut.y;
-  vec3 c = uShoe * (1.0 + grain(p, 0.004) * 0.35);
-  gRough = mix(0.4, 0.58, lace);
-  float laces = thin(abs(fract(p.z / 0.017) - 0.5) * 0.017, 0.0026) * step(abs(x), 0.021) * step(0.008, p.z) * step(p.z, 0.095) * step(0.066, p.y) * lace;
-  c = mix(c, vec3(0.42, 0.41, 0.39), laces);
   float sole = 1.0 - smoothstep(0.0295 - hPx * 0.7, 0.0295 + hPx * 0.7, p.y);
-  c = mix(c, (lace > 0.5 ? vec3(0.42, 0.4, 0.37) : uShoe * 0.45) * (p.y < 0.007 ? 0.4 : 1.0), sole);
-  gRough = mix(gRough, 0.7, sole);
+  if (lace < 0.5) { // sandals: a bare foot, a strap across it and one between the toes
+    vec3 c = skinPaint(p);
+    c *= 1.0 - 0.35 * step(0.128, p.z) * thin(abs(fract((x + 0.036) / 0.0155) - 0.5) * 0.0155, 0.0016);
+    float strap = max(thin(abs(p.z - 0.05), 0.011), thin(seg(vec2(abs(x), p.z), vec2(0.0, 0.122), vec2(0.03, 0.06)), 0.005));
+    c = mix(c, uShoe, max(strap, sole));
+    gRough = mix(0.56, 0.65, max(strap, sole));
+    return c;
+  }
+  vec3 c = uShoe * (1.0 + grain(p, 0.004) * 0.35);
+  float laces = thin(abs(fract(p.z / 0.017) - 0.5) * 0.017, 0.0026) * step(abs(x), 0.021) * step(0.008, p.z) * step(p.z, 0.095) * step(0.066, p.y);
+  c = mix(c, vec3(0.42, 0.41, 0.39), laces);
+  c = mix(c, vec3(0.42, 0.4, 0.37) * (p.y < 0.007 ? 0.4 : 1.0), sole);
+  gRough = mix(0.58, 0.7, sole);
   return c;
 }
 
@@ -227,34 +308,45 @@ const PICK = /* glsl */`#include <color_fragment>
       else if (seam.w > 0.0 && kind == below && p.y > seam.x) kind = above;
     }
   }
-  if (uShort > 0.5 && (kind == ${KIND.knit} || kind == ${KIND.skin}) && abs(p.x) > 0.165 && p.y > 1.1 && p.y < 1.4) {
-    vec2 from = vec2(${ARM_JOINTS[0][0]}, ${ARM_JOINTS[0][1]}), along = vec2(${ARM_JOINTS[1][0]}, ${ARM_JOINTS[1][1]}) - from;
-    kind = dot(vec2(abs(p.x), p.y) - from, along) / dot(along, along) < ${ARM_LINE.toFixed(3)} ? ${KIND.knit} : ${KIND.skin};
+  int sleeved = int(uSleeve.y + 0.5);
+  if (uSleeve.x > 0.0 && (kind == sleeved || kind == ${KIND.skin}) && p.y > 0.93 && p.y < 1.4 && abs(p.x) > 0.165 + max(0.0, 1.28 - p.y) * 0.35) {
+    vec2 a = vec2(${ARM_JOINTS[0][0]}, ${ARM_JOINTS[0][1]}), b = vec2(${ARM_JOINTS[1][0]}, ${ARM_JOINTS[1][1]}), c = vec2(${ARM_JOINTS[2][0]}, ${ARM_JOINTS[2][1]}), q = vec2(abs(p.x), p.y);
+    float t = dot(q - a, b - a) / dot(b - a, b - a);
+    if (t > 1.0) t = 1.0 + max(0.0, dot(q - b, c - b) / dot(c - b, c - b));
+    kind = t < uSleeve.x ? sleeved : ${KIND.skin};
   }
+  vec3 painted = diffuseColor.rgb;
   if (kind == ${KIND.skin} || kind == ${KIND.hair}) diffuseColor.rgb *= headPaint(p);
-  else if (kind == ${KIND.farSkin}) { // no eyeballs from this far: two dark spots stand for them
+  else if (kind == ${KIND.farSkin}) { // no eyeballs from this far: a pale almond and a dark spot stand for each
     vec3 c = headPaint(p);
-    float eye = smoothstep(0.011, 0.005, length(vec2((abs(p.x) - 0.031) * 0.65, p.y - 1.662))) * step(0.06, p.z);
-    diffuseColor.rgb *= mix(c, vec3(0.03, 0.018, 0.012), eye * 0.85);
+    vec2 e = vec2(abs(p.x) - 0.031, p.y - 1.6615);
+    c = mix(c, vec3(0.3, 0.25, 0.22), 0.7 * smoothstep(1.15, 0.75, length(e / vec2(0.0115, 0.0056))) * step(0.055, p.z));
+    diffuseColor.rgb *= mix(c, vec3(0.03, 0.018, 0.012), 0.85 * smoothstep(0.0066, 0.0044, length(e)) * step(0.055, p.z));
   }
-  else if (kind == ${KIND.jacket}) diffuseColor.rgb *= apron(vest(jacketPaint(p), p), p);
+  else if (kind == ${KIND.shirt}) diffuseColor.rgb *= apron(vest(shirtPaint(p), p), p);
   else if (kind == ${KIND.knit}) diffuseColor.rgb *= apron(vest(knitPaint(p), p), p);
-  else if (kind == ${KIND.coat}) diffuseColor.rgb *= apron(vest(coatPaint(p), p), p);
+  else if (kind == ${KIND.tunic}) diffuseColor.rgb *= tunicPaint(p);
   else if (kind == ${KIND.trousers}) diffuseColor.rgb *= apron(trousersPaint(p), p);
-  else if (kind == ${KIND.skirt}) diffuseColor.rgb *= apron(skirtPaint(p), p);
+  else if (kind == ${KIND.cotton}) diffuseColor.rgb *= cottonPaint(p);
+  else if (kind == ${KIND.drape}) diffuseColor.rgb *= drapePaint(p, vLine, 0.0);
   else if (kind == ${KIND.shoe}) diffuseColor.rgb *= shoePaint(p);
   else gRough = 0.07; // eyes: their colours are on the ball itself
+#ifdef ULTRA
+  vec3 off = diffuseColor.rgb / max(painted * uSkin, 1e-3) - 1.0; // skin shows wherever its own colour does
+  ultraBare = 1.0 - smoothstep(0.35, 0.7, length(off));
+#endif
 }`;
 
 /** One person's paint. Every one shares the same shader; the colours are their own. */
 export function makePaint() {
   const colour = () => ({ value: new THREE.Color() });
   const uniforms = {
-    uSkin: colour(), uHair: colour(), uTop: colour(), uBottom: colour(), uShirt: colour(), uShoe: colour(), uApron: colour(),
-    uWear: { value: new THREE.Vector4() }, uCut: { value: new THREE.Vector2() }, uWoman: { value: 0 },
-    uSeam: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uShort: { value: 0 },
+    uSkin: colour(), uHair: colour(), uTop: colour(), uBottom: colour(), uDrape: colour(), uEdge: colour(), uShoe: colour(), uApron: colour(),
+    uWear: { value: new THREE.Vector4() }, uCut: { value: new THREE.Vector4() }, uWoman: { value: 0 },
+    uSeam: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uSleeve: { value: new THREE.Vector2() },
   };
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  material.surface = 3;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader

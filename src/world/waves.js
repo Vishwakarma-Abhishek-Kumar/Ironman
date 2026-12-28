@@ -13,7 +13,7 @@ export const WATER_Y = -1.2;
 const SIZE = 76;                 // metres across the square
 const STEP = 1 / 60;
 const SPEED = 3.2;               // metres a second that a wave travels
-const CELLS = { high: 384, medium: 288, low: 192 }, MESH = { high: 128, medium: 96, low: 64 };
+const CELLS = { ultra: 384, high: 384, medium: 288, low: 192 }, MESH = { ultra: 128, high: 128, medium: 96, low: 64 };
 const PUSHES = 20, HULLS = 6;    // most things pushing at once, and most boats
 const LOW = 46;                  // no waves are kept up under him from higher than this
 

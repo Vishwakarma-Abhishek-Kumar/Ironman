@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/util.js';
 import { deckAt } from '../world/city.js';
 import { carKit } from '../world/vehicles.js';
-import { SCOOTER, wreckKit, wreckMaterial, scraps, scorchTexture } from '../world/wreckage.js';
+import { ROWS, SCOOTER_KIND } from '../world/driven.js';
+import { SCOOTER, MOTORBIKE, wreckKit, wreckMaterial, scraps, scorchTexture } from '../world/wreckage.js';
 
 // Everything on the road can be shot: moving cars, cabs and buses, cars at the kerb, and delivery
 // scooters. Enough harm and one goes up: thrown into the air, it comes down as a burning wreck that
-// blocks its lane, burns out, and is cleared away once nobody is looking.
+// blocks its lane, burns out, and is cleared away once nobody is looking. Those he has driven, and the
+// one he is in, are 'own': see garage.js.
 
 // Harm is counted in palm bolts. A missile does up to 4.5, so one is enough for a car and two for a bus.
-const TOUGH = 3, BUS_TOUGH = 8, SCOOTER_TOUGH = 1;
+export const TOUGH = 3, SCOOTER_TOUGH = 1;
+const BUS_TOUGH = 8;
 export const MISSILE_FORCE = 4.5;
 const MAX = 12;       // wrecks at once
 const GAP = 0.09;     // seconds between two blasts, so that a street full of them never goes in one frame
@@ -24,6 +27,7 @@ const _q = new THREE.Quaternion(), _r = new THREE.Quaternion();
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix4();
 const _c = new THREE.Color();
 const ONE = new THREE.Vector3(1, 1, 1);
+const NONE = [];
 const yawOf = (c) => (c.axis === 'z' ? (c.dir > 0 ? 0 : Math.PI) : (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2));
 
 /** One vehicle still in one piece, whichever list it is kept in. Also what a missile can be sent after. */
@@ -31,14 +35,16 @@ class Vehicle {
   constructor(kind, ref) { this.kind = kind; this.ref = ref; this.at = new THREE.Vector3(); }
   get alive() { const r = this.ref; return !(r.doomed || r.hidden || r.gone || r.down); }
   get type() { return this.kind === 'rider' ? SCOOTER : this.ref.type; }
-  get tough() { return this.kind === 'rider' ? SCOOTER_TOUGH : this.ref.type === carKit().civil ? BUS_TOUGH : TOUGH; }
+  get tough() { return this.type >= SCOOTER ? SCOOTER_TOUGH : this.ref.type === carKit().civil ? BUS_TOUGH : TOUGH; }
   get yaw() { return this.kind === 'rider' ? yawOf(this.ref) : this.ref.yaw; }
   /** On the road, under its middle. */
   get foot() { const r = this.ref; return this.at.set(r.x, this.kind === 'rider' ? r.floor || 0 : r.y, r.z); }
   get pos() { const at = this.foot; at.y += this.kind === 'rider' ? 0.9 : this.ref.h * 0.5; return at; }
   /** Metres a second along x and z. */
   velocity(out) {
-    const r = this.ref, v = this.kind === 'traffic' ? r.v : this.kind === 'rider' ? r.speed : 0;
+    const r = this.ref;
+    if (this.kind === 'own') return out.set(r.vx, 0, r.vz);
+    const v = this.kind === 'traffic' ? r.v : this.kind === 'rider' ? r.speed : 0;
     return out.set(r.axis === 'x' ? v * r.dir : 0, 0, r.axis === 'z' ? v * r.dir : 0);
   }
 }
@@ -106,9 +112,10 @@ export class Wrecks {
   // ------------------------------------------------------------
   /**
    * The first vehicle or wreck the line from a to b passes through: { car, point }, `car` being
-   * null for a wreck; or null. `grow` fattens the living ones, for aiming.
+   * null for a wreck; or null. `grow` fattens the living ones, for aiming. `past` is one of his own
+   * to look past; what starts at the one he is in, as his own shots do, never strikes it either.
    */
-  strike(a, b, grow = 0.12) {
+  strike(a, b, grow = 0.12, past = null) {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, reach = Math.hypot(dx, dz) / 2 + 6;
     let kind = null, found = null, best = 1.0001;
@@ -129,9 +136,10 @@ export class Wrecks {
       best = t0;
       return true;
     };
-    const { traffic, parked, outskirts, people } = this.game.city;
-    for (const [name, list] of [['traffic', traffic.shown], ['parked', parked.shown], ['outer', outskirts.parked]]) {
-      for (const c of list) if (!c.doomed && !c.gone && !c.hidden && test(c.x, c.y + 0.15, c.z, c.yaw, c.hw, c.hl, c.y + c.h, grow)) { kind = name; found = c; }
+    const { traffic, parked, outskirts, people } = this.game.city, garage = this.game.garage, inside = garage?.driven;
+    if (inside && Math.hypot(a.x - inside.x, a.z - inside.z) < inside.hl + 2 && Math.abs(a.y - inside.y) < inside.h + 2) past = inside;
+    for (const [name, list] of [['traffic', traffic.shown], ['parked', parked.shown], ['outer', outskirts.parked], ['own', garage?.targets || NONE]]) {
+      for (const c of list) if (c !== past && !c.doomed && !c.gone && !c.hidden && test(c.x, c.y + 0.15, c.z, c.yaw, c.hw, c.hl, c.y + c.h, grow)) { kind = name; found = c; }
     }
     for (const r of people.life.riders) if (!r.doomed && !r.down && !r.idle && test(r.x, (r.floor || 0) + 0.1, r.z, yawOf(r), 0.42, 1.05, (r.floor || 0) + 1.8, grow)) { kind = 'rider'; found = r; }
     for (const s of this.slots) {
@@ -145,22 +153,35 @@ export class Wrecks {
   hit(car, force, dir) {
     if (!car?.alive) return;
     const { ref } = car, G0 = this.game;
+    if (ref.onHarm) { ref.onHarm(force, dir); return; } // the one he is in: the driving sees to it
     const before = ref.harm || 0;
     ref.harm = before + force;
     this.hurt.add(ref);
     if (ref.harm >= car.tough) {
-      ref.doomed = true;
-      const flat = _a.set(dir?.x || 0, 0, dir?.z || 0), l = flat.length();
-      this.nextBlast = Math.max(this.nextBlast, this.clock);
-      this.waiting.push({ car, at: this.nextBlast, x: l ? flat.x / l : rand(-0.7, 0.7), z: l ? flat.z / l : rand(-0.7, 0.7) });
-      this.nextBlast += GAP;
+      this.doom(car, dir);
       return;
     }
     G0.audio.hit();
     G0.hud?.hitMarker(false);
-    // past halfway it smokes, which says it will not take much more
-    if (ref.harm / car.tough > 0.3 && !this.smoking.some((s) => s.car.ref === ref)) this.smoking.push({ car, t: 0, acc: 0 });
+    this.smoulders(car);
   }
+
+  /** It goes up as soon as its turn comes, thrown along `dir`. */
+  doom(car, dir) {
+    car.ref.doomed = true;
+    const flat = _a.set(dir?.x || 0, 0, dir?.z || 0), l = flat.length();
+    this.nextBlast = Math.max(this.nextBlast, this.clock);
+    this.waiting.push({ car, at: this.nextBlast, x: l ? flat.x / l : rand(-0.7, 0.7), z: l ? flat.z / l : rand(-0.7, 0.7) });
+    this.nextBlast += GAP;
+  }
+
+  /** Past halfway it smokes, which says it will not take much more. */
+  smoulders(car) {
+    if (car.ref.harm / car.tough > 0.3 && !this.smoking.some((s) => s.car.ref === car.ref)) this.smoking.push({ car, t: 0, acc: 0 });
+  }
+
+  /** The same for one of his own, which brings its harm with it. */
+  smoke(item) { this.smoulders(this.own(item)); }
 
   /** Harm to everything on wheels within `radius` metres of a blast, falling off with distance. */
   blast(at, radius, force) {
@@ -177,11 +198,15 @@ export class Wrecks {
     for (const c of traffic.shown) consider('traffic', c, c.y, c.h, c.hw, c.hl);
     for (const c of parked.shown) consider('parked', c, 0, c.h, c.hw, c.hl);
     for (const c of outskirts.parked) consider('outer', c, 0, c.h, c.hw, c.hl);
+    for (const c of this.game.garage?.targets || NONE) consider('own', c, c.y, c.h, c.hw, c.hl);
     for (const r of people.life.riders) consider('rider', r, r.floor || 0, 1.6, 0.4, 1);
   }
 
   /** The scooter under a rider who has been hit. */
   under(rider) { return new Vehicle('rider', rider); }
+
+  /** One of garage.targets, to hit or to blow up. */
+  own(item) { return new Vehicle('own', item); }
 
   // ------------------------------------------------------------
   // Going up
@@ -197,14 +222,21 @@ export class Wrecks {
       shield.offence(1, 'people');
       ref.doomed = false; // up and riding again in a while, on another
       ref.harm = 0;
-    } else {
+    } else if (kind !== 'own') {
       city.clearCar(kind, ref, true);
       this.away.push({ kind, ref, t: 0 });
     }
-    this.launch({ x: foot.x, y: foot.y, z: foot.z, yaw: car.yaw, type: car.type, color: kind === 'rider' ? null : ref.color }, x * rand(2, 4.5) + own.x * 0.45, z * rand(2, 4.5) + own.z * 0.45);
+    const row = kind === 'own' || kind === 'rider' ? null : ROWS[car.type];
+    if (row) { // each of them by itself, as many as there is room for
+      const type = row.kind === SCOOTER_KIND ? SCOOTER : MOTORBIKE, sin = Math.sin(ref.yaw), cos = Math.cos(ref.yaw);
+      const room = Math.max(1, this.slots.filter((s) => s.state === 'off').length);
+      for (const [at, yaw, hex] of row.list.slice(0, room)) {
+        this.launch({ x: foot.x + sin * at, y: foot.y, z: foot.z + cos * at, yaw: ref.yaw + yaw, type, color: hex === null ? ref.color : _c.set(hex) }, x * rand(2, 4.5) + sin * at, z * rand(2, 4.5) + cos * at);
+      }
+    } else this.launch({ x: foot.x, y: foot.y, z: foot.z, yaw: car.yaw, type: car.type, color: kind === 'rider' ? ref.paint : ref.color, lift: ref.lift }, x * rand(2, 4.5) + own.x * 0.45, z * rand(2, 4.5) + own.z * 0.45);
 
     const bus = car.type === carKit().civil, at = foot.setY(foot.y + 0.8);
-    audio.boom(bus ? 1.8 : kind === 'rider' ? 0.9 : 1.5);
+    audio.from(at, () => audio.boom(bus ? 1.8 : kind === 'rider' ? 0.9 : 1.5), 90);
     const near = 1 - at.distanceTo(P.pos) / 75;
     if (near > 0) P.shake = Math.max(P.shake, near * (bus ? 1.6 : 1.2));
     hud?.hitMarker(true);
@@ -212,6 +244,7 @@ export class Wrecks {
     abilities.bystanders(at, kind === 'rider' ? 3.5 : 6.5);
     abilities.hurtEnemies(at, 8, P.stats.missileDamage);
     this.blast(at, bus ? 6.5 : 4.5, 1); // the ones beside it are hurt, and a third bolt then finishes them
+    if (kind === 'own') this.game.garage?.lost(ref);
   }
 
   /** A slot for a new wreck: a free one, or else the one that has lain there longest. */
@@ -219,18 +252,21 @@ export class Wrecks {
     return this.slots.find((s) => s.state === 'off') || this.slots.reduce((a, b) => (b.t > a.t ? b : a));
   }
 
-  /** Throws a vehicle into the air from where it stands, on fire, at vx and vz metres a second. */
-  launch({ x, y, z, yaw, type, color, scale = 1 }, vx = 0, vz = 0) {
+  /**
+   * Throws a vehicle into the air from where it stands, on fire, at vx and vz metres a second.
+   * `lift` says how hard, in metres a second upwards: under 5 it only hops, and does not turn over.
+   */
+  launch({ x, y, z, yaw, type, color, scale = 1, lift }, vx = 0, vz = 0) {
     const fx = this.game.fx, s = this.slot(), size = this.kit.size[type], low = this.game.settings.quality === 'low';
     this.free(s);
-    const { hw, hl, h } = size, big = type === carKit().civil, small = type === SCOOTER;
+    const { hw, hl, h } = size, big = type === carKit().civil, small = type >= SCOOTER;
     Object.assign(s, { state: 'air', t: 0, fire: 0, smoke: 0, type, scale, yaw, big, small, hw: hw * scale, hl: hl * scale, h: h * scale, mid: h * scale * (big ? 0.42 : 0.5), hop: 0, landed: false, thud: false, faded: 0 });
     s.pos.set(x, y + s.mid, z);
     s.vel.set(vx, 0, vz);
-    s.lift = big ? rand(5.2, 6.4) : small ? rand(8, 10.5) : rand(9, 12);
+    s.lift = lift ?? (big ? rand(5.2, 6.4) : small ? rand(8, 10.5) : rand(9, 12));
     // how it comes down: on its wheels, its roof or its side, and which way it tumbles to get there
     const roll = Math.random(), hand = Math.random() < 0.5 ? 1 : -1;
-    const [turn, way] = big ? (roll < 0.55 ? [Math.PI / 2, 'side'] : [0.0001, 'wheels'])
+    const [turn, way] = lift < 5 ? (small ? [Math.PI / 2, 'side'] : [0.0001, 'wheels']) : big ? (roll < 0.55 ? [Math.PI / 2, 'side'] : [0.0001, 'wheels'])
       : small ? [Math.PI * 2.5, 'side']
       : roll < 0.42 ? [Math.PI * 2, 'wheels'] : roll < 0.8 ? [Math.PI, 'roof'] : [Math.PI * 1.5, 'side'];
     s.spin = turn * hand;
@@ -330,7 +366,7 @@ export class Wrecks {
         s.hop = s.hopFor = s.big ? 0.22 : 0.42;
         u.uDent.value = 1;
         this.settle(s);
-        audio.crash();
+        audio.from(s.pos, () => audio.crash());
         fx.sparks(_a.copy(s.pos).setY(s.floor + 0.3), _c.setRGB(4, 2.4, 0.9), 26);
         for (let i = 0; i < 14; i++) { // dust and flame squeezed out from under it
           const a = (i / 14) * 6.283, v = rand(4, 9);
@@ -483,7 +519,7 @@ export class Wrecks {
 
   /** What was blown up is back on the street once nobody is near enough to see it appear. */
   putBack(dt) {
-    const { player: P, city } = this.game;
+    const { player: P, city, garage } = this.game;
     for (let i = this.away.length - 1; i >= 0; i--) {
       const { kind, ref } = this.away[i], a = this.away[i];
       a.t += dt;
@@ -493,6 +529,10 @@ export class Wrecks {
       const d = Math.hypot(x - P.pos.x, z - P.pos.z);
       // one at the kerb has to wait for its own wreck to have gone
       if (d < 130 || this.slots.some((s) => s.state !== 'off' && Math.hypot(s.pos.x - x, s.pos.z - z) < 7)) continue;
+      if (kind !== 'traffic' && garage) { // nor on top of one he has left there, and what he took not before his eyes
+        if (garage.holds(ref, x, z) || (a.taken && garage.sees(x, z))) continue;
+        garage.release(ref);
+      }
       ref.harm = 0; ref.doomed = false;
       this.hurt.delete(ref);
       city.clearCar(kind, ref, false);
@@ -502,7 +542,7 @@ export class Wrecks {
 
   /** One of each in front of the camera, for the loading screen to draw: see Game.warmUp. */
   prime(ahead) {
-    for (let type = 0; type <= SCOOTER; type++) {
+    for (let type = 0; type <= MOTORBIKE; type++) {
       const at = ahead(type * 4 - 10, 0, -18 - type * 2);
       this.launch({ x: at.x, y: 0, z: at.z, yaw: 0, type, color: _c.set(0xffffff) }).mesh.frustumCulled = false;
     }

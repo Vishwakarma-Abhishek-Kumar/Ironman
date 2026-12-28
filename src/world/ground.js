@@ -54,7 +54,7 @@ function roadTexture(PITCH, ROAD) {
   const stain = (axis, a, o, rx, ry, rgb, alpha) => onRoad(axis, a, o, () => soft(l, 0, 0, rx, ry, rgb, alpha), l);
 
   // ---- asphalt: one even surface, its tone only just varying ----
-  rect(g, 0, 0, PITCH, PITCH, '#48433d');
+  rect(g, 0, 0, PITCH, PITCH, '#4e4a42');
   const tone = () => (rng() < 0.55 ? '18,15,12' : '124,113,98');
   for (let i = 0; i < 400; i++) stain(i % 2, rand(0, PITCH), rand(-half, half), rand(2, 6), rand(0.6, 1.8), tone(), rand(0.015, 0.04));
 
@@ -70,6 +70,7 @@ function roadTexture(PITCH, ROAD) {
       }
     }
   }
+  const stain2 = (axis, a, o, rx, ry, rgb, alpha) => onRoad(axis, a, o, () => soft(g, 0, 0, rx, ry, rgb, alpha));
   g.drawImage(low, 0, 0, PITCH, PITCH);
 
   // repairs: saw-cut rectangles squared to the lane, flat new asphalt inside a bitumen seal
@@ -82,9 +83,11 @@ function roadTexture(PITCH, ROAD) {
     });
   }
 
-  // bus lanes: both kerbside lanes of the north-south streets, in worn terracotta
-  const busFrom = half + 5;
-  for (const o of [6.15, -11.35]) onRoad(1, busFrom, o, () => rect(g, 0, 0, PITCH - busFrom * 2, 5.2, 'rgba(126,70,46,0.38)'));
+  // red dust, blown in from the verges and lying thickest along the edges
+  for (let i = 0; i < 260; i++) {
+    const edge = half - Math.abs(rand(0, 1) * rand(0, 1)) * 6;
+    stain2(i % 2, rand(0, PITCH), (rng() < 0.5 ? -1 : 1) * edge, rand(1.5, 5), rand(0.3, 1.1), '142,96,66', rand(0.02, 0.08));
+  }
 
   // oil drips, a few, where engines idle short of the junctions
   for (const axis of [0, 1]) {
@@ -143,7 +146,12 @@ function roadTexture(PITCH, ROAD) {
   const [paint, p] = canvas();
   const lw = 0.15;
   const a0 = half + 4, len = PITCH - a0 * 2;
-  for (const o of [0.18, PITCH - 0.18 - lw]) { rect(p, a0, o, len, lw, '#b08a30'); rect(p, o, a0, lw, len, '#b08a30'); }
+  // the middle of the road: a broken yellow line, half of it on each side of the tile's edge
+  const dashes = Math.round(len / 6);
+  for (let k = 0; k < dashes; k++) for (const o of [-0.11, PITCH - 0.11]) {
+    const v = a0 + (k + 0.25) * (len / dashes);
+    rect(p, v, o, 3, 0.2, '#a97d22'); rect(p, o, v, 0.2, 3, '#a97d22');
+  }
   const white = '#b9b8b0';
   for (let v = a0 + 2; v < PITCH - a0 - 3; v += 7) {
     for (const o of [6, PITCH - 6 - lw]) { rect(p, v, o, 3, lw, white); rect(p, o, v, lw, 3, white); }
@@ -154,10 +162,19 @@ function roadTexture(PITCH, ROAD) {
       rect(p, t, x, 0.65, 3, white); rect(p, PITCH - t - 0.65, x, 0.65, 3, white);
     }
   }
-  // stop lines, each on the half that drives toward the crossing (traffic keeps to the right)
+  // stop lines, each on the half that drives toward the crossing (traffic keeps to the left)
   const s0 = half + 4.2, s1 = PITCH - half - 4.7;
-  rect(p, s1, 0.4, 0.5, half - 0.9, white); rect(p, s0, PITCH - half + 0.5, 0.5, half - 0.9, white);
-  rect(p, PITCH - half + 0.5, s1, half - 0.9, 0.5, white); rect(p, 0.4, s0, half - 0.9, 0.5, white);
+  rect(p, s0, 0.4, 0.5, half - 0.9, white); rect(p, s1, PITCH - half + 0.5, 0.5, half - 0.9, white);
+  rect(p, PITCH - half + 0.5, s0, half - 0.9, 0.5, white); rect(p, 0.4, s1, half - 0.9, 0.5, white);
+  // the yellow box over the middle of the junction, to be kept clear
+  const B = half - 1.2;
+  p.strokeStyle = '#86692c'; p.lineWidth = 0.15;
+  for (const x of [0, PITCH]) for (const y of [0, PITCH]) {
+    p.save(); p.translate(x, y); p.beginPath(); p.rect(-B, -B, B * 2, B * 2); p.clip(); p.beginPath();
+    for (let k = -B * 2 + 2.7; k < B * 2; k += 2.7) { p.moveTo(-B, k - B); p.lineTo(B, k + B); p.moveTo(-B, B - k); p.lineTo(B, -B - k); }
+    p.rect(-B + 0.1, -B + 0.1, B * 2 - 0.2, B * 2 - 0.2);
+    p.stroke(); p.restore();
+  }
   // a straight-on arrow in each arriving lane, pointing at its stop line
   const arrow = (x, y, turn) => {
     p.save(); p.translate(x, y); p.rotate(turn);
@@ -166,30 +183,17 @@ function roadTexture(PITCH, ROAD) {
     p.restore();
   };
   const lane = 3.6, back = 6;
-  arrow(s1 - back, lane, 0); arrow(s0 + back, PITCH - lane, Math.PI);
-  arrow(PITCH - lane, s1 - back, Math.PI / 2); arrow(lane, s0 + back, -Math.PI / 2);
-  // lettering in the bus lanes, drawn out along the road and read from the driving side
-  p.font = 'bold 100px Arial, sans-serif'; p.textAlign = 'center'; p.textBaseline = 'middle';
+  arrow(s1 - back, PITCH - lane, 0); arrow(s0 + back, lane, Math.PI);
+  arrow(lane, s1 - back, Math.PI / 2); arrow(PITCH - lane, s0 + back, -Math.PI / 2);
+  // a word of warning in the kerbside lanes, drawn out along the road and read from the driving side
+  p.font = 'bold 100px "Nirmala UI", "Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif'; p.textAlign = 'center'; p.textBaseline = 'middle';
   const word = (text, x, y, turn) => {
     p.save(); p.translate(x, y); p.rotate(turn); p.scale(0.01, 0.032);
     p.fillStyle = white; p.fillText(text, 0, 0); p.restore();
   };
-  for (const [x, dir] of [[8.75, -1], [PITCH - 8.75, 1]]) {
+  for (const [x, dir] of [[8.75, 1], [PITCH - 8.75, -1]]) {
     const a = PITCH / 2 - dir * 14, turn = dir > 0 ? Math.PI : 0;
-    word('BUS', x, a, turn); word('LANE', x, a + dir * 3.6, turn);
-  }
-  // box junctions: yellow cross-hatching over each crossing, a quarter at each corner of the tile
-  const box = half - 0.6;
-  p.strokeStyle = '#b08a30'; p.lineWidth = lw;
-  for (const x of [0, PITCH]) for (const y of [0, PITCH]) {
-    p.save(); p.translate(x, y);
-    p.beginPath(); p.rect(-box, -box, box * 2, box * 2); p.stroke(); p.clip();
-    p.beginPath();
-    for (let k = -box * 2; k <= box * 2; k += box / 4) {
-      p.moveTo(-box, -box + k); p.lineTo(box, box + k);
-      p.moveTo(-box, box + k); p.lineTo(box, -box + k);
-    }
-    p.stroke(); p.restore();
+    word('धीरे', x, a, turn); word('SLOW', x, a + dir * 3.6, turn);
   }
   p.globalCompositeOperation = 'destination-out';
   // flaking in fine pinholes, then broad thinning so that no two stripes weigh the same
@@ -238,8 +242,14 @@ function roadTexture(PITCH, ROAD) {
   rect(g, half, half, inner, inner, '#7a7266');
   alongKerb(() => {
     g.beginPath(); g.moveTo(half, 0); g.lineTo(far, 0); g.lineTo(far - WALK, WALK); g.lineTo(half + WALK, WALK); g.clip();
-    const depth = (WALK - 0.4) / 4;
-    for (let k = 0; k < 4; k++) lay(half, far, 0.4 + k * depth, depth, 118, 4);
+    // cement tiles, cast in pink and cream and laid in turn, faded and patched
+    const rows = 8, depth = (WALK - 0.4) / rows, wide = inner / Math.round(inner / depth);
+    for (let k = 0; k < rows; k++) for (let i = 0; i * wide < inner - 0.01; i++) {
+      const [tr, tg, tb] = rng() < 0.05 ? [112, 104, 94] : (i + k) % 2 ? [160, 104, 84] : [170, 148, 118], v = rand(0.86, 1.05);
+      const x = half + i * wide, y = 0.4 + k * depth;
+      rect(g, x, y, wide, depth, `rgb(${Math.round(tr * v)},${Math.round(tg * v)},${Math.round(tb * v)})`);
+      rect(g, x, y, 0.03, depth, JOINT); rect(g, x, y, wide, 0.03, JOINT);
+    }
     g.strokeStyle = JOINT; g.lineWidth = 0.07;
     g.beginPath(); g.moveTo(half, 0); g.lineTo(half + WALK, WALK); g.moveTo(far, 0); g.lineTo(far - WALK, WALK); g.stroke();
   });
@@ -264,7 +274,7 @@ function roadTexture(PITCH, ROAD) {
 
   // ---- block interior: flags in running bond, divided into courts by bands of dark setts ----
   const c0 = half + WALK, c1 = c0 + core, course = core / 60;
-  for (let k = 0; k < 60; k++) lay(c0, c1, c0 + k * course, course, 115, 5);
+  for (let k = 0; k < 60; k++) lay(c0, c1, c0 + k * course, course, 120, 8);
   // Seen from the air: courts paved in their own time, relaid patches and broad weathering.
   g.save(); g.beginPath(); g.rect(c0, c0, core, core); g.clip();
   const COURTS = ['132,80,54,0.34', '214,196,156,0.22', null, '54,44,34,0.24', '214,196,156,0.2', '132,80,54,0.3', '54,44,34,0.2', null, '156,136,92,0.28'];
@@ -295,7 +305,7 @@ function roadTexture(PITCH, ROAD) {
     rect(g, half - GUTTER, -GUTTER - 0.04, inner + GUTTER * 2, 0.05, 'rgba(12,12,12,0.5)'); // seam with the asphalt
     for (let x = half + 1.2; x < far; x += 3) rect(g, x, -GUTTER, 0.04, GUTTER, 'rgba(20,19,17,0.55)');
     // silt washed along the pan and spilling over onto the road
-    for (let i = 0; i < 140; i++) soft(g, rand(half, far), rand(-0.5, -0.05), rand(0.15, 0.9), rand(0.05, 0.16), '30,23,15', rand(0.08, 0.24));
+    for (let i = 0; i < 140; i++) soft(g, rand(half, far), rand(-0.5, -0.05), rand(0.15, 0.9), rand(0.05, 0.16), '112,72,46', rand(0.1, 0.32));
     for (let i = 0; i < 700; i++) rect(g, rand(half, far), rand(-0.3, -0.06), rand(0.02, 0.06), rand(0.02, 0.05), `rgba(18,15,11,${rand(0.25, 0.65)})`);
     for (const x of drains) {
       soft(g, x, -0.35, 1.1, 0.5, '16,13,10', 0.3);
@@ -306,15 +316,17 @@ function roadTexture(PITCH, ROAD) {
   });
   alongKerb(() => {
     rect(g, half - 0.02, -0.12, inner + 0.04, 0.12, 'rgba(7,7,7,0.6)'); // shadow at the foot
-    rect(g, half, 0, inner, 0.1, '#5c5a54'); // face
-    for (let x = half; x < far - 0.01; x += 1.8) { // stones, no two quite alike
-      const v = Math.round(rand(134, 158));
-      rect(g, x, 0.1, Math.min(1.8, far - x), 0.3, `rgb(${v},${v - 3},${v - 10})`);
-      rect(g, x, 0, 0.035, 0.4, 'rgba(28,26,23,0.65)');
+    // painted black and yellow by turns, stone by stone, the paint worn and the dust showing
+    for (let k = 0; k < 80; k++) {
+      const x = half + k * inner / 80, w = inner / 80, v = k % 2 ? rand(0.88, 1) : rand(0.15, 0.2);
+      const paint = (s) => `rgb(${(k % 2 ? [142, 98, 22] : [180, 178, 172]).map((c) => Math.round(c * v * s))})`;
+      rect(g, x, 0.1, w, 0.34, paint(1));
+      rect(g, x, 0, w, 0.1, paint(0.62)); // face
+      for (let i = 0; i < 5; i++) soft(g, x + rng() * w, rand(0, 0.44), rand(0.04, 0.22), rand(0.03, 0.09), '122,96,74', rand(0.15, 0.6));
+      rect(g, x, 0, 0.025, 0.44, 'rgba(28,26,23,0.5)');
     }
-    rect(g, half, 0.1, inner, 0.055, 'rgba(234,229,214,0.55)'); // worn nose catching the light
-    rect(g, half, 0.4, inner, 0.045, 'rgba(24,22,20,0.55)'); // joint to the paving
-    for (let i = 0; i < 130; i++) soft(g, rand(half, far), rand(0.05, 0.32), rand(0.05, 0.4), rand(0.03, 0.09), '30,27,22', rand(0.3, 0.65));
+    rect(g, half, 0.44, inner, 0.045, 'rgba(24,22,20,0.55)'); // joint to the paving
+    for (let i = 0; i < 130; i++) soft(g, rand(half, far), rand(0.05, 0.32), rand(0.05, 0.4), rand(0.03, 0.09), '40,32,24', rand(0.15, 0.4));
     for (const x of drains) rect(g, x - 0.55, -0.03, 1.1, 0.13, '#0e0e0f'); // inlet cut into the face
   });
   // litter: a little of it, dull, mostly caught against the kerb
@@ -370,7 +382,7 @@ function makeGrain() {
   return { grain, normal };
 }
 
-export async function makeGroundMaterial(PITCH, ROAD) {
+export async function makeGroundMaterial(PITCH, ROAD, night = { value: 0 }) {
   const { grain, normal } = grainTextures();
   const GRAIN_M = 2; // metres covered by one grain tile
   normal.repeat.set(PITCH / GRAIN_M, PITCH / GRAIN_M);
@@ -378,11 +390,14 @@ export async function makeGroundMaterial(PITCH, ROAD) {
     map: roadTexture(PITCH, ROAD), roughness: 1, metalness: 0,
     normalMap: normal, normalScale: new THREE.Vector2(0.45, 0.45),
   });
+  mat.surface = 2;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.grainMap = { value: grain };
+    shader.uniforms.uNight = night;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D grainMap;
+uniform float uNight;
 float gHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float gNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -394,11 +409,30 @@ vec2 gEdge = min(fract(vMapUv), 1.0 - fract(vMapUv)) * ${PITCH.toFixed(1)};
 float gRoad = 1.0 - step(${(ROAD / 2).toFixed(1)}, min(gEdge.x, gEdge.y));
 float gFine = texture2D(grainMap, gM / ${GRAIN_M.toFixed(1)}).r - 0.5;
 float gMid = texture2D(grainMap, mat2(0.8, 0.6, -0.6, 0.8) * gM / 11.0).r - 0.5;
-diffuseColor.rgb *= (1.0 + gFine * mix(0.55, 1.15, gRoad) + gMid * 0.15) * (0.95 + 0.1 * gNoise(gM / 9.0));`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * clamp(mix(0.95, 0.9, gRoad) - gFine * 0.25, 0.08, 1.0);`);
+diffuseColor.rgb *= (1.0 + gFine * mix(0.45, 0.62, gRoad) + gMid * 0.15) * (0.95 + 0.1 * gNoise(gM / 9.0));`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * clamp(mix(0.95, 0.9, gRoad) - gFine * 0.25, 0.08, 1.0);`)
+      // the lamps' own light (streetLights.js) stops short of 480 metres; from there on the streets glow by themselves
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+#ifdef USE_FOG
+if (uNight > 0.9) {
+  float gOut = smoothstep(380.0, 480.0, length(vFogRay.xz));
+  if (gOut > 0.0) {
+    vec2 gLamp = abs(fract(vMapUv * 3.0) - 0.5) * 2.0; // about three lamps to a block
+    float gPool = max(exp(- pow(gEdge.x / 9.0, 2.0)) * (0.35 + 0.65 * gLamp.y * gLamp.y), exp(- pow(gEdge.y / 9.0, 2.0)) * (0.35 + 0.65 * gLamp.x * gLamp.x));
+    float gBusy = 0.45 + 0.55 * gHash(floor(vMapUv + 0.5)); // some streets are busier than others
+    totalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * gPool * gBusy * gOut * (0.36 + 0.4 * smoothstep(700.0, 1600.0, length(vFogWay)));
+  }
+}
+#endif`);
   };
   mat.customProgramCacheKey = () => 'street-ground';
   return mat;
+}
+
+/** Which layout, 0 or 1, makeOverlayMaterial gives the block centred on (x, z). */
+export function parkLayout(x, z) {
+  const i = Math.floor(x / 104), j = Math.floor(z / 104), n = i * 3 + j * 5 + Math.floor(Math.abs(i) * 0.5);
+  return ((n % 8) + 8) % 8 < 4 ? 0 : 1;
 }
 
 /**
@@ -409,8 +443,10 @@ diffuseColor.rgb *= (1.0 + gFine * mix(0.55, 1.15, gRoad) + gMid * 0.15) * (0.95
 export function makeOverlayMaterial(map, { strength = 0.6, roughness = 0.95, variants = false } = {}) {
   const { grain } = grainTextures();
   const mat = new THREE.MeshStandardMaterial({ map, roughness, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  mat.surface = 2;
   const pick = variants ? `
-float gPick = floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 8.0);
+vec2 gBlock = floor(instanceMatrix[3].xz / 104.0);
+float gPick = mod(gBlock.x * 3.0 + gBlock.y * 5.0 + floor(abs(gBlock.x) * 0.5), 8.0);
 vec2 gUv = vMapUv - 0.5;
 if (mod(gPick, 4.0) >= 2.0) gUv = vec2(gUv.y, -gUv.x);
 if (mod(gPick, 2.0) >= 1.0) gUv = -gUv;

@@ -33,7 +33,7 @@ export class HangarScene {
     key.position.set(2.5, 7, 4.5); key.target.position.set(0, 1.1, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
     s.add(key, key.target);
     this.keyLight = key;
-    const rim = new THREE.SpotLight(0x3fe0ff, 30, 25, 0.5, 0.6, 1.5);
+    const rim = new THREE.SpotLight(0x5aa9ff, 30, 25, 0.5, 0.6, 1.5);
     rim.position.set(-3, 4.5, -4); rim.target.position.set(0, 1.2, 0); s.add(rim, rim.target);
     const warm = new THREE.PointLight(0xffb347, 8, 12, 1.6); warm.position.set(3.5, 1, -2.5); s.add(warm);
     this.rimLight = rim;
@@ -50,7 +50,7 @@ export class HangarScene {
     const plat = new THREE.Group(); stage.add(plat);
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.28, 64), new THREE.MeshStandardMaterial({ color: 0x1a2330, metalness: 0.85, roughness: 0.3 }));
     disc.position.y = 0.14; disc.receiveShadow = true; disc.castShadow = true; plat.add(disc);
-    this.ringMat = new THREE.MeshBasicMaterial({ color: glowColor(0x3fe0ff, 1.5) });
+    this.ringMat = new THREE.MeshBasicMaterial({ color: glowColor(0x5aa9ff, 1.5) });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.03, 8, 96), this.ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.29; plat.add(ring);
     const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.015, 8, 96), this.ringMat); ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.29; plat.add(ring2);
     this.ticks = new THREE.Group(); plat.add(this.ticks);

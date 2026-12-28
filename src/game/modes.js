@@ -132,7 +132,7 @@ export class Pickups {
       // a point on a street: the first few close by, the rest further out
       const reach = near < 4 ? 130 : 320;
       const x = focus.x + rand(-reach, reach), z = focus.z + rand(-reach, reach);
-      const line = (v) => Math.round((v + HALF) / PITCH) * PITCH - HALF;
+      const line = (v) => Math.round((v + HALF) / PITCH) * PITCH - HALF + (Math.random() < 0.5 ? -5 : 5); // beside the planted strip
       if (Math.random() < 0.5) spot.set(line(x), 0, z); else spot.set(x, 0, line(z));
       if (Math.hypot(spot.x - focus.x, spot.z - focus.z) < 35 || spot.x > SHORE - 10) continue;
       const deck = deckAt(spot.x, spot.z);

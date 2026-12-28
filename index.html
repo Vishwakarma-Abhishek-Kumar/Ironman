@@ -3,87 +3,90 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#060b14" />
-  <title>SKYFORGE</title>
+  <meta name="theme-color" content="#070d1c" />
+  <title>VIKRANT</title>
+  <meta name="description" content="Suit up as Vikrant and fly over a living Indian city." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,500;0,600;0,700;1,700;1,800;1,900&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet" />
+  <link rel="preload" as="image" href="/assets/site/hero.webp" />
   <link rel="stylesheet" href="/src/style.css" />
+  <link rel="stylesheet" href="/src/menu.css" />
 </head>
 <body>
 <div id="app">
   <canvas id="view"></canvas>
   <canvas id="overlay"></canvas>
 
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0c8"/><stop offset=".45" stop-color="#e5b768"/><stop offset="1" stop-color="#9a6526"/></linearGradient></defs></svg>
+
+  <!-- PHONES AND TABLETS, HELD UPRIGHT -->
+  <section id="turn" aria-hidden="true">
+    <svg class="turn-pic" viewBox="0 0 120 120" aria-hidden="true"><rect x="38" y="14" width="44" height="92" rx="8"/><path d="M54 97h12"/></svg>
+    <h2 class="turn-tap">Tap to play sideways</h2>
+    <h2 class="turn-hand">Turn your device sideways</h2>
+    <p class="turn-hand">If nothing happens, switch off its rotation lock.</p>
+    <button class="turn-no" type="button">Stay upright</button>
+  </section>
+
   <!-- LOADING -->
   <section id="loading" class="screen show">
+    <div class="hero-art" aria-hidden="true"><div class="hero-pic"><img src="/assets/site/hero.webp" alt="" /><i class="core-glow"></i></div></div>
     <div class="load-box">
-      <div class="logo-mark big"><svg viewBox="0 0 40 40"><path d="M20 3 L36 12 L36 28 L20 37 L4 28 L4 12 Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M20 10 L28 15 L20 30 L12 15 Z" fill="currentColor"/></svg></div>
-      <h1 class="wordmark">SKY<span>FORGE</span></h1>
+      <h1 class="logo" aria-label="VIKRANT"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
+      <p class="motto">Stronger. Smarter. Braver.</p>
       <div class="load-bar"><i id="loadFill"></i></div>
-      <p id="loadText" class="mono">INITIALIZING FORGE</p>
+      <p id="loadText">STARTING UP</p>
     </div>
   </section>
 
-  <!-- MAIN MENU -->
+  <!-- LANDING PAGE: the poster -->
   <section id="menu" class="screen">
-    <header class="topbar">
-      <div class="brand"><span class="logo-mark"><svg viewBox="0 0 40 40"><path d="M20 3 L36 12 L36 28 L20 37 L4 28 L4 12 Z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M20 10 L28 15 L20 30 L12 15 Z" fill="currentColor"/></svg></span>SKYFORGE</div>
-      <div class="top-actions">
-        <button class="chip" data-open="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg><span>Records</span></button>
-        <button class="chip" data-open="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
-        <button class="chip icon" id="btnSound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
-        <button class="chip icon" id="btnFull" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <div class="hero" id="hero">
+      <div class="hero-art" aria-hidden="true"><div class="hero-pic"><img src="/assets/site/hero.webp" alt="" /><i class="core-glow"></i></div></div>
+      <div class="hero-top">
+        <h1 class="logo" aria-label="VIKRANT"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
+        <p class="motto"><span>Stronger.</span> <span>Smarter.</span> <span>Braver.</span></p>
       </div>
-    </header>
-
-    <aside class="side">
-      <div class="title-block">
-        <p class="eyebrow">Aerial Response Program</p>
-        <h1 class="wordmark xl" aria-label="SKYFORGE">SKY<span>FORGE</span></h1>
-        <p class="tagline">Suit up. Hold the skyline.</p>
+      <div class="hero-go">
+        <button class="btn primary fly" id="btnFly">FLY NOW</button>
+        <p class="fly-suit">wearing <b id="flySuit"></b></p>
       </div>
-      <nav class="modes" id="modeList"></nav>
-      <button class="mode-card hangar-card" id="btnHangar">
-        <span class="mc-num mono" id="hangarNum">05</span>
-        <span class="mc-text"><b>HANGAR</b><small>Choose and inspect your suit</small></span>
-        <span class="mc-badge" id="hangarCount">10</span>
-      </button>
-    </aside>
-
-    <aside class="dossier" aria-live="polite">
-      <div class="spec-info">
-        <p class="spec-tag"><span>Unit profile</span><em class="mono">Ready</em></p>
-        <h3 id="spName"></h3>
-        <p class="spec-desc" id="spDesc"></p>
-        <dl id="spFacts"></dl>
-      </div>
-      <div class="spec-stats">
-        <p class="spec-tag"><span>Performance</span></p>
-        <div id="spBars"></div>
-        <dl id="spNumbers"></dl>
-      </div>
-    </aside>
-
-    <div class="suit-nameplate">
-      <button class="arrow" id="menuPrev" aria-label="Previous suit">‹</button>
-      <div class="np-text">
-        <span class="np-index mono" id="npIndex">01 / 10</span>
-        <span class="np-name" id="npName">VANGUARD</span>
-        <span class="np-class" id="npClass">BALANCED</span>
-        <span class="np-ticks" id="npTicks" aria-hidden="true"></span>
-      </div>
-      <button class="arrow" id="menuNext" aria-label="Next suit">›</button>
     </div>
-
-    <footer class="menu-foot">
-      <button class="chip" data-open="controls"><kbd>H</kbd><span>Manual</span></button>
+    <header class="menu-nav">
       <div class="pilot">
-        <div class="pilot-row"><span>PILOT LV <b id="pilotLevel">1</b></span><span class="mono" id="pilotXp">0 XP</span></div>
+        <div class="pilot-row"><span>Level <b id="pilotLevel">1</b></span><span id="pilotXp">0 XP</span></div>
         <div class="xpbar"><i id="xpFill"></i></div>
       </div>
-    </footer>
+      <button class="chip" id="btnHangar"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 4 3 7 8 8 5-1 8-4 8-8V7Z"/></svg><span>Hangar</span></button>
+      <button class="chip" data-open="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg><span>Records</span></button>
+      <button class="chip" data-open="controls"><svg viewBox="0 0 24 24"><path d="M4 5h7v15H4zM13 5h7v15h-7z"/></svg><span>Manual</span></button>
+      <button class="chip" data-open="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
+      <button class="chip icon" id="btnSound" title="Sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+      <button class="chip icon" id="btnFull" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </header>
+    <section class="suits cut" aria-label="Choose your suit">
+      <div class="block-head"><h2>Choose your suit</h2><span id="hangarCount"></span>
+        <button class="arrow" id="menuPrev" aria-label="Earlier suits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="arrow" id="menuNext" aria-label="More suits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
+      <div class="suit-row" id="suitRow"></div>
+    </section>
+    <section class="powers cut" aria-label="Powers">
+      <div class="block-head"><h2>Powers</h2></div>
+      <div class="power-row" id="powerRow">
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="14" cy="24" r="8"/><circle cx="14" cy="24" r="3" fill="#fff"/><path d="M26 24h18M27 16l12-5M27 32l12 5"/></svg><b>Palm Bolts</b><small>Left click</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 42 14v20L24 44 6 34V14Z"/><circle cx="24" cy="24" r="7" fill="#dff0ff"/></svg><b>Core Beam</b><small>Key 1</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 40 30 18M30 18c2-7 7-11 13-12-1 6-5 11-12 13ZM16 26l-7 1M22 32l-1 7"/></svg><b>Shoulder Salvo</b><small>Key 2</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 41 10v14c0 10-8 17-17 20C15 41 7 34 7 24V10Z"/><path d="M24 13v22"/></svg><b>Ward Field</b><small>Key 5</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="13"/><circle cx="24" cy="24" r="5" fill="#fff"/></svg><b>Shock Ring</b><small>Key Q</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4v24M14 19l10 11 10-11M6 42h36M12 36l-5-4M36 36l5-4"/></svg><b>Dive Slam</b><small>Key E</small></button>
+      </div>
+    </section>
+    <nav class="missions" id="modeList" aria-label="Missions"></nav>
   </section>
 
   <!-- HANGAR -->
@@ -106,9 +109,9 @@
       <div class="unlock-meter" id="hMeter" hidden><i></i></div>
       <p class="lock-note" id="hLock"></p>
       <div class="hangar-actions">
-        <button class="arrow" id="hPrev" aria-label="Previous suit">‹</button>
+        <button class="arrow" id="hPrev" aria-label="Previous suit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button class="btn primary" id="hSelect">SELECT SUIT</button>
-        <button class="arrow" id="hNext" aria-label="Next suit">›</button>
+        <button class="arrow" id="hNext" aria-label="Next suit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
       <p class="credit" id="hCredit"></p>
     </div>
@@ -151,7 +154,7 @@
     <div class="net-warn" id="netWarn" role="status" hidden><b>Net incoming</b><span>Get out of the red ring, or roll</span></div>
     <button class="net-hold" id="netHold" type="button" hidden>
       <b>Netted</b>
-      <span class="net-how">Tap <kbd>Space</kbd> fast to tear free</span>
+      <span class="net-how"><span class="key-how">Tap <kbd>Space</kbd> fast to tear free</span><span class="touch-how">Tap TEAR fast to break free</span></span>
       <span class="net-bar"><i id="netFill"></i></span>
       <span class="net-left"><em>Arrest</em><span><i id="netTime"></i></span></span>
     </button>
@@ -185,13 +188,22 @@
     <div class="look-zone" id="lookZone"></div>
     <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
     <div class="tbtns">
-      <button class="tb up" data-t="up">▲</button>
-      <button class="tb down" data-t="down">▼</button>
+      <button class="tb up" data-t="up" aria-label="Up">▲</button>
+      <button class="tb down" data-t="down" data-key="KeyC" aria-label="Down and land">▼<small>LAND</small></button>
       <button class="tb boost" data-t="boost">BOOST</button>
       <button class="tb missile" data-t="missile">MSL</button>
       <button class="tb roll" data-t="roll">ROLL</button>
+      <button class="tb melee" data-key="KeyJ">HIT</button>
+      <button class="tb guard" data-key="KeyK">BLOCK</button>
+      <button class="tb powers" id="btnPowers" aria-expanded="false">POWERS</button>
       <button class="tb fire" data-t="fire">FIRE</button>
     </div>
+    <div class="tpow" id="powerTray" hidden>
+      <button class="tb" data-key="Digit1">CORE BEAM</button><button class="tb" data-t="beams">TWIN BEAMS</button><button class="tb" data-key="Digit3">FIRE JETS</button><button class="tb" data-key="Digit4">SUN SWEEP</button>
+      <button class="tb" data-key="Digit5">WARD FIELD</button><button class="tb" data-key="KeyQ">SHOCK RING</button><button class="tb" data-key="KeyE">DIVE SLAM</button><button class="tb" data-key="KeyX">FRACTURE</button>
+      <button class="tb" data-key="Digit6">GRAPPLE</button><button class="tb" data-key="KeyB">AIR DASH</button><button class="tb" data-key="Tab">FOCUS</button><button class="tb" data-key="KeyT">THROW CAR</button>
+    </div>
+    <button class="tear" id="netTear" type="button">TEAR</button>
   </div>
 
   <!-- MODALS -->
@@ -248,15 +260,15 @@
         <p class="eyebrow">CONFIGURATION</p>
         <h2>SETTINGS</h2>
         <div class="form">
-          <label>Graphics<select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label>Graphics<select id="sQuality"><option value="ultra">Ultra</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
           <label>Time of day<select id="sTime"><option value="dusk">Dusk</option><option value="night">Night</option><option value="day">Day</option></select></label>
           <label>Weather<select id="sWeather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label>
-          <label>Look sensitivity<input type="range" id="sSens" min="0.3" max="2.5" step="0.05" /></label>
+          <label><span>Look sensitivity <output id="sSensAt" for="sSens">1.00</output></span><input type="range" id="sSens" min="0.3" max="2.5" step="0.05" /></label>
           <label>Music volume<input type="range" id="sMusic" min="0" max="1" step="0.05" /></label>
           <label>Effects volume<input type="range" id="sSfx" min="0" max="1" step="0.05" /></label>
           <label class="check"><input type="checkbox" id="sInvert" /> Invert vertical look</label>
           <label class="check"><input type="checkbox" id="sFps" /> Performance readout (F3)</label>
-          <label class="check"><input type="checkbox" id="sKeys" /> Key list during play</label>
+          <label class="check keys-only"><input type="checkbox" id="sKeys" /> Key list during play</label>
         </div>
         <div class="row"><button class="btn ghost" id="sReset">RESET PROGRESS</button><button class="btn primary" data-close>DONE</button></div>
       </div>
@@ -265,7 +277,7 @@
     <div class="modal" id="controls">
       <div class="panel manual" role="dialog" aria-labelledby="manualTitle">
         <header class="manual-head">
-          <div><p class="eyebrow">SKYFORGE</p><h2 id="manualTitle">FLIGHT MANUAL</h2></div>
+          <div><p class="eyebrow">VIKRANT</p><h2 id="manualTitle">FLIGHT MANUAL</h2></div>
           <button class="arrow" data-close aria-label="Close the flight manual">×</button>
         </header>
         <nav class="manual-tabs" id="manualTabs" role="tablist"></nav>
@@ -273,7 +285,7 @@
         <footer class="manual-foot">
           <span><kbd>←</kbd><kbd>→</kbd> switch page</span>
           <span><kbd>H</kbd> close</span>
-          <span class="touch-note">Touch: left stick moves, drag the right half to look</span>
+          <span class="touch-note">Hold the phone sideways</span>
         </footer>
       </div>
     </div>

@@ -3,7 +3,7 @@ import { shopAt } from '../world/facade.js';
 import { damp } from '../core/util.js';
 import { SHOPS, STREET, USE, PERKS, PERK_TIME, describe, makeItem, stallGoods } from './goods.js';
 
-// Walk up and use: order at a shop, stall, kiosk or cart, sit on a bench or at a café table,
+// Walk up and use: order at a shop, fruit stall, paan shop or chai stall, sit on a bench or at a table,
 // and say hello to passers-by. One key (Y) does whichever is in front of the suit.
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -12,8 +12,8 @@ const SIT_REACH = 1.9, HELLO_REACH = 2.6, SHOP_REACH = 2.8;
 const COUNTERS = { stall: 2.6, kiosk: 2.9, cart: 2.3 };
 const GREET = new Set(['walk', 'shop', 'dog', 'jog', 'chat', 'queue', 'buy', 'vendor']);
 const QUIET_KEYS = new Set(['KeyY', 'KeyM', 'KeyN', 'KeyO', 'KeyH', 'KeyP', 'F3', 'Escape', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']);
-const HELLOS = ["It's really you!", 'Can I get a photo?', 'My kid loves your armor.', 'Saw you fly past this morning!',
-  'Thanks for keeping us safe.', 'Is that real gold?', 'Wait until my friends see this.'];
+const HELLOS = ["Namaste! It's really you!", 'One selfie, please?', 'My daughter loves your armor.', 'Saw you fly past the metro this morning!',
+  'Thanks for keeping us safe.', 'Is that real gold?', 'Wait until my cousins see this.', 'Come, have some chai with us!'];
 
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -39,7 +39,7 @@ export class Errands {
     const $ = (id) => document.getElementById(id);
     this.el = { prompt: $('usePrompt'), text: $('useText'), menu: $('useMenu'), say: $('sayBubble'), perk: $('hudPerk') };
     this.el.prompt.addEventListener('click', () => this.press());
-    this.el.menu.addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) this.choose(+b.dataset.i); });
+    this.el.menu.addEventListener('click', (e) => { if (e.target.closest('small')) return this.end(); const b = e.target.closest('button[data-i]'); if (b) this.choose(+b.dataset.i); });
     // the flash of a passer-by's camera
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glint(), blending: THREE.AdditiveBlending, depthWrite: false }));
     this.flash.scale.setScalar(0.8);
@@ -68,7 +68,7 @@ export class Errands {
   /** On foot and not in the middle of another move. */
   usable() {
     const g = this.game, P = g.player;
-    return P.alive && P.grounded && !g.freezePlayer && !g.tricks.locked && !g.maneuvers.locked && !g.melee.locked && !g.melee.move
+    return P.alive && P.grounded && !g.driving.active && !g.freezePlayer && !g.tricks.locked && !g.maneuvers.locked && !g.melee.locked && !g.melee.move
       && !g.abilities.locked && !g.abilities.carrying;
   }
 
@@ -102,6 +102,7 @@ export class Errands {
     this.el.prompt.hidden = true;
     if (T.kind === 'seat') this.sit(T);
     else if (T.kind === 'person') this.hello(T.who);
+    else if (T.kind === 'drive') this.game.driving.enter(T.found);
     else this.open(T);
   }
 
@@ -124,7 +125,7 @@ export class Errands {
     const rows = T.goods.map((g, i) => `<button type="button" data-i="${i}"><kbd>${i + 1}</kbd><span>${g[0]}</span><em>${describe(g[3])}</em></button>`).join('');
     const wide = T.goods.length > 4; // a long list stands in two columns
     this.el.menu.classList.toggle('wide', wide);
-    this.el.menu.innerHTML = `<b>${T.name}</b>${wide ? `<div class="cols">${rows}</div>` : rows}<small>Y to leave</small>`;
+    this.el.menu.innerHTML = `<b>${T.name}</b>${wide ? `<div class="cols">${rows}</div>` : rows}<small>${this.game.input.isTouch ? 'Tap here to leave' : 'Y to leave'}</small>`;
     this.el.menu.hidden = false;
     this.say(T.at, T.hello, 3);
     this.look(T.face + SIDE_VIEW);
@@ -187,7 +188,10 @@ export class Errands {
   }
 
   /** `at` is a point, or a person whose head the words follow. */
-  say(at, text, seconds) { this.bubble = { at, text, until: this.clock + seconds }; }
+  say(at, text, seconds) {
+    this.bubble = { at, text, until: this.clock + seconds };
+    this.game.streetSound.bubble(at, text);
+  }
 
   look(yaw) { this.yawGoal = yaw; this.viewT = 0; }
 
@@ -362,7 +366,7 @@ export class Errands {
           const x = s.x + cos * off + sin * 0.07, z = s.z - sin * off + cos * 0.07;
           const d = Math.hypot(x - p.x, z - p.z);
           if (d > SIT_REACH || facing(x, z) < 0 || taken(x, z)) continue;
-          offer(d - 0.2, { kind: 'seat', label: s.kind === 'bench' ? 'Sit on the bench' : 'Sit at the café table', seat: { x, z }, yaw: s.yaw });
+          offer(d - 0.2, { kind: 'seat', label: s.kind === 'bench' ? 'Sit on the bench' : 'Sit at the table', seat: { x, z }, yaw: s.yaw });
         }
       }
     }
@@ -372,6 +376,8 @@ export class Errands {
       if (d > HELLO_REACH || facing(n.x, n.z) < 0.7) continue;
       offer(d + 1.5, { kind: 'person', label: 'Say hello', who: n.who }); // a place to use comes before a passer-by
     }
+    const ride = this.game.driving.offer();
+    if (ride && (ride.d < 0.8 || facing(ride.found.x, ride.found.z) > -0.2)) offer(ride.d * 0.8 + 0.9, ride);
     return best;
   }
 
