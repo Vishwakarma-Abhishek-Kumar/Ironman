@@ -27,11 +27,14 @@ Open the address Vite prints (normally http://localhost:5173).
 | W A S D | Walk / fly, relative to the camera; in flight A and D turn |
 | Mouse | Look and aim |
 | Shift | Sprint on foot, boost in the air |
-| Space | Take off / climb |
+| Space | Jump on foot, climb in the air |
+| Caps Lock | Take off / land |
+| F | Get in or out of a vehicle; in the air, thrusters on or off |
+| E | Shop, sit or talk; in the air, dive slam |
 | C or Ctrl | Descend / land |
 | Left mouse, J | Fire |
-| Right mouse, F | Homing missile |
-| Q / E | Barrel roll |
+| Right mouse | Homing missile |
+| A A / D D | Barrel roll |
 | P or Esc | Pause |
 | H | Controls screen |
 

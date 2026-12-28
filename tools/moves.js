@@ -54,7 +54,7 @@ export async function check(rate = 30) {
     }
   }
 
-  test('takeoff', () => { street(); hold('Space'); frame(8); return !P.grounded; });
+  test('takeoff', () => { street(); tap('CapsLock'); frame(8); return !P.grounded; });
   test('loop', () => { air({ vel: [0, 0, -40] }); tap('KeyU'); const began = !!g.tricks.move; frame(90); return began && !g.tricks.move; });
   test('roll', () => { air(); tap('KeyA'); frame(2); tap('KeyA'); return P.rollT > 0; });
   test('corkscrew', () => { air({ vel: [0, 0, -40] }); hold('KeyD'); tap('KeyV'); const began = !!g.tricks.move; frame(40); return began; });

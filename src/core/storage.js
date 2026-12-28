@@ -13,8 +13,9 @@ const defaultProfile = () => ({
 
 const isMobile = () => window.matchMedia('(pointer: coarse)').matches;
 
-const defaultSettings = () => ({
-  quality: isMobile() ? 'low' : 'high',
+/** `weak`: the graphics are part of the processor, which starts out on Low as a phone does. */
+const defaultSettings = (weak) => ({
+  quality: isMobile() || weak ? 'low' : 'high',
   time: 'day',
   rev: 2,
   weather: 'clear',
@@ -42,10 +43,10 @@ export function loadProfile() {
 export function saveProfile(p) { write(PKEY, p); }
 export function resetProfile() { const p = defaultProfile(); write(PKEY, p); return p; }
 
-export function loadSettings() {
+export function loadSettings(weak) {
   const saved = read(SKEY) || {};
   if (saved.time && !saved.rev) delete saved.time; // lighting was rebuilt; start existing players in daylight once
-  return { ...defaultSettings(), ...saved };
+  return { ...defaultSettings(weak), ...saved };
 }
 export function saveSettings(s) { write(SKEY, s); }
 

@@ -1106,6 +1106,8 @@ const EAVES = 8;     // below this height the houses hide the next street
 const REST = 25;     // seconds before someone who was sent somewhere may be sent on again
 const JUMP = 60;     // the player moving so far in one frame has been put somewhere else,
 const SETTLE = 8;    // and for so many frames people may turn up anywhere, those close by first
+const USHER = 1;     // milliseconds a frame for finding the others their places: the rest wait their turn;
+const HURRY = 5;     // and so many while they may turn up anywhere
 const SEATED = 170;  // people sitting down are not drawn beyond this
 const FINE = 65;     // nor anybody's hands, shoes and beard beyond this: they are a dot
 const GLANCE = 4;    // whoever is out of view and not close by is moved on every so many frames only,
@@ -2481,15 +2483,14 @@ export class Crowd {
     return kind === 'park' || Math.hypot(x, z + 260) < 120 || this.life.o.stalls?.(x, z).length ? 1 : 0.55;
   }
 
-  /** The ways across a park's green: loops clear of every tree, bench, stall and standing group. Worked out on the first visit. */
-  walks(cx, cz) {
+  /** The ways across a park's green: loops clear of every tree, bench, stall and standing group. Worked out on the first visits, each until `until`; returns those found so far. */
+  walks(cx, cz, until = Infinity) {
     const key = `${cx},${cz}`;
-    let list = this.loops.get(key);
-    if (list) return list;
-    this.loops.set(key, list = []);
-    const rng = mulberry32(cx * 73 + cz * 151), middle = this.life.middle(cx, cz);
-    const still = this.life.people.filter((P) => Math.abs(P.x - cx) < 40 && Math.abs(P.z - cz) < 40);
-    for (let k = 0; k < 60 && list.length < 7; k++) {
+    let it = this.loops.get(key);
+    if (!it) this.loops.set(key, it = { list: [], k: 0, rng: mulberry32(cx * 73 + cz * 151), middle: this.life.middle(cx, cz), still: this.life.people.filter((P) => Math.abs(P.x - cx) < 40 && Math.abs(P.z - cz) < 40) });
+    const { list, rng, middle, still } = it;
+    for (; it.k < 60 && list.length < 7 && performance.now() < until; it.k++) {
+      const { k } = it;
       const half = 3 + rng() * 22, x = cx + (rng() * 2 - 1) * (33.5 - half), z = cz + (rng() * 2 - 1) * (33.5 - half);
       let free = true;
       for (let s = 0; free && s < half * 8; s += 0.9) {
@@ -2525,13 +2526,13 @@ export class Crowd {
   }
 
   /** A place for P on a lap of the block at (x, z), or null if that is not where they would walk. */
-  path(P, x, z) {
+  path(P, x, z, until) {
     const { PITCH, ROAD, HALF } = this.o, rng = this.dice, act = P.act;
     const snap = (v) => -HALF + (Math.floor((v + HALF) / PITCH) + 0.5) * PITCH;
     const bx = snap(x), bz = snap(z), kind = this.life.o.kind(bx, bz), green = kind === 'park';
     if (rng() > this.pull(bx, bz, kind) || (act === 'jog' ? !green : act === 'shop' && green)) return null;
     const pace = (k) => { const v = Math.sin(bx * 12.9 + bz * 78.2 + k * 37.7) * 43758.5; return 1.1 + (v - Math.floor(v)) * 0.45; };
-    const inside = green && act === 'walk' && rng() < 0.72 ? this.walks(bx, bz) : [];
+    const inside = green && act === 'walk' && rng() < 0.72 ? this.walks(bx, bz, until) : [];
     if (inside.length) {
       const lane = Math.floor(rng() * inside.length), way = inside[lane];
       return { ...way, lane: 10 + lane, speed: pace(lane), s: rng() * way.half * 8 };
@@ -2584,10 +2585,10 @@ export class Crowd {
     return null;
   }
 
-  /** Finds P somewhere to be near the player, `close` or further off. Unless `anywhere`, nobody sees them arrive. */
-  send(P, focus, seen, close, anywhere) {
+  /** Finds P somewhere to be near the player, `close` or further off. Unless `anywhere`, nobody sees them arrive. It gives up at `until`. */
+  send(P, focus, seen, close, anywhere, until = Infinity) {
     const rng = this.dice, { leadX, leadZ } = this.was, street = this.along;
-    for (let tries = 0; tries < 12; tries++) {
+    for (let tries = 0; tries < 12 && performance.now() < until; tries++) {
       const r = close ? 6 + (CLOSE - 6) * (P.act === 'cross' ? 0.6 * rng() : rng() ** 0.9) : CLOSE + (LOST - 15 - CLOSE) * rng() ** 1.5, a = rng() * 6.2832;
       let x = focus.x + leadX + Math.sin(a) * r, z = focus.z + leadZ + Math.cos(a) * r, into = 0;
       if (close && street.any && rng() < 0.85) { // on the pavements the player looks along, or about to turn into them
@@ -2603,7 +2604,7 @@ export class Crowd {
         const { PITCH, HALF } = this.o, junction = (v) => -HALF + Math.round((v + HALF) / PITCH) * PITCH;
         x = junction(focus.x) + (rng() - 0.5) * 76; z = junction(focus.z) + (rng() - 0.5) * 76;
       }
-      const spot = P.act === 'cross' ? this.crossing(P, x, z) : this.path(P, x, z);
+      const spot = P.act === 'cross' ? this.crossing(P, x, z) : this.path(P, x, z, until);
       if (!spot) continue;
       let px = spot.line, pz = spot.at;
       if (spot.axis === 'x') { px = spot.at; pz = spot.line; }
@@ -2700,7 +2701,7 @@ export class Crowd {
     }
     was.x = focus.x; was.z = focus.z; was.low = low;
     if (!low) return;
-    if (anew) { was.settle = SETTLE; this.drawn.length = 0; }
+    if (anew) { was.settle = SETTLE; was.more = 2 * SETTLE; this.drawn.length = 0; }
     const anywhere = was.settle > 0;
     if (anywhere) was.settle--;
     else if (this.frame % 3) return; // soon enough
@@ -2723,14 +2724,16 @@ export class Crowd {
     }
     const most = MOST * this.room, short = () => near < most;
     let calls = anew ? 160 : anywhere ? 50 : 10;
+    const until = jump ? Infinity : performance.now() + (anywhere ? HURRY : USHER); // a leap is a pause in any case
     // seen from a roof, the crossings come first
     const over = this.over ??= this.strollers.filter((P) => P.act === 'cross').slice(0, 48);
     for (const P of focus.y < EAVES ? this.strollers : [...over, ...this.strollers]) {
       if (out >= this.room || calls <= 0) break;
+      if (performance.now() >= until) { if (anywhere && was.more-- > 0) was.settle++; break; } // and on with it in the next frame
       if (!P.idle || P.rest > this.t) continue;
       calls--;
       const close = short();
-      if (this.send(P, focus, seen, close, anywhere) || (close && this.send(P, focus, seen, false, anywhere))) { out++; if (close) near++; }
+      if (this.send(P, focus, seen, close, anywhere, until) || (close && this.send(P, focus, seen, false, anywhere, until))) { out++; if (close) near++; }
       else P.rest = this.t + 0.5 + this.dice(); // no use trying again at once
     }
     // more than there is room for, or too few of them where the player is
@@ -2738,7 +2741,7 @@ export class Crowd {
       const P = astray.splice(Math.floor(this.dice() * astray.length), 1)[0], d = Math.hypot(P.atX - focus.x, P.atZ - focus.z);
       if (!(seen && !seen(P.atX, 0, P.atZ)) && !this.screened(this.camera?.position || focus, P.atX, P.atZ)) continue;
       if (out > this.room) { P.idle = true; out--; }
-      else if (Math.hypot(was.leadX, was.leadZ) < 45 && this.send(P, focus, seen, true, false)) near++;
+      else if (Math.hypot(was.leadX, was.leadZ) < 45 && this.send(P, focus, seen, true, false, until)) near++;
     }
   }
 

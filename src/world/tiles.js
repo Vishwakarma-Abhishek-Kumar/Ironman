@@ -39,9 +39,10 @@ export class Tiled {
         return { mesh, from: level.from || 0, to: level.to ?? Infinity };
       });
       for (const m of meshes) if (m.join) m.join.parts.push(m);
-      this.tiles.push({ x: (i + 0.5) * size, z: (j + 0.5) * size, half: size / 2, meshes, seen: Infinity, hid: false, box: null, list });
+      const box = new THREE.Box3(), placed = list.map((it) => it.matrix); // now: in flight it would hold up a frame
+      for (const l of levels) boundsOf(l.geometry, placed, box);
+      this.tiles.push({ x: (i + 0.5) * size, z: (j + 0.5) * size, half: size / 2, meshes, seen: Infinity, hid: false, box });
     }
-    this.shapes = levels.map((l) => l.geometry);
     this.casts = levels.some((l) => l.shadow);
     // scenery never moves: placed once here, and left out when three.js looks for what has, every frame
     this.group.updateWorldMatrix(true, true);
@@ -80,7 +81,6 @@ export class Tiled {
   conceal(hides) {
     for (const t of this.tiles) {
       if (!t.meshes.some((m) => m.mesh && m.on)) { t.hid = false; continue; } // judged once there is something to see
-      if (!t.box) { t.box = new THREE.Box3(); for (const g of this.shapes) boundsOf(g, t.list.map((it) => it.matrix), t.box); t.list = null; }
       const hid = hides(t.box, this.casts);
       if (hid === t.hid) continue;
       t.hid = hid;

@@ -15,6 +15,8 @@ import './sky.js'; // its haze has to be in three's shaders before what is added
  * and `material.boxes = true` if it is only worn by boxes one metre wide, scaled: their edges are rounded.
  */
 export const ULTRA = { on: false };
+/** Low: every surface but lacquer and skin is lit the simple way, see the end of this file. */
+export const PLAIN = { on: false };
 
 /** Shared by every material: three copies a shader's uniforms for each, so these hand back themselves. */
 const shared = (value) => { value.clone = () => value; return value; };
@@ -37,8 +39,12 @@ Object.defineProperty(THREE.MeshStandardMaterial.prototype, 'defines', {
   get() {
     const d = this._defines;
     if (d) {
-      delete d.ULTRA; delete d.ULTRA_BOXES;
+      delete d.ULTRA; delete d.ULTRA_BOXES; delete d.PLAIN; delete d.PLAIN_GLOSS;
       if (ULTRA.on) { d.ULTRA = kindOf(this); if (this.boxes) d.ULTRA_BOXES = 1; }
+      if (PLAIN.on && !this.isMeshPhysicalMaterial) { // the suit and lacquer keep their shine
+        d.PLAIN = 1;
+        if (this.glossy || this.metalness > 0.3 || this.roughness < 0.45) d.PLAIN_GLOSS = 1;
+      }
     }
     return d;
   },
@@ -52,6 +58,16 @@ export function setUltra(on) {
   if (ULTRA.on === on) return;
   ULTRA.on = on;
   if (on && micro.image.width === 1) paintMicro();
+  renew();
+}
+
+export function setPlain(on) {
+  if (PLAIN.on === on) return;
+  PLAIN.on = on;
+  renew();
+}
+
+function renew() {
   for (const ref of made) { const m = ref.deref(); if (m) m.needsUpdate = true; else made.delete(ref); }
 }
 
@@ -274,3 +290,42 @@ C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace(PCF, (old) => /* g
 #else
   ${old}
 #endif`);
+
+// ---- Low: plain light ----
+// The sun, the lamps and the sky fall on everything as plain diffuse light, with no highlight worked out: that
+// is much of what a pixel costs. Glass and metal (`material.glossy`, or by their roughness) also mirror the sky,
+// by a short formula (Karis, "Physically Based Shading on Mobile") in place of a look into a table.
+const LIT = 'const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight';
+add('lights_physical_pars_fragment', /* glsl */`
+#ifdef PLAIN
+void RE_Direct_Plain( const in IncidentLight directLight, ${LIT} ) {
+  reflectedLight.directDiffuse += saturate(dot(geometryNormal, directLight.direction)) * 0.96 * RECIPROCAL_PI * directLight.color * material.diffuseContribution;
+}
+void RE_IndirectDiffuse_Plain( const in vec3 irradiance, ${LIT} ) {
+  #ifdef PLAIN_GLOSS
+    reflectedLight.indirectDiffuse += irradiance * RECIPROCAL_PI * material.diffuseContribution * 0.95;
+  #else
+    reflectedLight.indirectDiffuse += irradiance * RECIPROCAL_PI * (material.diffuseContribution * 0.95 + 0.04); // and the little a dull surface throws back
+  #endif
+}
+void RE_IndirectSpecular_Plain( const in vec3 radiance, const in vec3 clearcoatRadiance, ${LIT} ) {
+  #ifdef PLAIN_GLOSS
+    vec4 r = material.roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a = min(r.x * r.x, exp2(-9.28 * saturate(dot(geometryNormal, geometryViewDir)))) * r.x + r.y;
+    reflectedLight.indirectSpecular += radiance * (material.specularColorBlended * (r.z - 1.04 * a) + r.w + 1.04 * a);
+  #endif
+}
+#undef RE_Direct
+#undef RE_IndirectDiffuse
+#undef RE_IndirectSpecular
+#define RE_Direct RE_Direct_Plain
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Plain
+#define RE_IndirectSpecular RE_IndirectSpecular_Plain
+#endif`);
+const swap = (name, from, to) => {
+  if (!C[name].includes(from)) console.warn(`Low: ${name} of three.js has changed, so it stays as it was`);
+  C[name] = C[name].replace(from, to);
+};
+swap('lights_fragment_begin', '#ifdef STANDARD', '#if defined( STANDARD ) && ! defined( PLAIN )');
+swap('lights_fragment_maps', '#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )', '#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && ( ! defined( PLAIN ) || defined( PLAIN_GLOSS ) )');
+C.normal_fragment_maps = `#ifndef PLAIN\n${C.normal_fragment_maps}\n#endif`; // no grain in the light

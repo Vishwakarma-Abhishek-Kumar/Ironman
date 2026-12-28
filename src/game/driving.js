@@ -19,6 +19,7 @@ const HURTS = 2.5;         // m/s from which someone is knocked down rather than
 const THROWN = 8.5;        // m/s into something that pitches a rider over the bars
 const FUSE = 4.2;          // seconds alight before it goes up
 const NAMES = { car: 'CAR', van: 'VAN', scooter: 'SCOOTER', motorbike: 'MOTORBIKE' };
+const STOLEN = new Set(['traffic', 'rider']); // taken from under whoever was driving it (see Garage.nearest)
 const TITLES = { 0: 'Saloon', 1: 'SUV', 2: 'Van', 3: 'Hatchback', scooter: 'Scooter', motorbike: 'Motorbike' };
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _at = new THREE.Vector3(), _way = new THREE.Vector3();
@@ -92,8 +93,8 @@ export class Driving {
     if (this.phase || this.game.net.caught) return null;
     const found = this.garage.nearest(P.pos, REACH + P.def.build.scale * 0.4);
     if (!found) return null;
-    const giant = P.def.build.scale > 1.2;
-    return { kind: 'drive', found, d: found.d, giant, label: giant ? `This suit is too big for the ${found.name}` : `${found.name === 'car' || found.name === 'van' ? 'Drive' : 'Ride'} the ${found.name}` };
+    const giant = P.def.build.scale > 1.2, four = found.name === 'car' || found.name === 'van';
+    return { kind: 'drive', found, d: found.d, giant, label: giant ? `This suit is too big for the ${found.name}` : `${STOLEN.has(found.source) ? 'Steal' : four ? 'Drive' : 'Ride'} the ${found.name}` };
   }
 
   enter(found) {
@@ -101,6 +102,7 @@ export class Driving {
     if (P.def.build.scale > 1.2) { G.flashSub(`TOO BIG FOR THE ${NAMES[found.name]}`); return; }
     const taken = this.garage.take(found);
     if (!taken) return;
+    if (STOLEN.has(found.source)) G.shield.offence(1, 'stolen');
     const { body, kind, x, y, z, yaw, harm = 0 } = taken;
     this.body = body;
     if (!body.root.parent) G.scene.add(body.root);
@@ -172,7 +174,7 @@ export class Driving {
     const P = this.game.player;
     if (!P.alive) { this.abandon(); this.phase = null; return; }
     if (this.phase === 'thrown') return;
-    if (this.phase === 'drive' && input.hit('KeyY')) { input.pressed.delete('KeyY'); this.leave(); }
+    if (this.phase === 'drive' && input.hit('KeyF')) { input.pressed.delete('KeyF'); this.leave(); }
     this.read(input);
   }
 

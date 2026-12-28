@@ -11,7 +11,7 @@ const SIDE_VIEW = 1.15; // camera yaw from where the suit faces: from its right 
 const SIT_REACH = 1.9, HELLO_REACH = 2.6, SHOP_REACH = 2.8;
 const COUNTERS = { stall: 2.6, kiosk: 2.9, cart: 2.3 };
 const GREET = new Set(['walk', 'shop', 'dog', 'jog', 'chat', 'queue', 'buy', 'vendor']);
-const QUIET_KEYS = new Set(['KeyY', 'KeyM', 'KeyN', 'KeyO', 'KeyH', 'KeyP', 'F3', 'Escape', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']);
+const QUIET_KEYS = new Set(['KeyE', 'KeyM', 'KeyN', 'KeyO', 'KeyH', 'KeyP', 'F3', 'Escape', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']);
 const HELLOS = ["Namaste! It's really you!", 'One selfie, please?', 'My daughter loves your armor.', 'Saw you fly past the metro this morning!',
   'Thanks for keeping us safe.', 'Is that real gold?', 'Wait until my cousins see this.', 'Come, have some chai with us!'];
 
@@ -90,7 +90,9 @@ export class Errands {
       const stick = Math.abs(input.t.mx) + Math.abs(input.t.my) > 0.3;
       if (stick || input.fire || [...input.pressed].some((k) => !QUIET_KEYS.has(k))) this.end();
     }
-    if (input.hit('KeyY')) { input.pressed.delete('KeyY'); this.press(); }
+    // both keys do other things as well: they only count here when there is something to use, or to drive
+    const key = this.target?.kind === 'drive' ? 'KeyF' : 'KeyE';
+    if (input.hit(key) && (this.act || (this.target && this.usable()))) { input.pressed.delete(key); this.press(); }
   }
 
   press() {
@@ -125,7 +127,7 @@ export class Errands {
     const rows = T.goods.map((g, i) => `<button type="button" data-i="${i}"><kbd>${i + 1}</kbd><span>${g[0]}</span><em>${describe(g[3])}</em></button>`).join('');
     const wide = T.goods.length > 4; // a long list stands in two columns
     this.el.menu.classList.toggle('wide', wide);
-    this.el.menu.innerHTML = `<b>${T.name}</b>${wide ? `<div class="cols">${rows}</div>` : rows}<small>${this.game.input.isTouch ? 'Tap here to leave' : 'Y to leave'}</small>`;
+    this.el.menu.innerHTML = `<b>${T.name}</b>${wide ? `<div class="cols">${rows}</div>` : rows}<small>${this.game.input.isTouch ? 'Tap here to leave' : 'E to leave'}</small>`;
     this.el.menu.hidden = false;
     this.say(T.at, T.hello, 3);
     this.look(T.face + SIDE_VIEW);
@@ -331,7 +333,10 @@ export class Errands {
     const P = this.game.player;
     this.target = !this.act && !this.rise && this.usable() && P.speed < 4 ? this.nearest() : null;
     this.el.prompt.hidden = !this.target;
-    if (this.target && this.el.text.textContent !== this.target.label) this.el.text.textContent = this.target.label;
+    if (this.target && this.el.text.textContent !== this.target.label) {
+      this.el.text.textContent = this.target.label;
+      this.el.prompt.firstChild.textContent = this.target.kind === 'drive' ? 'F' : 'E';
+    }
   }
 
   nearest() {

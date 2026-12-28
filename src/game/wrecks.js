@@ -28,7 +28,7 @@ const _m = new THREE.Matrix4(), _n = new THREE.Matrix4();
 const _c = new THREE.Color();
 const ONE = new THREE.Vector3(1, 1, 1);
 const NONE = [];
-const yawOf = (c) => (c.axis === 'z' ? (c.dir > 0 ? 0 : Math.PI) : (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2));
+export const yawOf = (c) => (c.axis === 'z' ? (c.dir > 0 ? 0 : Math.PI) : (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2));
 
 /** One vehicle still in one piece, whichever list it is kept in. Also what a missile can be sent after. */
 class Vehicle {

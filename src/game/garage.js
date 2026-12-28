@@ -3,7 +3,7 @@ import { carKit, CARS } from '../world/vehicles.js';
 import { Bodywork, ROWS, SCOOTER_KIND, BIKE_KIND } from '../world/driven.js';
 import { SCOOTER, MOTORBIKE } from '../world/wreckage.js';
 import { LEAN, within } from '../world/lean.js';
-import { TOUGH, SCOOTER_TOUGH } from './wrecks.js';
+import { TOUGH, SCOOTER_TOUGH, yawOf } from './wrecks.js';
 
 // The vehicles he can take: which one is in reach, taking it off the street in exactly its place, and
 // those he has left standing about, which can be got into again, shot and blown up.
@@ -65,11 +65,14 @@ export class Garage {
   // ------------------------------------------------------------ in reach
   /** The nearest vehicle he could take within `reach` metres of its side, or null. Always the same object: use it at once. */
   nearest(pos, reach = 3) {
-    const { parked, outskirts } = this.game.city, far = reach + 3.2;
+    const { parked, outskirts, traffic, people } = this.game.city, far = reach + 3.2;
     this.best = Infinity;
     for (const c of parked.shown) if (Math.abs(c.x - pos.x) < far && Math.abs(c.z - pos.z) < far) this.offer('parked', c, pos, reach);
     for (const c of outskirts.parked) if (Math.abs(c.x - pos.x) < far && Math.abs(c.z - pos.z) < far) this.offer('outer', c, pos, reach);
     for (const c of this.left) if (Math.abs(c.x - pos.x) < far && Math.abs(c.z - pos.z) < far) this.offer('left', c, pos, reach);
+    // and those with somebody at the wheel or in the saddle
+    for (const c of traffic.shown) if (Math.abs(c.x - pos.x) < far && Math.abs(c.z - pos.z) < far) this.offer('traffic', c, pos, reach);
+    for (const r of people.life.riders) if (!r.down && !r.idle && !r.doomed && !r.bike && Math.abs(r.x - pos.x) < far && Math.abs(r.z - pos.z) < far) this.weigh('rider', r, 0, SCOOTER, r.x, r.z, yawOf(r), _c.set(r.paint), pos, reach);
     if (this.best === Infinity) return null;
     this.beside(pos);
     return this.found;
@@ -87,7 +90,7 @@ export class Garage {
   }
 
   weigh(source, ref, index, type, x, z, yaw, color, pos, reach) {
-    const { hw, hl, h } = sizeOf(type), feet = pos.y - 1 - ref.y;
+    const { hw, hl, h } = sizeOf(type), y = ref.y ?? (ref.floor || 0), feet = pos.y - 1 - y;
     if (feet < -1.6 || feet > h + 1) return;
     const dx = pos.x - x, dz = pos.z - z, c = Math.cos(yaw), s = Math.sin(yaw);
     const d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - hw), Math.max(0, Math.abs(dx * s + dz * c) - hl));
@@ -96,7 +99,7 @@ export class Garage {
     this.best = score;
     const f = this.found;
     f.kind = kindOf(type); f.type = type; f.name = nameOf(type); f.source = source; f.ref = ref; f.index = index;
-    f.x = x; f.y = ref.y; f.z = z; f.yaw = yaw; f.d = d;
+    f.x = x; f.y = y; f.z = z; f.yaw = yaw; f.d = d;
     f.color.copy(color);
   }
 
@@ -120,7 +123,7 @@ export class Garage {
   /** Off the street and into his hands: the item that stands for it from now on, or null if it can no longer be had. */
   take(found) {
     const { city, wrecks } = this.game, { ref, source, index } = found || {};
-    if (this.driven || !ref || ref.doomed || ref.gone || ref.hidden) return null;
+    if (this.driven || !ref || ref.doomed || ref.gone || ref.hidden || ref.down) return null;
     let item;
     if (source === 'left') {
       item = ref;
@@ -128,6 +131,10 @@ export class Garage {
       this.show(item, 'full');
       delete item.body.root.updateMatrixWorld;
       this.measure(item, false);
+    } else if (source === 'rider') {
+      item = this.make(SCOOTER, ref.x, ref.floor || 0, ref.z, yawOf(ref), _c.set(ref.paint), 0);
+      city.people.fell(ref, this.game.player.pos); // off he goes, and up again in a while on another
+      ref.down.bare = true;
     } else {
       const row = ROWS[ref.type], share = (ref.harm || 0) / TOUGH;
       if (row) row.list.forEach(([z, yaw, hex], i) => {

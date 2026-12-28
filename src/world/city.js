@@ -862,7 +862,7 @@ export class City {
     setLean(on);
     for (const t of [this.trees, ...this.lampTiles, ...this.architecture, this.bandstands, this.hedges, this.strips, this.posts, ...this.people.tiles]) t.refresh();
     this.distant.refresh();
-    this.outskirts.drawn.x = this.hawkers.last.x = 1e9;
+    this.outskirts.drawn.x = this.hawkers.last.x = this.metro.at = 1e9;
     this.parked.refresh();
     this.people.resettle();
     if (focus) this.update(0, this.t, focus); // so that it shows even while paused
@@ -880,7 +880,7 @@ export class City {
     this.glided = 0;
     EASE.far = Math.abs(to - EASE.far) <= go ? to : EASE.far + Math.sign(to - EASE.far) * go;
     this.parked.refresh();
-    this.outskirts.drawn.x = this.hawkers.last.x = 1e9;
+    this.outskirts.drawn.x = this.hawkers.last.x = this.metro.at = 1e9;
   }
 
   setNight(n) { this.uniforms.uNight.value = n; }

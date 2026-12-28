@@ -21,7 +21,7 @@ import { StreetSound } from './streetSound.js';
 import { createFinish } from '../world/finish.js';
 import { createShade } from '../world/shade.js';
 import { createRush } from '../world/rush.js';
-import { setUltra } from '../world/ultra.js';
+import { setUltra, setPlain } from '../world/ultra.js';
 import { Mirror } from '../world/mirror.js';
 import { SIGHT } from '../world/sight.js';
 import { photographTrees } from '../world/vegetation.js';
@@ -49,7 +49,7 @@ export class Game {
     this.input = input;
     // what Player.update sees while a move has the suit: the look still works, the movement keys do not
     this.still = Object.create(input, {
-      forward: { value: 0 }, strafe: { value: 0 }, vertical: { value: 0 }, boost: { value: false },
+      forward: { value: 0 }, strafe: { value: 0 }, vertical: { value: 0 }, boost: { value: false }, jump: { value: false }, fly: { value: false },
       rollLeft: { value: false }, rollRight: { value: false }, takeLook: { value: () => input.takeLook() },
     });
     this.settings = settings;
@@ -149,6 +149,7 @@ export class Game {
     this.city?.setLean?.(q === 'low', this.player?.pos);
     const ultra = q === 'ultra', map = ultra ? 2048 : q === 'high' ? 1536 : 1024;
     setUltra(ultra);
+    setPlain(q === 'low');
     if (ultra && this.city) this.mirror ||= new Mirror(this);
     this.mirror?.tag(ultra); // setLean has just put the layers back
     this.sun.shadow.mapSize.set(map, map);
@@ -182,11 +183,11 @@ export class Game {
   }
 
   /**
-   * Stages the opening scene behind the loading bar and draws it once. Without this the first
+   * Stages the opening scene behind the loading bar, for warmUp to draw once. Without this the first
    * frame after Launch has to build the shaders for shadows, crowds, traffic, street props,
    * drones and effects itself, and the page freezes while it does.
    */
-  async warmUp() {
+  async stage() {
     this.start('free', 'veteran', this.player.def);
     await this.city.street?.ready;
     const ahead = (x, y, z) => this.player.pos.clone().add(new THREE.Vector3(x, y, z));
@@ -200,8 +201,27 @@ export class Game {
     (this.rush ||= createRush(this.renderer)).render(this.camera, null, /high|ultra/.test(this.settings.quality) ? 7 : 4);
     this.city.waves.prime(this.renderer, this.player.pos);
     this.update(1 / 30);
-    await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
-    this.renderer.render(this.scene, this.camera); // shadow shaders and uploads only happen on a real draw
+  }
+
+  /** Builds the shaders of what stage() has set out. The graphics card may take half a minute the first time: the menu is open meanwhile. */
+  async warmUp() {
+    const { renderer, scene, camera } = this, breath = () => new Promise((r) => setTimeout(r, 16)), seen = new Set();
+    // handed over one by one: all at once, nothing on the page would move until the card had been through them
+    const meshes = [];
+    scene.traverse((o) => { if (o.material && !o.children.length && !seen.has(o.material)) { seen.add(o.material); meshes.push(o); } });
+    for (const mesh of meshes) {
+      const had = renderer.info.programs.length;
+      renderer.compile(mesh, camera, scene);
+      if (renderer.info.programs.length > had) await breath();
+    }
+    await renderer.compileAsync(scene, camera).catch(() => {}); // what is left, and until all are there
+    // the first look into each holds the page up for a moment: all of them in one go would be seconds
+    for (const program of [...renderer.info.programs]) {
+      const from = performance.now();
+      program.getUniforms(); program.getAttributes();
+      if (performance.now() - from > 4) await breath();
+    }
+    renderer.render(scene, camera); // shadow shaders and uploads only happen on a real draw
     this.finishFrame(); // and the glow builds its own shaders now rather than on the first frame of play
     this.stop();
   }
@@ -348,8 +368,8 @@ export class Game {
     this.city.conceal(SIGHT.eye, P.pos, this.sunDir, SHADOW_HALF, this.settings.quality === 'ultra');
     this.city.waves.update(dt, { player: P, camera: this.camera, city: this.city, renderer: this.renderer, rain: this.settings.weather === 'rain' });
     this.fx.update(dt);
-    // a struggling device draws the suit with fewer triangles while the camera is some way off
-    P.model?.light?.(this.city.far < 0.9 && this.camera.position.distanceTo(P.pos) > 2.8 * P.def.build.scale);
+    // Low, and a struggling device on any setting, draws the suit with fewer triangles while the camera is some way off
+    P.model?.light?.((this.settings.quality === 'low' || this.city.far < 0.9) && this.camera.position.distanceTo(P.pos) > 2.8 * P.def.build.scale);
     this.rain.update(dt, this.camera);
     this.sky.follow(this.camera);
     // keep the shadow frustum on the player

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { matrix } from './districts.js';
+import { LEAN } from './lean.js';
 import { tint, box, merge, along, mirrored } from './pieces.js';
 import { RAIL, CAR, carriage, plainCarriage, trainSigns, insideMaterial, steelMaterial } from './train.js';
 
@@ -280,7 +281,7 @@ export class Metro {
     const span = Math.round((z - FIRST) / SPAN);
     if (span === this.at) return;
     this.at = span;
-    const reach = Math.ceil(FAR / SPAN), close = Math.floor(NEAR / SPAN);
+    const reach = Math.ceil(FAR / SPAN), close = Math.floor(NEAR * LEAN.reach / SPAN);
     let n = 0, f = 0, bare = 0, art = 0;
     for (let k = span - reach; k <= span + reach; k++) {
       const m = matrix(0, 0, FIRST + k * SPAN);
@@ -362,7 +363,7 @@ export class Metro {
         for (let i = 0; i < CARS; i++) {
           const z = middle + (i - (CARS - 1) / 2) * (CAR + GAP), end = i === 0 || i === CARS - 1;
           const m = matrix(x, 0, z, 1, 1, 1, end && i === 0 ? PI : 0);
-          const cars = end ? this.leads : this.mids, count = end ? lead : mid, off = Math.abs(z - focus.z) > DETAIL || count[0] === cars[0][0].instanceMatrix.count ? 1 : 0;
+          const cars = end ? this.leads : this.mids, count = end ? lead : mid, off = Math.abs(z - focus.z) > DETAIL * LEAN.reach || count[0] === cars[0][0].instanceMatrix.count ? 1 : 0;
           for (const mesh of cars[off]) mesh.setMatrixAt(count[off], m);
           count[off]++;
           if (end) { // white lamps in front, red behind

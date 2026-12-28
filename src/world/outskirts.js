@@ -19,6 +19,7 @@ const RADIUS = 2200;        // chunks closer than this exist; the fog hides the 
 const DETAIL = 500;         // rooftop plant and shopfronts appear within this distance
 const TRIM = 900;           // and parapets within this one
 const PER_FRAME = 1;        // new chunks per frame, so flying never stalls
+const SLICE = 2;            // and milliseconds spent on one: the rest of it waits for the next frame
 const SPECKS = 300;         // beyond this a street tree is a flat picture
 const WOOD_NEAR = 600;      // full woods within this distance, a few broad crowns beyond
 const ROOFS = 1300;         // houses on the hills
@@ -508,6 +509,7 @@ function roofedBox() {
  */
 function farWalls(base) {
   const mat = base.clone();
+  mat.glossy = mat.late = true;
   mat.onBeforeCompile = (shader, renderer) => {
     base.onBeforeCompile(shader, renderer);
     shader.vertexShader = `attribute float aRoof;
@@ -795,7 +797,7 @@ function fieldMaterial(half) {
 }
 
 /** Woods all over one placed hill, and on two sides of its lower half lanes of houses climbing up. */
-function clothe(rng, shape, hill, clear, woods, woodsFar, roofs, houses) {
+function* clothe(rng, shape, hill, clear, woods, woodsFar, roofs, houses) {
   const { r, depth, yaw, h: high } = hill, v = new THREE.Vector3(), mark = (shape.elements[12] + shape.elements[14]) * 0.013; // as hillMaterial reads it
   const village = (a) => Math.sin(a * 2 + mark) > 0.15;
   const paints = [[1, 1, 1], [0.92, 0.95, 1], [1, 0.96, 0.88], [0.82, 0.8, 0.79]].map((c) => new THREE.Color(...c));
@@ -810,6 +812,7 @@ function clothe(rng, shape, hill, clear, woods, woodsFar, roofs, houses) {
   };
 
   for (let k = 0; k < 3; k++) {
+    yield; // as in Outskirts.make
     const step = 11.5 / (r * TIERS[k][0]);
     for (let a = 0; a < Math.PI * 2; a += step) {
       if (!village(a) || rng() < (k === 2 ? 0.55 : 0.2)) continue;
@@ -843,6 +846,7 @@ function clothe(rng, shape, hill, clear, woods, woodsFar, roofs, houses) {
   const count = Math.round(200 + r * 3.5);
   let dice = [];
   for (let n = 0; n < count * 2; n++) {
+    if (n % 100 === 0) yield;
     dice = n % 2 ? dice.map((d) => (d + 0.618) % 1) : [rng(), rng(), rng(), rng(), rng()]; // each throw plants two, far apart
     const a = dice[0] * Math.PI * 2, radius = 0.97 * Math.pow(dice[1], 0.6), big = dice[2];
     const spin = dice[3] * 6, low = 0.75 + dice[4] * 0.5;
@@ -1039,12 +1043,12 @@ export class Outskirts {
     return mesh;
   }
 
-  make(ci, cj) {
+  /** Builds a chunk a piece at a time: each `yield` is a place where the rest may wait. It is seen once it is whole. */
+  *make(ci, cj) {
     const o = this.o, size = this.size;
     const x0 = -o.half + ci * size, z0 = -o.half + cj * size;
     const chunk = { group: new THREE.Group(), boxes: [] };
     if (o.skip(x0, z0, size)) return chunk;
-    o.group.add(chunk.group);
 
     const add = (geo) => {
       const mesh = new THREE.Mesh(geo, o.groundMat);
@@ -1076,6 +1080,7 @@ export class Outskirts {
     const across = x0 - this.shore.x, coast = across >= 0 && across < size * 3;
 
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      yield;
       const cx = x0 + o.pitch * (i + 0.5), cz = z0 + o.pitch * (j + 0.5);
       if (!open(cx, cz)) continue;
       const inner = o.block - 8;
@@ -1147,12 +1152,14 @@ export class Outskirts {
         return box;
       };
       for (const [ground, shape] of grounds) {
+        yield;
         const { x, z, r, depth, h, yaw } = ground, other = grounds.find((g) => g[0] !== ground)?.[0], houses = [];
         const holy = h > 40 && !(other?.h > h) ? THREE.MathUtils.clamp(Math.min(r, depth) / 95, 0.8, 1.3) : 0; // the size of the shrine on the higher of the two
         // nothing stands where the shrine does, or inside the other hill
-        clothe(rng, shape, ground, (px, y, pz, by = 0) => Math.hypot(px - x, pz - z) > (holy && 11 * holy + by) && !(other?.top(px, pz) > y), woods, woodsFar, roofs, houses);
+        yield* clothe(rng, shape, ground, (px, y, pz, by = 0) => Math.hypot(px - x, pz - z) > (holy && 11 * holy + by) && !(other?.top(px, pz) > y), woods, woodsFar, roofs, houses);
         shaped(ground, 0).hill = ground;
         for (const house of houses) shaped(house, house.y);
+        yield;
         for (; planted < woods.length; planted++) { const bush = new Bush(this.geo.wood, woods[planted][0]); shaped(bush, bush.y); }
         if (!holy) continue;
         const top = ground.top(x, z), shrine = new Shrine(x, top, z, holy, yaw);
@@ -1166,6 +1173,7 @@ export class Outskirts {
       });
       const built = [];
       for (const [cx, cz] of homes) {
+        yield;
         const [nx, nz] = EDGES[Math.floor(dice() * 4)];
         for (const t of [-27, 0, 27]) {
           const along = t + (dice() - 0.5) * 6, w = 8.5 + dice() * 2.5, d = 8.5 + dice() * 2.5, h = 8.6 + dice() * 4, coat = COMMON[Math.floor(dice() * COMMON.length)];
@@ -1183,6 +1191,7 @@ export class Outskirts {
     chunk.group.add(chunk.detail, chunk.trim);
     chunk.spots = sink.fronts.map((f) => this.city.spots.front(f));
     for (const [name, items] of Object.entries(sink.parts)) {
+      yield;
       const part = o.kit[name];
       const into = part.to && part.to < 900 ? { group: chunk.detail } : /cap|fin|mast/i.test(name) ? { group: chunk.trim } : chunk;
       const wall = name === 'body' || name === 'round' || name === 'octagon';
@@ -1190,6 +1199,7 @@ export class Outskirts {
       // low houses have their roofs already; other blocks get theirs when the parapets go
       if (name === 'body' && kind !== 'old' && kind !== 'country') chunk.blocks = { mesh, near: part.geometry };
     }
+    yield;
     // leaves and trunks near by, a simple shape further off
     chunk.solids = trees.flatMap(([x, z, s]) => this.city.solids.tree(x, z, s));
     const kit = treeKit();
@@ -1206,6 +1216,7 @@ export class Outskirts {
       this.instances({ group: chunk.lumps }, sp.far, kit.farMat, placed);
       this.instances({ group: chunk.specks }, sp.card.geometry, sp.card.material, placed);
     });
+    yield;
     const land = this.instances(chunk, this.geo.hill, this.mat.hill, hills);
     if (land) land.receiveShadow = true; // his own, when he stands there
     chunk.woodNear = new THREE.Group();
@@ -1221,6 +1232,7 @@ export class Outskirts {
     chunk.shrines = shrines;
     const lawn = this.instances(chunk, this.geo.field, this.mat.field, fields);
     if (lawn) lawn.receiveShadow = true;
+    o.group.add(chunk.group);
     return chunk;
   }
 
@@ -1326,24 +1338,30 @@ export class Outskirts {
   }
 
   /** Refills the pools with whatever is close enough to be worth drawing. */
-  dress(focus) {
+  dress(focus, all = false) {
     const pools = this.pools, high = (focus.y || 0) ** 2, reach = Math.max(...Object.values(SEE)) * LEAN.reach, near = seeing();
     const wires = this.wires.geometry.attributes.position, xyz = wires.array;
     let v = 0;
-    const all = Object.values(pools).flat().filter(Boolean);
-    for (const p of all) p.mesh.count = 0;
+    const every = Object.values(pools).flat().filter(Boolean);
+    for (const p of every) p.mesh.count = 0;
     this.close.begin();
     this.near.length = this.parked.length = 0;
     const flat = (it) => (it.x - focus.x) ** 2 + (it.z - focus.z) ** 2;
     const bump = (it, d) => { if (d < BUMP * BUMP) this.near.push(it.solid); };
 
     const lit = []; // chunks whose lamps burn
+    let made = false;
     for (const chunk of this.chunks.values()) {
       if (!chunk.kind) continue;
       const dx = Math.max(0, Math.abs(focus.x - (-this.o.half + (chunk.ci + 0.5) * this.size)) - this.size / 2);
       const dz = Math.max(0, Math.abs(focus.z - (-this.o.half + (chunk.cj + 0.5) * this.size)) - this.size / 2);
       if (dx * dx + dz * dz + high >= reach * reach) continue;
-      const street = chunk.street ??= this.furnish(chunk);
+      if (!chunk.street) {
+        if (made && !all) { this.drawn.x = 1e9; continue; } // one a frame: the others in the next
+        made = true;
+        chunk.street = this.furnish(chunk);
+      }
+      const { street } = chunk;
       if (street.lamps.length) lit.push(chunk);
       for (const c of street.cars) {
         if (c.gone) continue;
@@ -1388,7 +1406,7 @@ export class Outskirts {
         }
       }
     }
-    for (const p of all) p.end();
+    for (const p of every) p.end();
     this.close.end();
     const key = lit.map((c) => `${c.ci},${c.cj}`).join(' ');
     if (key !== this.lit) {
@@ -1456,12 +1474,19 @@ export class Outskirts {
     for (let ci = at(focus.x) - reach; ci <= at(focus.x) + reach; ci++) {
       for (let cj = at(focus.z) - reach; cj <= at(focus.z) + reach; cj++) {
         const d = far(ci, cj);
-        if (d < RADIUS && !this.chunks.has(`${ci},${cj}`)) missing.push([d, ci, cj]);
+        if (d < RADIUS && !this.chunks.has(`${ci},${cj}`) && !(this.rising?.ci === ci && this.rising.cj === cj)) missing.push([d, ci, cj]);
       }
     }
     missing.sort((a, b) => a[0] - b[0]);
-    for (const [, ci, cj] of missing.slice(0, limit)) {
-      const chunk = this.make(ci, cj);
+    const until = limit === Infinity ? Infinity : performance.now() + SLICE;
+    for (let n = 0; n < limit && (this.rising || missing.length); n++) {
+      if (!this.rising) { const [, ci, cj] = missing.shift(); this.rising = { ci, cj, steps: this.make(ci, cj) }; }
+      const { ci, cj, steps } = this.rising;
+      let step;
+      do step = steps.next(); while (!step.done && performance.now() < until);
+      if (!step.done) break;
+      this.rising = null;
+      const chunk = step.value;
       chunk.ci = ci; chunk.cj = cj;
       this.chunks.set(`${ci},${cj}`, chunk);
       moved = true;
@@ -1478,7 +1503,7 @@ export class Outskirts {
     const last = this.drawn, y = focus.y || 0;
     if (Math.hypot(focus.x - last.x, y - last.y, focus.z - last.z) > 10 || last.turn !== SIGHT.turn) {
       this.drawn = { x: focus.x, y, z: focus.z, turn: SIGHT.turn };
-      this.dress(focus);
+      this.dress(focus, limit === Infinity);
     }
   }
 }

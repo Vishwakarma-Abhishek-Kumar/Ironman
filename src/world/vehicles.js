@@ -996,6 +996,7 @@ class Paint extends THREE.MeshPhysicalMaterial {
 /** Tyres and alloys in one material: dark vertex colours are rubber, bright ones chrome, or paint if they are warm. */
 function trimMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
+  m.glossy = true;
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n float chrome = step(0.2, vColor.g) * step(vColor.r, vColor.b * 1.2);\n roughnessFactor = mix(0.7, 0.24, chrome);')

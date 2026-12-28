@@ -23,9 +23,20 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.debug.checkShaderErrors = import.meta.env.DEV; // asking after each of some 140 shaders holds up the loading
+renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft is gone: three.js would change to this one at the first shadow, and build every shader again
+// three's own order, but for the painted walls (`material.late`): they cost the most to shade, so they go
+// last, when whatever stands before them is there already
+renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || !!a.material.late - !!b.material.late
+  || a.material.id - b.material.id || a.materialVariant - b.materialVariant || a.z - b.z || a.id - b.id);
 
-const settings = loadSettings();
+/** Graphics built into the processor, by the name the browser gives them. */
+function builtIn() {
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  return /Intel(?!.*\bArc\b)|Radeon(\(TM\))? (Vega \d+ )?Graphics|SwiftShader|Basic Render/i.test(name);
+}
+const settings = loadSettings(builtIn());
 let profile = loadProfile();
 const audio = new AudioSys();
 audio.setVolumes(settings.music, settings.sfx);
@@ -71,10 +82,12 @@ const PACE_KEY = 'skyforge.pace';
 const recall = () => { try { const [q, level] = JSON.parse(localStorage.getItem(PACE_KEY)); return q === settings.quality ? level : 0; } catch { return 0; } };
 const pace = new Pace(recall());
 let preparing = false; // nothing is drawn while new shaders are built
+let warming = null; // behind the menu, the shaders of the city: a promise until they are there
 function keepPace(seconds) {
   if (pace.frame(seconds)) applyPace(true);
 }
 function applyPace(keep) {
+  pace.hold = settings.quality === 'low';
   game.struggling = pace.fine < 1;
   game.city?.ease(pace.far);
   const max = maxPixelRatio(), min = settings.quality === 'low' ? max * 0.75 : max > 1 ? 1 : max * 0.8, next = min + (max - min) * pace.fine;
@@ -255,7 +268,7 @@ function equipSuit(def) {
 function goMenu() {
   state = 'menu';
   menuFrames = 0;
-  game.stop();
+  if (!warming) game.stop();
   input.enabled = false;
   input.exitLock();
   hud.clearOverlay();
@@ -326,7 +339,16 @@ function browseHangar(i) {
   showHangarSuit();
   audio.click();
 }
+/** Back to the loading bar if the shaders are not there yet, and on with `then` once they are. */
+function whenWarm(then) {
+  if (!warming) return true;
+  state = 'loading';
+  showScreen('loading');
+  warming.then(then);
+  return false;
+}
 function goHangar(def = currentSuit) {
+  if (!whenWarm(() => goHangar(def))) return;
   document.activeElement?.blur(); // so Enter means "equip", not "press the last button again"
   state = 'hangar';
   hangarIndex = SUITS.indexOf(def);
@@ -367,7 +389,9 @@ function launch() {
   closeModal('briefing');
   profile.lastDiff = selectedDiff; saveProfile(profile);
   audio.init();
+  if (!whenWarm(launch)) return;
   state = 'playing';
+  pace.steady = false; // it may only have been something else keeping the computer busy
   input.reset();
   input.enabled = true;
   showScreen('hud');
@@ -471,7 +495,8 @@ function bindSettings() {
     const was = settings.quality;
     settings.quality = e.target.value; saveSettings(settings);
     pace.reset(); applyPace(true);
-    if ((was === 'ultra') === (settings.quality === 'ultra')) { setupRenderer(); game.applyQuality(); return; }
+    const shaders = (q) => (q === 'ultra' || q === 'low' ? q : 'usual'); // Ultra and Low have their own
+    if (shaders(was) === shaders(settings.quality)) { setupRenderer(); game.applyQuality(); return; }
     e.target.disabled = true;
     await rebuild(settings.quality === 'ultra' ? 'PREPARING ULTRA · UP TO A MINUTE' : 'CHANGING GRAPHICS', () => { setupRenderer(); game.applyQuality(); });
     e.target.disabled = false;
@@ -533,7 +558,7 @@ function hangarKey(e) {
   if (e.code === 'ArrowLeft') browseHangar(hangarIndex - 1);
   else if (e.code === 'ArrowRight') browseHangar(hangarIndex + 1);
   else if (digit) browseHangar(+digit[1] - 1);
-  else if (e.code === 'KeyY') { hangar.playSuitUp(); audio.click(); }
+  else if (e.code === 'KeyE') { hangar.playSuitUp(); audio.click(); }
   else if (e.code === 'KeyG' || e.code === 'Escape') { goMenu(); audio.click(); }
   else if (e.code === 'Enter' && !e.target.closest?.('button')) {
     // a keypress never spends XP: unlocking stays a deliberate click
@@ -660,6 +685,7 @@ function perfReadout(seconds) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (preparing) { last = now; return; }
+  if (pace.steady && state === 'playing' && now - last < 26) return; // an even 30: every other turn of a 60 Hz screen
   const dt = Math.min(0.1, (now - last) / 1000);
   perfReadout(Math.max(0, (now - last) / 1000));
   if (state === 'playing') keepPace((now - last) / 1000); else pace.pause();
@@ -668,7 +694,7 @@ function frame(now) {
   if (inGame) {
     game.update(dt);
     game.render(null);
-  } else if (state === 'hangar' || (state === 'menu' && menuFrames++ < 120)) { // the landing page covers the showroom: a few frames get it ready, then it rests
+  } else if (state === 'hangar' || (state === 'menu' && !warming && menuFrames++ < 120)) { // the landing page covers the showroom: a few frames get it ready, then it rests
     hangar.active = true;
     hangar.update(dt);
     if (state === 'hangar') {
@@ -698,15 +724,14 @@ async function boot() {
     game.player.setSuit(currentSuit);
     await game.player.model.ready;
     progress(0.95, 'WARMING UP THE CITY');
-    await game.warmUp(); // so that Launch answers at once
+    await game.stage(); // so that Launch answers at once
   } catch (err) {
     console.error(err);
     text.textContent = 'FAILED TO START: WEBGL REQUIRED';
     return;
   }
-  progress(1, 'READY');
+  warming = game.warmUp().catch((err) => console.error(err)).then(() => { warming = null; });
   hangar.setSuit(currentSuit);
-  await new Promise((r) => setTimeout(r, 250));
   showKeys();
   goMenu();
   requestAnimationFrame(frame);

@@ -107,7 +107,7 @@ export class Maneuvers {
       P.shake += 0.3;
       this.game.audio.roll();
       this.sparks(14);
-    } else if (!P.grounded && !P.powerless) {
+    } else if (!P.grounded && !P.leap && !P.powerless) {
       this.cancel();
       this.off = true;
       this.fallV = Math.min(P.vel.y, 25);
@@ -197,7 +197,7 @@ export class Maneuvers {
 
   runBrake(dt, input, moving, released) {
     const P = this.game.player;
-    const can = !P.grounded && !this.off && !this.climb && !this.dash && !this.drift && !this.kneel && !P.powerless && !(P.rollT > 0) && !this.busy;
+    const can = !P.grounded && !this.off && !this.climb && !this.dash && !this.drift && !this.kneel && !P.powerless && !P.leap && !P.landing && !(P.rollT > 0) && !this.busy;
     // any new key hands control straight back
     if (!can || moving || input.pressed?.size) { this.braking = false; return; }
     if (released && this.noBrake <= 0 && P.speed > BRAKE_SPEED) {
