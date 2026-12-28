@@ -325,7 +325,8 @@ export function dayEnvironment(renderer) {
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(geometry, material));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const texture = pmrem.fromScene(scene).texture;
+  // as big as the ones made from the photographs: another size would have every shader in the city built again
+  const texture = pmrem.fromScene(scene, 0, 0.1, 100, { size: 512 }).texture;
   pmrem.dispose();
   geometry.dispose();
   material.dispose();

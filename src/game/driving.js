@@ -612,7 +612,7 @@ export class Driving {
     for (let i = this.loose.length - 1; i >= 0; i--) if (this.rollOn(this.loose[i], dt)) this.loose.splice(i, 1);
     this.garage.update(dt, G.player.pos);
     if (traffic.others) {
-      traffic.onHorn ??= (c) => G.audio.from(_at.set(c.x, 1, c.z), () => this.sound.once('hooter', 0.3), 40);
+      traffic.onHorn ??= (c) => G.audio.from(_at.set(c.x, 1, c.z), () => G.audio.hear(['horn0', 'horn1', 'horn2', 'horn3'], 0.4), 40);
       traffic.others.length = 0;
       for (const b of this.garage.boxes) traffic.others.push(b);
       if (this.ride) traffic.others.push(this.extent(this.ride, this.box));

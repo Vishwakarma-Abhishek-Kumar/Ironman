@@ -400,6 +400,7 @@ export class City {
     this.winMat = winMat;
     this.kit = makeKit(winMat);
     const sink = new Sink((x, z, w, d, y0, y1, slope) => opaque(this.addBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y0, y1, true, slope)), (...box) => this.addPart(...box));
+    this.awnings = sink.parts.awning = []; // where people wait out the rain
     const palette = [0xa9a7a2, 0x8b8781, 0xc2b8a3, 0x6e7178, 0xb59a7f, 0x8f9aa3, 0x585c63, 0x9c6f5a, 0x7d8791, 0xd0ccc2].map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
     const antennas = [];
@@ -692,7 +693,7 @@ export class City {
       stalls: (x, z) => stalls.get(`${x},${z}`) || [],
     });
     this.people = new Crowd(this.group, {
-      life, deck: deckAt, signal: (c, clock) => Math.min(this.traffic.signal(c, clock % 26), this.traffic.obstacle(c)),
+      life, awnings: this.awnings, deck: deckAt, signal: (c, clock) => Math.min(this.traffic.signal(c, clock % 26), this.traffic.obstacle(c)),
       N, PITCH, ROAD, HALF, parks: this.parks, trees: this.treeSpots,
       skip: (x, z) => isRiver(x) || (middle && Math.hypot(x - middle.x, z - middle.z) < 1),
       blocked: (x, z) => this.pointInside({ x, y: 0.9, z }) || this.waterAt(x, z, 0),

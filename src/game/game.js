@@ -343,6 +343,7 @@ export class Game {
 
     SIGHT.look(this.camera);
     this.city.people.camera = this.camera; // only the people in view are posed and drawn
+    this.city.people.wet = this.settings.weather === 'rain';
     this.city.update(dt, this.clock, this.player.pos);
     this.city.conceal(SIGHT.eye, P.pos, this.sunDir, SHADOW_HALF, this.settings.quality === 'ultra');
     this.city.waves.update(dt, { player: P, camera: this.camera, city: this.city, renderer: this.renderer, rain: this.settings.weather === 'rain' });

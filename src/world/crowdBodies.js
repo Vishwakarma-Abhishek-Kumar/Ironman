@@ -350,7 +350,7 @@ export class Bodies {
       const keep = 1 - A.w;
       hips.position.set(hips.position.x + (pose.shift - hips.position.x) * keep, hips.position.y + (0.955 - hips.position.y) * keep, 0);
       for (let k = 0; k < CLOTH; k++) bones[k].quaternion.slerp(A.target[k], keep);
-      if (A.items.phone.visible) for (const k of PHONE_ARM) bones[k].quaternion.copy(A.target[k]);
+      if (A.items.phone.visible || P.raised) for (const k of PHONE_ARM) bones[k].quaternion.copy(A.target[k]);
     } else {
       hips.position.set(pose.shift, 0.955, 0);
       for (let k = 0; k < CLOTH; k++) bones[k].quaternion.copy(A.target[k]);

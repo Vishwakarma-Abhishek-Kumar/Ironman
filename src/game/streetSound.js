@@ -1,12 +1,9 @@
-import { mulberry32 } from '../core/util.js';
-import { talk, scream, crowd, buffer } from '../core/voices.js';
 import { Speech } from '../core/speech.js';
 
 // What the city sounds like from where the suit is: people talking and shouting, trains, boats, birds,
 // water and rain. It looks at what is really there, so a voice always belongs to somebody.
 
 const TICK = 0.12;
-const TALKERS = 5;       // how many people nearby have a voice of their own; the rest are in the murmur
 const EARSHOT = 24;      // metres at which one person can be made out
 const WORDS = 13;        // and at which the words can
 const TALKING = new Set(['chat', 'vendor', 'buy', 'queue']);
@@ -41,13 +38,9 @@ export class StreetSound {
     this.speech = new Speech(this.audio);
     this.wait = 0; this.nextLine = 3; this.nextBird = 1; this.nextScream = 0; this.nextWater = 0;
     this.shore = 1e9; this.t = 0;
-    this.slots = [];
-    // worked out here, behind the loading bar: it takes a third of a second, which play cannot spare
-    const rng = mulberry32(77), voices = Array.from({ length: 6 }, (_, k) => talk(k % 2 === 1, 7 + k * 0.4, rng));
-    this.made = { voices, shouts: Array.from({ length: 6 }, (_, k) => scream(k % 3 !== 0, rng)), crowd: crowd(voices, 11, 18, rng) };
   }
 
-  /** The first time there is a sound card to make them for. */
+  /** Once the recordings are here. */
   build() {
     const A = this.audio, ctx = A.ctx;
     this.built = true;
@@ -61,25 +54,17 @@ export class StreetSound {
     };
     // wheels on rails: a rumble, the sing of the steel, and the motors
     this.train = { rumble: loop(A.brown, 'lowpass', 240), steel: loop(A.noise, 'bandpass', 2100, 1.4), motor: this.buzz('sawtooth', 90, 500) };
-    // a boat's old diesel: a thud a few times a second
-    const thud = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.52), ctx.sampleRate), d = thud.getChannelData(0);
-    for (let k = 0; k < 4; k++) for (let i = 0, at = Math.floor(k * d.length / 4); i < d.length / 4 - 1; i++) {
-      const s = i / ctx.sampleRate;
-      d[at + i] = (Math.sin(2 * Math.PI * 74 * s) * 0.7 + (Math.random() - 0.5) * 0.7) * Math.exp(-s * 26) * Math.min(1, s * 400) * (k % 2 ? 0.75 : 1);
-    }
-    this.boat = loop(thud, 'lowpass', 700);
-    this.lap = loop(A.noise, 'bandpass', 520, 0.6, 0.6);
-    this.rain = loop(A.noise, 'highpass', 1400, 0.5);
-    this.drum = loop(A.brown, 'lowpass', 900, 0.5); // the same rain on roofs and awnings
+    // recordings: a slow engine for the boats, a river's edge, rain on a roof, a station full of people, and a crowd in fright
+    const real = (name, opts) => { const pan = ctx.createStereoPanner(); pan.connect(A.world); return { ...A.loop(name, { ...opts, dest: pan }), pan }; };
+    this.boat = real('boat');
+    this.lap = real('water');
+    this.rain = real('rain');
+    this.murmur = real('murmur');
+    this.panic = real('panic');
     // crickets, for the night
     const chirr = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), c = chirr.getChannelData(0);
     for (let i = 0; i < c.length; i++) { const s = i / ctx.sampleRate, u = s % 0.5; c[i] = u < 0.2 ? Math.sin(2 * Math.PI * 4300 * s) * Math.max(0, Math.sin(2 * Math.PI * 27 * s)) * Math.sin(u / 0.2 * Math.PI) : 0; }
     this.crickets = loop(chirr, 'bandpass', 4300);
-
-    this.voices = this.made.voices.map((v) => buffer(ctx, v));
-    this.shouts = this.made.shouts.map((v) => buffer(ctx, v));
-    this.murmur = loop(buffer(ctx, ...this.made.crowd), 'lowpass', 1500, 0.4);
-    this.made = null;
   }
 
   buzz(type, freq, cutoff) {
@@ -98,7 +83,7 @@ export class StreetSound {
     const e = camera.matrixWorld.elements;
     A.ear = { x: P.pos.x, y: P.pos.y, z: P.pos.z, rx: e[0], rz: e[2] };
     if (!A.ctx || !P.alive) return;
-    if (!this.built) this.build();
+    if (!this.built) { if (!A.ready) return; this.build(); }
     // the wind takes everything at speed, and the street is far below from high up
     this.calm = clamp01(1 - P.speed / 110);
     this.low = clamp01(1 - P.pos.y / 150);
@@ -112,46 +97,20 @@ export class StreetSound {
   crowd() {
     const { player: P, city } = this.game, A = this.audio, people = city.people;
     const heard = [];
-    let mass = 0, fleeing = null;
+    let mass = 0, fleeing = null, fled = 0;
     for (const q of people.drawn) {
       const d = Math.hypot(q.atX - P.pos.x, q.atZ - P.pos.z, q.atY - P.pos.y);
       if (d > 75) continue;
       mass += 1 / (1 + (d / 14) ** 2);
       if (q.down) continue;
-      if (q.flee && q.flee.t > 0) { if (!fleeing || d < fleeing.d) fleeing = { q, d }; }
+      if (q.flee && q.flee.t > 0) { fled += 1 / (1 + (d / 25) ** 2); if (!fleeing || d < fleeing.d) fleeing = { q, d }; }
       else if (d < EARSHOT && TALKING.has(q.act) && (q.act !== 'chat' || Math.floor((people.t + q.offset) * 0.28) % q.group === q.turnTaking)) heard.push({ q, d });
     }
     heard.sort((a, b) => a.d - b.d);
-    if (this.murmur) this.set(this.murmur, 0.16 * (1 - Math.exp(-mass / 12)) * this.calm, null, 0.5);
-    this.give(heard.slice(0, TALKERS));
+    this.set(this.murmur, 0.22 * (1 - Math.exp(-mass / 9)) * this.calm, null, 0.5);
+    this.set(this.panic, 0.34 * (1 - Math.exp(-Math.max(0, fled - 1) / 6)) * this.calm, fleeing?.q, 0.4);
     if (fleeing) this.fright(fleeing);
     else this.converse(heard);
-  }
-
-  /** Hands the voices to whoever is nearest, and takes them back from those who have stopped or gone. */
-  give(heard) {
-    const A = this.audio, ctx = A.ctx, now = ctx.currentTime;
-    if (!this.voices?.length) return;
-    this.slots = this.slots.filter((s) => {
-      s.now = heard.find((h) => h.q === s.q);
-      if (s.now) return true;
-      s.gain.gain.setTargetAtTime(0, now, 0.06); s.src.stop(now + 0.4);
-      return false;
-    });
-    for (const h of heard) if (!this.slots.some((s) => s.q === h.q)) {
-      const woman = this.woman(h.q), kind = this.voices.filter((_, i) => (i % 2 === 1) === woman);
-      const src = ctx.createBufferSource(); src.buffer = pick(kind.length ? kind : this.voices); src.loop = true; src.playbackRate.value = 0.92 + Math.random() * 0.16;
-      const filter = ctx.createBiquadFilter(); filter.type = 'lowpass';
-      const gain = ctx.createGain(); gain.gain.value = 0;
-      const pan = ctx.createStereoPanner();
-      src.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(A.world); src.start(now, Math.random() * src.buffer.duration);
-      this.slots.push({ q: h.q, src, filter, gain, pan, now: h });
-    }
-    for (const s of this.slots) {
-      const { d } = s.now, words = this.speaker === s.q && this.speech.busy; // nobody mumbles under their own words
-      s.filter.frequency.setTargetAtTime(700 + 4200 * (1 - d / EARSHOT), now, 0.1);
-      this.set(s, words ? 0 : 0.34 * (1 - d / EARSHOT) ** 1.6 * this.calm, s.q, 0.1);
-    }
   }
 
   woman(q) { return !!q.look?.woman; }
@@ -165,6 +124,10 @@ export class StreetSound {
     const { q, d } = sellers.length && (!talkers.length || Math.random() < 0.55) ? sellers[0] : pick(talkers.length ? talkers : near);
     const how = { woman: this.woman(q), near: this.close(d) };
     this.nextLine = this.t + 5 + Math.random() * 6;
+    if (q.act === 'vendor' && Math.random() < 0.4 && !this.audio.recently('seller', 25)) { // a real one, from a bazaar in Delhi
+      this.audio.from({ x: q.atX, y: q.atY + 1.6, z: q.atZ }, () => this.audio.hear(['seller0', 'seller1'], 0.4 * this.calm, { vary: 0.03 }), 14);
+      return;
+    }
     let text, answer;
     if (q.act === 'vendor') text = this.fresh(CALLS[this.trade(q)]);
     else if (Math.random() < 0.25) text = this.fresh(SEEN);
@@ -202,20 +165,15 @@ export class StreetSound {
   }
 
   fright({ q, d }) {
-    if (this.t < this.nextScream || !this.shouts?.length) return;
+    if (this.t < this.nextScream) return;
     this.nextScream = this.t + 2.2 + Math.random() * 1.5;
     this.nextLine = this.t + 6;
     const A = this.audio, running = this.game.city.people.drawn.filter((p) => p.flee?.t > 0 && !p.down).slice(0, 40);
     for (let k = 0, n = Math.min(4, running.length); k < n; k++) {
       const who = k ? pick(running) : q;
-      A.from({ x: who.atX, y: who.atY + 1.6, z: who.atZ }, () => A.play(this.shoutFor(who), 0.42, k * (0.12 + Math.random() * 0.35), 0.92 + Math.random() * 0.16), 26);
+      A.from({ x: who.atX, y: who.atY + 1.6, z: who.atZ }, () => A.hear(['scream0', 'scream1', 'scream2'], 0.3, { when: k * (0.12 + Math.random() * 0.35), rate: this.woman(who) ? 1 : 0.74, vary: 0.08 }), 26);
     }
     if (d < 22 && Math.random() < 0.6) { this.speaker = q; this.speech.say(this.fresh(PANIC), { woman: this.woman(q), near: Math.max(0.5, this.close(d)), urgent: 'panic' }); }
-  }
-
-  shoutFor(q) {
-    const women = this.shouts.filter((_, i) => i % 3 !== 0), men = this.shouts.filter((_, i) => i % 3 === 0);
-    return pick((this.woman(q) ? women : men).length ? (this.woman(q) ? women : men) : this.shouts);
   }
 
   // ------------------------------------------------------------ trains and boats
@@ -239,15 +197,14 @@ export class StreetSound {
       const d = Math.hypot(b.x - P.pos.x, b.z - P.pos.z, P.pos.y);
       if (!best || d < best.d) best = { d, atX: b.x, atZ: b.z, scale: b.scale };
     }
-    this.set(this.boat, best ? clamp01(1 - best.d / 130) ** 2 * 0.6 * this.calm : 0, best);
-    if (best) this.boat.src.playbackRate.setTargetAtTime(1.25 - Math.min(0.6, best.scale * 0.2), ctx.currentTime, 0.3);
+    this.set(this.boat, best ? clamp01(1 - best.d / 130) ** 2 * 0.55 * this.calm : 0, best);
+    if (best) this.boat.src.playbackRate.setTargetAtTime(0.8 - Math.min(0.35, best.scale * 0.12), ctx.currentTime, 0.3);
   }
 
   // ------------------------------------------------------------ weather, water, birds
   nature() {
     const { player: P, city, settings } = this.game, A = this.audio, wet = settings.weather === 'rain', night = settings.time === 'night';
-    this.set(this.rain, wet ? 0.13 * (0.5 + 0.5 * this.calm) : 0, null, 0.6);
-    this.set(this.drum, wet ? 0.3 * this.low * this.calm : 0, null, 0.6);
+    this.set(this.rain, wet ? 0.28 * (0.45 + 0.55 * this.low * this.calm) : 0, null, 0.6);
     this.set(this.crickets, night && !wet ? 0.07 * this.low * this.calm : 0, null, 0.6);
     if (this.t > this.nextWater) { // how far it is to the river or the sea
       this.nextWater = this.t + 0.7;

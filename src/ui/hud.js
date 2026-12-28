@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
+const GOLD = '#ffc52e'; // data shards; energy cells are blue
+
 export class Hud {
   constructor() {
     this.el = {
@@ -149,24 +151,25 @@ export class Hud {
       const behind = _p.clone().sub(cam.position).dot(_d) < 0;
       _p.project(cam);
       let x = (_p.x * 0.5 + 0.5) * w, y = (-_p.y * 0.5 + 0.5) * h;
-      const color = m.kind === 'power' ? '#3d7bff' : m.kind === 'ring' ? '#f0c27a' : m.kind === 'shard' ? '#7af0ff' : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
+      const color = m.kind === 'power' ? '#3d7bff' : m.kind === 'ring' ? '#f0c27a' : m.kind === 'shard' ? GOLD : m.kind === 'boss' ? '#ff8a1a' : '#ff4d5e';
       const onScreen = !behind && x > 20 && x < w - 20 && y > 20 && y < h - 20;
-      if (m.kind === 'shard' && !onScreen) continue;
-      if (m.kind === 'shard' && dist > 600) continue;
+      const minor = m.kind === 'shard' && !m.nearest; // only the nearest shard has a distance and an arrow
+      if (minor && (!onScreen || dist > 600)) continue;
+      c.shadowColor = 'rgba(30,16,0,.95)'; c.shadowBlur = m.kind === 'shard' ? 4 : 0; // gold on a sunset needs a dark edge
       if (onScreen) {
-        c.strokeStyle = color; c.fillStyle = color; c.lineWidth = 1.5;
-        const s = m.kind === 'boss' ? 16 : m.kind === 'ring' ? 12 : m.kind === 'shard' ? 5 : 8;
+        c.strokeStyle = color; c.fillStyle = color; c.lineWidth = m.nearest ? 2.5 : 1.5;
+        const s = m.kind === 'boss' ? 16 : m.kind === 'ring' ? 12 : minor ? 5 : m.nearest ? 10 : 8;
         c.beginPath(); c.moveTo(x, y - s); c.lineTo(x + s, y); c.lineTo(x, y + s); c.lineTo(x - s, y); c.closePath(); c.stroke();
-        if (m.kind !== 'shard') {
-          c.font = '600 11px "Exo 2", sans-serif'; c.textAlign = 'center';
-          c.fillText(`${Math.round(dist)}m`, x, y + s + 14);
+        if (!minor) {
+          if (m.nearest) this.goldText(c, `${Math.round(dist)}m`, x, y + s + 18);
+          else { c.font = '600 11px "Exo 2", sans-serif'; c.textAlign = 'center'; c.fillText(`${Math.round(dist)}m`, x, y + s + 14); }
         }
         if (m.e && m.e.hp < m.e.maxHp) {
           const bw = m.kind === 'boss' ? 60 : 28;
           c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(x - bw / 2, y - s - 9, bw, 4);
           c.fillStyle = color; c.fillRect(x - bw / 2, y - s - 9, bw * Math.max(0, m.e.hp / m.e.maxHp), 4);
         }
-      } else if (m.kind !== 'shard') {
+      } else {
         // edge arrow
         let dx = x - cx, dy = y - cy;
         if (behind) { dx = -dx; dy = -dy; if (Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1; }
@@ -175,11 +178,14 @@ export class Hud {
         const t = Math.min(rx / Math.abs(Math.cos(ang) || 1e-3), ry / Math.abs(Math.sin(ang) || 1e-3));
         const ax = cx + Math.cos(ang) * t, ay = cy + Math.sin(ang) * t;
         c.save(); c.translate(ax, ay); c.rotate(ang);
-        c.fillStyle = color; c.globalAlpha = 0.85;
+        c.fillStyle = color; c.globalAlpha = m.nearest ? 1 : 0.85; if (m.nearest) c.scale(1.4, 1.4);
         c.beginPath(); c.moveTo(12, 0); c.lineTo(-6, -8); c.lineTo(-2, 0); c.lineTo(-6, 8); c.closePath(); c.fill();
         c.restore();
+        if (m.nearest) this.goldText(c, `${Math.round(dist)}m`, ax - Math.cos(ang) * 38, ay - Math.sin(ang) * 26 + 5);
       }
     }
+
+    c.shadowBlur = 0;
 
     // missile lock
     if (game.lock && game.lock.alive) {
@@ -239,6 +245,31 @@ export class Hud {
     c.restore();
   }
 
+  /** Readable on a sunset and on a pale wall alike. */
+  goldText(c, text, x, y) {
+    c.font = '700 15px "Exo 2", sans-serif'; c.textAlign = 'center';
+    c.shadowBlur = 0; c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(30,16,0,.85)';
+    c.strokeText(text, x, y); c.fillStyle = '#ffe08a'; c.fillText(text, x, y);
+  }
+
+  /** A gold diamond; for the nearest shard, when it is off the map, an arrow at the rim. */
+  mapShard(c, x, y, S, turn, nearest) {
+    const off = Math.hypot(x, y) > S / 2 - 9;
+    if (off && !nearest) return;
+    c.save();
+    c.fillStyle = GOLD; c.strokeStyle = '#1a1206'; c.lineWidth = 1.5;
+    if (off) {
+      c.rotate(Math.atan2(y, x)); c.translate(S / 2 - 13, 0);
+      c.beginPath(); c.moveTo(11, 0); c.lineTo(-6, -9); c.lineTo(-2, 0); c.lineTo(-6, 9);
+    } else {
+      const s = nearest ? 11 : 8.5;
+      c.translate(x, y); c.rotate(-turn); // upright, whichever way the map is turned
+      c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.75, 0); c.lineTo(0, s); c.lineTo(-s * 0.75, 0);
+    }
+    c.closePath(); c.fill(); c.stroke();
+    c.restore();
+  }
+
   drawMinimap(game) {
     const c = this.mctx, S = this.mini.width;
     const city = game.city, P = game.player;
@@ -265,9 +296,10 @@ export class Hud {
     for (const m of markers) {
       let [x, y] = toMap(m.pos.x, m.pos.z);
       const d = Math.hypot(x, y), lim = S / 2 - 6;
+      if (m.kind === 'shard') { this.mapShard(c, x, y, S, P.yaw, m.nearest); continue; }
       if (d > lim) { x *= lim / d; y *= lim / d; }
-      c.fillStyle = m.kind === 'ring' ? '#f0c27a' : m.kind === 'shard' ? '#7af0ff' : '#ff4d5e';
-      const r = m.kind === 'boss' ? 6 : m.kind === 'shard' ? 2 : 3.5;
+      c.fillStyle = m.kind === 'ring' ? '#f0c27a' : '#ff4d5e';
+      const r = m.kind === 'boss' ? 6 : 3.5;
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     }
     // power cells: blue dots, with the closest one held at the rim when it is off the map

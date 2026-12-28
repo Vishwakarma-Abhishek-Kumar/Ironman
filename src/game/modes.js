@@ -74,8 +74,13 @@ export class Pickups {
   constructor(scene) {
     this.scene = scene;
     this.list = [];
-    this.shardGeo = new THREE.OctahedronGeometry(1.1, 0);
-    this.shardMat = new THREE.MeshBasicMaterial({ color: glowColor(0x1fb8ff, 1.3) });
+    // gold, so that nobody takes one for a blue energy cell; each face its own shade, as cut crystal has
+    this.shardGeo = new THREE.OctahedronGeometry(1.35, 0).scale(0.8, 1.25, 0.8);
+    const shades = [1.5, 0.75, 1.15, 0.5, 0.65, 1.3, 0.55, 0.95], tint = new Float32Array(72);
+    for (let i = 0; i < 24; i++) tint.fill(shades[Math.floor(i / 3)], i * 3, i * 3 + 3);
+    this.shardGeo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    this.shardMat = new THREE.MeshBasicMaterial({ color: glowColor(0xffb000, 1.3), vertexColors: true });
+    this.shardHaloMat = new THREE.MeshBasicMaterial({ color: glowColor(0xffb000, 1.3) });
     this.repairGeo = new THREE.IcosahedronGeometry(0.9, 0);
     this.repairMat = new THREE.MeshBasicMaterial({ color: glowColor(0x22e070, 1.3) });
     this.haloGeo = new THREE.TorusGeometry(1.8, 0.08, 6, 32);
@@ -89,7 +94,7 @@ export class Pickups {
     else {
       const [geo, mat] = type === 'repair' ? [this.repairGeo, this.repairMat] : [this.shardGeo, this.shardMat];
       core = new THREE.Mesh(geo, mat);
-      halo = new THREE.Mesh(this.haloGeo, mat);
+      halo = new THREE.Mesh(this.haloGeo, type === 'shard' ? this.shardHaloMat : mat);
       g.add(core, halo);
     }
     g.position.copy(pos);
@@ -329,7 +334,14 @@ class FreeMode extends BaseMode {
     const left = this.game.pickups.count('shard');
     return { objective: `Collect data shards · ${this.total - left}/${this.total}`, timer: this.time, timerMode: 'up', sub: `SET ${this.waveNo}` };
   }
-  markers() { return this.game.pickups.list.filter((p) => p.type === 'shard').map((p) => ({ pos: p.pos, kind: 'shard' })); }
+  markers() {
+    const shards = this.game.pickups.list.filter((p) => p.type === 'shard' && p.alive), me = this.game.player.pos;
+    let best = null, d = Infinity;
+    for (const p of shards) { const q = p.pos.distanceTo(me); if (q < d) { d = q; best = p; } }
+    // the arrow stays with one shard until another is clearly nearer, so that it never flickers between two
+    if (!this.aim?.alive || d < this.aim.pos.distanceTo(me) * 0.8) this.aim = best;
+    return shards.map((p) => ({ pos: p.pos, kind: 'shard', nearest: p === this.aim }));
+  }
   results() {
     return { title: 'FLIGHT LOGGED', sub: 'Free flight complete.', win: true, stats: [['SHARDS', this.collected], ['FLIGHT TIME', fmt(this.time)]] };
   }

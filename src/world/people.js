@@ -5,6 +5,7 @@ import { mulberry32, uploadUsed } from '../core/util.js';
 import { Tiled } from './tiles.js';
 import { matrix } from './districts.js';
 import { Bodies, tone } from './crowdBodies.js';
+import { BROLLIES, COATS, Shelters, rainShapes, wearOf } from './rainwear.js';
 
 // People going about their day: walking and shopping, jogging, walking dogs, sitting at café
 // tables and on park benches, chatting in groups and crossing the road when the lights allow.
@@ -864,7 +865,7 @@ class Figures {
   dress(i, P, L) {
     const kit = this.kit, riding = P.act === 'ride', seated = P.act === 'sit', packed = L.pack && !riding && !seated;
     const style = L.hairdo === 'cap' || (P.hat && L.hairdo === 'curly') ? 'crop' : P.hat && (L.hairdo === 'bun' || L.hairdo === 'long') ? 'tail' : L.hairdo;
-    const onPhone = !!P.meet || ((L.style === 2 || L.style === 5) && ['walk', 'shop', 'cross', 'chat', 'queue', 'buy'].includes(P.act));
+    const onPhone = !!P.meet || (!P.raised && (L.style === 2 || L.style === 5) && ['walk', 'shop', 'cross', 'chat', 'queue', 'buy'].includes(P.act));
     this.full[i] = this.bodies.dress(i, P, L, onPhone);
     if (this.full[i]) { // nothing of this person is left for the shared mesh to draw
       this.worn[i] = [];
@@ -1163,6 +1164,9 @@ export class Crowd {
     this.room = 0;       // how many of them there is room for
     this.dice = mulberry32(17);
     this.loops = new Map(); // the ways across each park
+    this.wet = this.wasWet = false;
+    this.wetAt = -1e9; // when it began to rain, or stopped
+    this.shelters = new Shelters(opts.awnings || [], opts.PITCH, opts.HALF, roundAt);
     this.life.blocked = opts.blocked;
     // the bandstand and the temple tower have steps, which are lower than what `blocked` looks at
     const middles = new Map(opts.parks.map((p) => [`${p.x},${p.z}`, p.square ? 17 : p.stand ? 12 : 0]));
@@ -1226,12 +1230,13 @@ export class Crowd {
       const along = (rng() - 0.5) * (block - 24), d = edge - 3.8;
       const x = cx + nx * d + nz * along, z = cz + nz * d - nx * along;
       this.furniture.table.push({ x, z, yaw: 0 });
-      if (rng() < 0.6) this.furniture.umbrella.push({ x, z, yaw: rng() * 3, color: BAGS[i % BAGS.length] });
+      const dry = rng() < 0.6;
+      if (dry) this.furniture.umbrella.push({ x, z, yaw: rng() * 3, color: BAGS[i % BAGS.length] });
       for (const s of [-1, 1]) {
         const px = x + nz * s * 0.75, pz = z - nx * s * 0.75;
         const yaw = Math.atan2(x - px, z - pz); // facing across the table
         this.furniture.chair.push({ x: px, z: pz, yaw });
-        if (rng() < 0.85) person('sit', { x: px, z: pz, yaw, cafe: true, range: SEATED });
+        if (rng() < 0.85) person('sit', { x: px, z: pz, yaw, cafe: true, dry, range: SEATED });
       }
     }
     // park benches facing into the green, mostly with someone on them
@@ -1294,6 +1299,7 @@ export class Crowd {
       new THREE.BoxGeometry(0.17, 0.27, 0.014).translate(0, 1.245, 0.137),
       loft([[1.06, 0.179, 0.122], [1.015, 0.188, 0.13]], 8), // the tie round the waist
     ]);
+    const rain = rainShapes();
     const wood = new THREE.Color(0x9a6a3c), steel = new THREE.Color(0x8d939b);
     const shovel = merge([
       shade(new THREE.CylinderGeometry(0.018, 0.018, 1, 5).translate(0, 0.5, 0), wood.r, wood.g, wood.b),
@@ -1340,6 +1346,7 @@ export class Crowd {
       // riders wear a deep, glossy moped helmet, not a hard hat
       crash: make(new THREE.SphereGeometry(0.142, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.6).rotateX(-0.22).scale(1, 1, 1.1).translate(0, 1.722, -0.008), 40, 0.18, both),
       bands: make(bands, 120, 0.3, { emissive: 0x55585c }), aprons: make(apron, 140), shovels: make(shovel, 40, 0.6, tinted),
+      brollies: make(rain.brollies, some(0.45), 0.45, tinted), capes: make(rain.capes, some(0.45), 0.48, { ...tinted, ...both }), hoods: make(rain.hoods, some(0.45), 0.48, { ...tinted, ...both }),
       scooters: make(this.life.scooter, 40), bikes: make(this.life.bike, 12),
     };
     this.parts.scooters.material = this.parts.bikes.material = this.life.material;
@@ -1399,7 +1406,7 @@ export class Crowd {
       pose.x = P.axis === 'x' ? P.at : P.line + across;
       pose.z = P.axis === 'x' ? P.line + across : P.at;
       pose.yaw = P.axis === 'x' ? (way > 0 ? 0 : Math.PI) : (way > 0 ? Math.PI / 2 : -Math.PI / 2);
-      moving = progress < 1;
+      moving = P.midway = progress < 1;
       if (!moving) { // turns round to face the road again
         pose.yaw += Math.PI * Math.min(1, Math.max(0, (into - 26 / P.speed - P.lag) / 0.9));
         this.stance(P, pose, t);
@@ -1650,6 +1657,128 @@ export class Crowd {
     pose.yaw = f.t > 0 ? Math.atan2(f.dx, f.dz) : Math.atan2(-f.x, -f.z);
     pose.nod = 0;
     this.gait(P, pose, f.t > 0 ? 4.2 : 1.4, f.t > 0);
+  }
+
+  /** What P has on or over them this moment: P.cover goes from 0 to 1. Returns whether they have noticed the rain, or that it goes on. */
+  weather(P, dt) {
+    const wet = this.t > this.wetAt + hash(P, 21) * 4 ? this.wet : !this.wet; // not everybody at once
+    if (P.refuge) P.refuge.slot.seen = this.frame;
+    if (!wet && !P.cover) { P.cover = 0; if (P.raised) this.lower(P, false); return wet; }
+    if (P.wear === undefined) P.wear = wearOf(P, hash(P, 22));
+    const want = wet && (P.wear === 'brolly' || P.wear === 'coat') ? 1 : 0;
+    P.cover = P.cover === undefined ? want : clamp(want, P.cover - dt * 2.4, P.cover + dt * 2.4);
+    const raised = P.wear === 'brolly' && P.cover > 0 && !P.down && !P.meet;
+    if (raised !== !!P.raised) this.lower(P, raised);
+    return wet;
+  }
+
+  lower(P, raised) {
+    P.raised = raised;
+    this.figures.redress(P); // no phone in the hand that holds the umbrella
+  }
+
+  /** The right hand holds the umbrella's handle before the shoulder. */
+  raise(P, pose, L) {
+    const a = pose.arm[1], e = pose.elbow[1], o = pose.out[1], c = pose.cross[1], k = smooth(P.cover * 2);
+    reach(pose, 1, L.chest, 0.15, 1.17, 0.27, 0.16);
+    pose.arm[1] = a + (pose.arm[1] - a) * k; pose.elbow[1] = e + (pose.elbow[1] - e) * k;
+    pose.out[1] = o + (pose.out[1] - o) * k; pose.cross[1] = c + (pose.cross[1] - c) * k;
+    pose.nod *= 0.4;
+  }
+
+  /** Whoever has nothing against the rain runs under the nearest awning, waits there facing the street, and goes back to what they did. */
+  refuge(P, dt, wet, pose) {
+    let R = P.refuge;
+    if (R && R.slot.who !== P) R = P.refuge = null; // out of sight for so long that someone else has it
+    if (!R) {
+      if (!wet || dt <= 0 || (P.act === 'cross' && P.midway)) return; // off the road first
+      const settled = P.fresh !== false && this.t > this.wetAt + 8, slot = this.shelters.claim(P, pose.x, pose.z, this.frame, (x, z, r) => this.life.clear(x, z, r), this.o.blocked);
+      P.fresh = false;
+      if (!slot) { P.wear = P.twoBags || P.child ? 'coat' : 'brolly'; if (settled) P.cover = 1; return; } // none to be had: something from the bag
+      if (!settled) this.catch(P);
+      R = P.refuge = { slot, x: pose.x, z: pose.z, yaw: pose.yaw, dir: P.dir, t: 0, stuck: 0, best: Infinity, there: false };
+      if (settled) { // here since long before the player came
+        R.x = slot.x; R.z = slot.z; R.yaw = Math.atan2(slot.nx, slot.nz);
+        if (P.half) { P.s = roundAt(P.half, slot.x - P.cx, slot.z - P.cz); P.veer = slot.lat - P.half; }
+      }
+    }
+    const { slot } = R, homeX = pose.x, homeZ = pose.z;
+    if (!wet) {
+      if (P.half) { P.dir = R.dir; P.aim = 0; this.catch(P); this.vacate(P); return; } // on along the pavement from here
+      const { snap } = this.shelters;
+      if (P.act !== 'cross' || (!P.midway && snap(homeX) === slot.cx && snap(homeZ) === slot.cz)) { // not while their own way is across the road
+        this.startle(P, 'back');
+        P.shy.best = Infinity;
+        this.vacate(P);
+        this.astray(P, 0, pose);
+        return;
+      }
+    }
+    R.t += dt;
+    let pace = 0, yaw = Math.atan2(slot.nx, slot.nz) + (hash(P, 23) - 0.5) * 0.9;
+    if (P.half) {
+      const per = P.half * 8, goal = roundAt(P.half, slot.x - P.cx, slot.z - P.cz);
+      let go = goal - P.s;
+      go -= Math.round(go / per) * per;
+      const far = Math.abs(go), want = far < 5 ? slot.lat - P.half : P.aim || 0, most = (far < 5 ? 1.7 : 0.9) * dt;
+      const shift = clamp(want - (P.veer || 0), -most, most);
+      P.veer = (P.veer || 0) + shift;
+      if (far > 0.03) {
+        pace = (far > 1.6 ? 4.1 : 1.7) * Math.max(0.6, P.slow ?? 1);
+        P.dir = Math.sign(go);
+        P.s = (P.s + P.dir * Math.min(far, pace * dt) + per) % per;
+      }
+      const { x, z, dx, dz } = lapAt(P.half, P.s), out = P.veer * Math.min(1, (P.half - Math.abs(dx ? x : z)) / 2.5);
+      R.x = P.cx + x + dz * out; R.z = P.cz + z - dx * out;
+      if (pace) { const aside = dt > 0 ? shift / dt / pace : 0; yaw = Math.atan2(dx * P.dir + dz * aside, dz * P.dir - dx * aside); }
+      else if (Math.abs(shift) > 0.4 * most && most > 0) pace = 0.9;
+    } else {
+      const dx = slot.x - R.x, dz = slot.z - R.z, d = Math.hypot(dx, dz);
+      if (d > 0.04) {
+        pace = d > 1.4 ? 4.1 : 1.7;
+        const far = Math.min(d, pace * Math.min(1, 0.35 + R.t * 2) * dt), ux = dx / d, uz = dz / d;
+        yaw = R.yaw;
+        if (d < R.best - 0.05) { R.best = d; R.stuck = 0; } else R.stuck += dt;
+        if (d < 0.5) { R.x += ux * far; R.z += uz * far; yaw = Math.atan2(ux, uz); }
+        else for (const a of ROUND) { // round whatever stands there
+          const c = Math.cos(a), s = Math.sin(a), vx = ux * c + uz * s, vz = uz * c - ux * s;
+          if (!this.step(R, vx, vz, far)) continue;
+          yaw = Math.atan2(vx, vz);
+          break;
+        }
+        if (R.stuck > 2.5) { // no way through: back, and something from the bag
+          P.wear = 'brolly';
+          this.startle(P, 'back'); P.shy.best = Infinity;
+          this.vacate(P);
+          this.astray(P, 0, pose);
+          return;
+        }
+      }
+    }
+    R.there = !pace;
+    R.yaw += clamp(wrap(yaw - R.yaw), -9 * dt, 9 * dt);
+    this.plain(pose);
+    if (pace) {
+      this.gait(P, pose, pace, pace > 2.6);
+      if (pace > 2.6) { // a hand, or the bag, over the head
+        const j = P.bag ? 0 : 1;
+        reach(pose, j, (P.look || this.look(P)).chest, (j ? 1 : -1) * 0.06, 1.87, 0.16, 0.75);
+        pose.nod = 0.22;
+      }
+    } else {
+      const t = this.t + P.offset;
+      this.stance(P, pose, t);
+      const feel = Math.max(0, Math.sin(t * 0.33)) ** 10; // is it still raining?
+      if (feel > 0.02 && !P.twoBags) { pose.arm[1] += (-1.15 - pose.arm[1]) * feel; pose.elbow[1] += (-0.35 - pose.elbow[1]) * feel; pose.cross[1] *= 1 - feel; pose.nod = -0.22 * feel; }
+    }
+    pose.x = R.x; pose.z = R.z; pose.yaw = R.yaw;
+  }
+
+  /** Leaves the place under the awning to somebody else. */
+  vacate(P) {
+    const { slot } = P.refuge;
+    if (slot.who === P) slot.who = null;
+    P.refuge = null;
   }
 
   /** Falls backwards, lies still, and after a while the street goes on without them lying there. */
@@ -2494,7 +2623,7 @@ export class Crowd {
       }
       const d = Math.hypot(px - focus.x, pz - focus.z);
       if (d > LOST - 10 || d < 3 || (!anywhere && !this.unseen(focus, seen, px, pz, d))) continue;
-      Object.assign(P, spot, { idle: false, sent: this.t, down: null, flee: null, meet: null, shy: null, soft: null, pup: null, atX: px, atY: 0, atZ: pz, veiled: undefined });
+      Object.assign(P, spot, { idle: false, sent: this.t, wear: undefined, cover: undefined, refuge: null, fresh: anywhere, down: null, flee: null, meet: null, shy: null, soft: null, pup: null, atX: px, atY: 0, atZ: pz, veiled: undefined });
       return true;
     }
     return false;
@@ -2504,7 +2633,11 @@ export class Crowd {
   steer(focus) {
     const near = this.walking ??= [], solids = this.life.o.solids, movers = solids.movers;
     near.length = 0;
+    const stood = this.stood ??= []; // those waiting out the rain, to be walked round
+    stood.length = 0;
+    for (const P of this.drawn) if (P.refuge?.there && Math.abs(P.atX - focus.x) < STEER && Math.abs(P.atZ - focus.z) < STEER) stood.push(P.refuge.slot);
     for (const P of this.strollers) {
+      if (P.refuge?.there) continue;
       if (P.idle || !P.half || P.lane > 3 || P.down || P.flee || P.meet || P.shy) continue;
       if (Math.abs(P.atX - focus.x) > STEER || Math.abs(P.atZ - focus.z) > STEER) { P.aim = 0; P.slow = 1; continue; }
       P.k = Math.floor(P.s / (P.half * 2)); P.u = P.s - (P.k * 2 + 1) * P.half; P.lat = P.half + P.veer; // which side, how far along, how far out
@@ -2521,8 +2654,8 @@ export class Crowd {
       // five ways along the pavement: the one with most room, near their own; whoever comes the other way is passed on the left
       const wide = (out - WALL) / 4, crush = this.crush ??= [0, 0, 0, 0, 0];
       crush.fill(0);
-      for (const o of near) {
-        if (o === P || o.k !== P.k || o.cx !== P.cx || o.cz !== P.cz) continue;
+      for (const list of [near, stood]) for (const o of list) {
+        if (o === P || o.who === P || o.k !== P.k || o.cx !== P.cx || o.cz !== P.cz) continue;
         const gap = (o.u - P.u) * P.dir, meets = o.dir !== P.dir;
         if (gap < (meets ? -0.2 : -0.6) || gap > (meets ? 6 : 3)) continue;
         const apart = Math.abs(o.lat - P.lat);
@@ -2586,7 +2719,7 @@ export class Crowd {
       if ((anew && !(P.down && d < LOST)) || d > RANGE || (d > LOST && !seen?.(P.atX, 0, P.atZ))) { P.idle = true; P.rest = 0; continue; }
       out++;
       if (d < CLOSE && (!street.any || (street.x !== null && Math.abs(P.atX - street.x) < 16) || (street.z !== null && Math.abs(P.atZ - street.z) < 16))) near++;
-      else if (d > 20 && !P.down && !P.meet && !P.flee && !P.shy && this.t - P.sent > REST) astray.push(P);
+      else if (d > 20 && !P.down && !P.meet && !P.flee && !P.shy && !P.refuge && this.t - P.sent > REST) astray.push(P);
     }
     const most = MOST * this.room, short = () => near < most;
     let calls = anew ? 160 : anywhere ? 50 : 10;
@@ -2612,6 +2745,7 @@ export class Crowd {
   update(dt, focus, clock) {
     this.t += dt;
     this.clock = clock;
+    if (this.wet !== this.wasWet) { this.wasWet = this.wet; this.wetAt = this.was?.low && !this.was.settle ? this.t : -1e9; } // raining already when the player arrives: nobody is surprised
     const M = this.parts, figures = this.figures, frame = ++this.frame;
     const low = !focus || (focus.y || 0) < HEIGHT;
     if (this.car && !this.car.on && this.blocking) this.waylaid(this.drawn);
@@ -2654,15 +2788,22 @@ export class Crowd {
       } else P.veiled = false;
       const step = P.owed ? dt + P.owed : dt;
       P.owed = 0;
+      const wet = this.weather(P, step);
       const knocked = P.down?.knock ? P.down : null; // by the hero's vehicle: up again soon
       if (knocked) this.tumble(P, step, pose);
       else if (P.down) this.lie(P, step, pose);
       else {
-        this.routine(P, P.meet || P.shy ? 0 : step, clock, pose); // whoever has stopped for a picture stays put
+        this.routine(P, P.meet || P.shy || P.refuge ? 0 : step, clock, pose); // whoever has stopped for a picture stays put
+        if (P.refuge && (P.shy || P.flee)) { // something worse than rain
+          if (!P.half && P.flee) { P.flee.x = P.atX - pose.x; P.flee.z = P.atZ - pose.z; }
+          this.vacate(P);
+        }
         if (P.meet) this.photographing(P, step, pose);
         else if (P.shy) this.astray(P, step, pose);
         else if (P.flee) this.run(P, step, pose);
+        else if (P.refuge || (wet && P.wear === 'run')) this.refuge(P, step, wet, pose);
       }
+      if (P.down && P.refuge) this.vacate(P);
       if (P.off && this.blocking) this.shoveBike(P, step);
       const fallen = !!P.down || !!knocked;
       P.atX = pose.x; P.atY = pose.y * P.scale; P.atZ = pose.z;
@@ -2679,6 +2820,7 @@ export class Crowd {
       const tall = P.scale * (riding ? 1 : L.tall), wide = P.scale * L.wide;
       if (P.soft) {
         if (working) this.hold(P, pose, L, tall, wide);
+        if (P.raised) this.raise(P, pose, L);
         this.soften(P, dt, pose);
         _q.setFromAxisAngle(UP, pose.yaw);
       }
@@ -2690,8 +2832,9 @@ export class Crowd {
       if (knocked) _m.compose(_p.set(pose.x, knocked.high, pose.z).sub(_a.set(0, 0.93 * tall, 0).applyQuaternion(_q)), _q, _s.set(wide, tall, wide)); // hung from the hips
       else _m.compose(_p.set(pose.x, pose.y * P.scale + (fallen ? pose.tip * 0.1 : 0), pose.z), _q, _s.set(wide, tall, wide));
       if (working && !P.soft) this.hold(P, pose, L, tall, wide);
+      if (P.raised && !P.soft) this.raise(P, pose, L);
 
-      const seated = (P.act === 'sit' && !fallen && !P.shy) || (knocked && pose.hip[0] + pose.hip[1] < -1), long = (L.skirt || L.coat) && !seated; // cloth that hangs, which sitting down would bend
+      const seated = (P.act === 'sit' && !fallen && !P.shy && !P.refuge) || (knocked && pose.hip[0] + pose.hip[1] < -1), long = (L.skirt || L.coat) && !seated; // cloth that hangs, which sitting down would bend
       // close by, only the bones are noted here; further off, the pieces are placed
       const i = P.hd === frame ? P.slot : -1, full = i >= 0;
       if (full) figures.posed[i] = frame;
@@ -2723,10 +2866,18 @@ export class Crowd {
         if (L.pack && !riding && P.act !== 'sit') put(M.packs, _n, L.cap);
       }
 
+      const cape = P.wear === 'coat' ? smooth(P.cover) : 0;
+      if (cape > 0) { // drawn down from the neck; shorter over a lap or a saddle
+        const down = cape * (seated || riding ? 0.55 : 1);
+        _n.copy(_body).multiply(_k.makeScale(clamp(L.chest, 0.95, 1.05), down, L.pack ? 1.3 : 1.04).setPosition(0, 1.56 * (1 - down), 0));
+        put(M.capes, _n, COATS[Math.floor(hash(P, 24) * COATS.length)]);
+      }
+
       // the head turns on the neck, each one its own shape
       _k.makeRotationFromEuler(_e.set(pose.nod, pose.turn, pose.tilt)).scale(_s.set(L.head[0], L.head[1], L.head[0]));
       _a.set(0, 1.52, 0).applyMatrix4(_k);
       _k.setPosition(-_a.x, 1.52 - _a.y, -_a.z).premultiply(_body);
+      if (cape > 0.5 && !P.hat) put(M.hoods, _k, COATS[Math.floor(hash(P, 24) * COATS.length)]);
       const hairdo = L.hairdo;
       if (full) figures.bone(i, 2, _k);
       else {
@@ -2796,6 +2947,13 @@ export class Crowd {
           const length = _b.length();
           _a.addScaledVector(_b.divideScalar(length), -0.07);
           put(M.shovels, _n.compose(_a, _q.setFromUnitVectors(UP, _b), _s.set(1, (length + 0.07) / 1.08, 1)), WHITE);
+          _q.setFromAxisAngle(UP, pose.yaw);
+        }
+        if (P.raised && j === 1) { // from the hand to above the head, wherever the arm has got to
+          if (body) figures.bodies.grip(i, j, _a); else _a.set(0, -0.33, 0).applyMatrix4(_fore);
+          _b.set(0.03 + Math.sin(this.t * 1.3 + P.phase) * 0.015, 2.1, 0.045).applyMatrix4(_m).sub(_a).normalize();
+          const open = 0.14 + 0.86 * smooth(P.cover);
+          put(M.brollies, _n.compose(_a, _q.setFromUnitVectors(UP, _b), _s.set(P.scale * open, P.scale * L.tall, P.scale * open)), BROLLIES[Math.floor(hash(P, 24) * BROLLIES.length)]);
           _q.setFromAxisAngle(UP, pose.yaw);
         }
         if (P.bag && (!fallen || knocked) && (j === 0 || P.twoBags)) {
