@@ -3,6 +3,8 @@
 // saves .shots/r1-<name>.jpg for every shot, or only those named: s.run('r1', ['hero']).
 // Returns what each frame cost. Nothing here ships: the build does not include tools/.
 
+import { SIGHT } from '/src/world/sight.js';
+
 const W = 1080, H = 1920;
 const HALF = 1456, PITCH = 104;
 const lineAt = (k) => -HALF + k * PITCH;
@@ -27,14 +29,15 @@ const SHOTS = {
 
 const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function run(prefix = 'shot', only, { time = 'day', weather = 'clear' } = {}) {
+/** `extra`: more shots, in the same form as SHOTS. */
+export async function run(prefix = 'shot', only, { time = 'day', weather = 'clear', extra = {} } = {}) {
   const { game: g, renderer } = window.__sf;
   const suit = g.player.def || (await import('/src/suits/suits.js')).SUITS[0];
   if (g.settings.time !== time || g.settings.weather !== weather) { g.settings.time = time; g.settings.weather = weather; g.applyEnvironment(); await settle(4000); }
   g.start('free', 'veteran', suit);
   g.applyQuality();
   const out = {};
-  for (const [name, shot] of Object.entries(SHOTS)) {
+  for (const [name, shot] of Object.entries({ ...SHOTS, ...extra })) {
     if (only && !only.includes(name)) continue;
     out[name] = await take(g, renderer, `${prefix}-${name}`, shot);
   }
@@ -99,6 +102,9 @@ async function take(g, renderer, file, shot) {
   c.aspect = W / H; c.fov = fov; c.near = 0.3; c.updateProjectionMatrix();
   g.sky.follow(c);
   c.updateMatrixWorld(); // the crowd is posed for this camera, as it would be for the player's
+  SIGHT.look(c); // and nothing in its view is left out
+  g.city.update(0, g.city.t, g.player.pos);
+  g.city.conceal(c.position, g.player.pos, g.sunDir, 120, true);
   g.city.people.camera = c;
   g.city.people.update(0, g.player.pos, g.city.traffic.clock);
   // the suit stays out of the pictures that are not about it

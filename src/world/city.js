@@ -27,6 +27,7 @@ import { partsNear, makeKit, Sink, building, house, GLASS, curtainWall } from '.
 import { buildPlazas } from './plazas.js';
 import { Metro } from './metro.js';
 import { StreetLights } from './streetLights.js';
+import { Bazaar } from './bazaar/index.js';
 
 export const PITCH = 104;      // block + road
 export const BLOCK = 80;
@@ -646,6 +647,7 @@ export class City {
     });
     this.metro = new Metro(g, this);
     this.metro.update(0, this.plaza);
+    this.bazaar = new Bazaar(this);
     this.outskirts.update(this.plaza, Infinity);
     this.updateTiles(this.plaza);
     this.buildMinimapImage();
@@ -808,7 +810,7 @@ export class City {
     this.concealed = true;
   }
 
-  screened() { return this.screens ??= [this.trees, ...this.lampTiles, ...this.architecture, this.bandstands, this.hedges, this.strips, this.posts, ...this.people.tiles, this.outskirts]; }
+  screened() { return this.screens ??= [this.trees, ...this.lampTiles, ...this.architecture, this.bandstands, this.hedges, this.strips, this.posts, ...this.people.tiles, ...this.bazaar.tiles, this.outskirts]; }
 
   updateTiles(focus) {
     this.trees.update(focus);
@@ -818,6 +820,7 @@ export class City {
     this.hedges.update(focus);
     this.strips.update(focus);
     this.posts.update(focus);
+    for (const t of this.bazaar.tiles) t.update(focus);
   }
 
   updateTraffic(dt, focus) {
@@ -860,7 +863,7 @@ export class City {
   setLean(on, focus) {
     if (LEAN.on === on) return;
     setLean(on);
-    for (const t of [this.trees, ...this.lampTiles, ...this.architecture, this.bandstands, this.hedges, this.strips, this.posts, ...this.people.tiles]) t.refresh();
+    for (const t of [this.trees, ...this.lampTiles, ...this.architecture, this.bandstands, this.hedges, this.strips, this.posts, ...this.people.tiles, ...this.bazaar.tiles]) t.refresh();
     this.distant.refresh();
     this.outskirts.drawn.x = this.hawkers.last.x = this.metro.at = 1e9;
     this.parked.refresh();
@@ -891,6 +894,7 @@ export class City {
     this.updateTraffic(dt, focus);
     this.updateTiles(focus);
     this.boats.update(dt, focus);
+    this.bazaar.update(dt, t, focus);
     this.distant.update(focus);
     this.follow(focus);
     this.updateParts(focus);
