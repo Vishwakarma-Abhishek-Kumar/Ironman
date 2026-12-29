@@ -84,6 +84,10 @@
 .load-box .motto { font-size: clamp(11px, 1.15vw, 18px); margin: 1.6em 0 2.4em .3em; }
 .load-bar { width: min(420px, 78vw); height: 6px; background: rgba(158,186,232,.2); transform: skewX(-24deg); overflow: hidden; }
 .load-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #b9833a, #ffe7b4); transition: width .2s; }
+/* the first screen: a button where the bar will be */
+.load-box .enter { display: none; }
+#loading.waits .enter { display: block; }
+#loading.waits .load-bar, #loading.waits #loadText { display: none; }
 #loadText { margin-top: 14px; font-size: 13px; letter-spacing: .14em; color: var(--dim); }
 
 /* ---------- Landing page ---------- */

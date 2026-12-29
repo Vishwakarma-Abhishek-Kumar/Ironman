@@ -179,7 +179,6 @@ export class Game {
     this.mode.start();
     this.pickups.powerT = 0;
     this.pickups.keepPower(0, this.player.pos, this.city);
-    this.audio.stopMusic(); // out here it is the city that is heard
   }
 
   /**
@@ -200,7 +199,8 @@ export class Game {
     this.driving.prime(ahead);
     (this.rush ||= createRush(this.renderer)).render(this.camera, null, /high|ultra/.test(this.settings.quality) ? 7 : 4);
     this.city.waves.prime(this.renderer, this.player.pos);
-    this.update(1 / 30);
+    this.backstage = true; // nobody is flying yet: the city keeps quiet
+    try { this.update(1 / 30); } finally { this.backstage = false; }
   }
 
   /** Builds the shaders of what stage() has set out. The graphics card may take half a minute the first time: the menu is open meanwhile. */
@@ -386,8 +386,8 @@ export class Game {
     this.sun.position.copy(_v).addScaledVector(this.sunDir, 600);
     this.sun.target.position.copy(_v);
 
-    this.audio.engine(P.alive ? P.thrust : 0, this.driving.active ? 0 : P.speed, P.boosting, P.alive, P.grounded); // a car has its own wind
-    this.streetSound.update(dt);
+    if (!this.backstage) this.audio.engine(P.alive ? P.thrust : 0, this.driving.active ? 0 : P.speed, P.boosting, P.alive, P.grounded); // a car has its own wind
+    if (!this.backstage) this.streetSound.update(dt);
     if (this.hud) this.hud.update(this, dt);
   }
 

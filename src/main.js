@@ -41,6 +41,7 @@ let profile = loadProfile();
 const audio = new AudioSys();
 audio.setVolumes(settings.music, settings.sfx);
 audio.setMuted(settings.muted);
+audio.theme.play(); // from the loading screen on
 const input = new Input(canvas, $('touch'));
 document.body.classList.toggle('by-touch', input.isTouch);
 const sideways = input.isTouch ? playSideways({ onUpright: () => { if (state === 'playing') pause(); } }) : null;
@@ -278,7 +279,7 @@ function goMenu() {
   if (!hangar.def || hangar.def.id !== currentSuit.id) hangar.setSuit(currentSuit);
   renderModeList(); renderPilot(); renderSuits();
   showScreen('menu');
-  audio.playMusic('menu');
+  audio.theme.play();
 }
 
 // ---------------- Hangar ----------------
@@ -391,6 +392,7 @@ function launch() {
   audio.init();
   if (!whenWarm(launch)) return;
   state = 'playing';
+  audio.theme.stop(); // out there it is the city that is heard
   pace.steady = false; // it may only have been something else keeping the computer busy
   input.reset();
   input.enabled = true;
@@ -623,7 +625,7 @@ function bindUI() {
   document.querySelectorAll('button').forEach((b) => b.addEventListener('pointerenter', () => { if (b.closest('#menu, #hangar, .modal')) audio.hover(); }));
 
   // first interaction unlocks audio
-  const unlock = () => { audio.init(); if (state === 'menu' || state === 'hangar') audio.playMusic('menu'); };
+  const unlock = () => audio.init();
   window.addEventListener('pointerdown', unlock, { once: true });
   window.addEventListener('keydown', unlock, { once: true });
 
@@ -708,6 +710,22 @@ function frame(now) {
 }
 
 // ---------------- Boot ----------------
+/** The first screen, until its button is pressed: a browser lets the music play only after a press on the page. */
+function entered() {
+  return new Promise((go) => {
+    const enter = () => {
+      window.removeEventListener('keydown', key);
+      audio.init();
+      audio.theme.start();
+      audio.click();
+      $('loading').classList.remove('waits');
+      go();
+    };
+    const key = (e) => { if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && !e.repeat) { e.preventDefault(); enter(); } };
+    $('btnEnter').addEventListener('click', enter, { once: true });
+    window.addEventListener('keydown', key);
+  });
+}
 async function boot() {
   const fill = $('loadFill'), text = $('loadText');
   const progress = (p, msg) => { fill.style.width = `${Math.round(p * 100)}%`; if (msg) text.textContent = msg; };
@@ -715,6 +733,7 @@ async function boot() {
   setupRenderer();
   onResize();
   bindUI();
+  await entered();
   await tick();
   try {
     await game.init(progress);

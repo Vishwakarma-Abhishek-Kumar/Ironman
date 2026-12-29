@@ -41,3 +41,5 @@ Every file here was cut, cleaned and joined from these recordings. All are free 
 - PondiTraffic.mp3 (traffic, Puducherry): https://archive.org/details/aporee_60151_69088 (public domain)
 - 05PiotrekZylaPrakrtiHornyTucTuc.mp3 (auto rickshaw ride, Delhi): https://archive.org/details/aporee_51430_58685 (public domain)
 - 332chDELHIATMOmetroRajivChowkstationplatformannouncements.mp3 (Rajiv Chowk metro, Delhi): https://archive.org/details/aporee_52841_60373 (public domain)
+
+The title track, `theme.mp3`, is not one of these: "Indian Trap Beat" by 9JackJack8, supplied by the project's owner (file `9jackjack8-indian-trap-beat-271682.mp3`). Its licence is not recorded here.
