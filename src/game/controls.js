@@ -49,16 +49,23 @@ export const TOUCH_MANUAL = [
         ],
       },
       {
+        title: 'Weapons of light',
+        rows: [
+          { keys: 'DISC', name: 'Returning disc', text: 'Cuts through up to four enemies, then flies back to his hand.' },
+          { keys: 'BOW', name: 'Splitting bow', text: 'Hold to draw, let go to shoot. A full draw splits into seven arrows.' },
+          { keys: 'MACE', name: 'Mace', text: 'Splits the ground in front of you. On foot.' },
+          { keys: 'HOOD', name: 'Hood', text: 'Bare head, hood, helmet, or the hood over the helmet.' },
+        ],
+      },
+      {
         title: 'Under POWERS',
         rows: [
           { keys: 'CORE BEAM', name: 'Core beam', text: 'A heavy beam from the chest.' },
           { keys: 'TWIN BEAMS', name: 'Twin beams', text: 'Hold for a beam from each palm.' },
-          { keys: 'FIRE JETS', name: 'Fire jets', text: 'Hold to pour flame ahead.' },
           { keys: 'SUN SWEEP', name: 'Sun sweep', text: 'A beam swept across everything ahead.' },
           { keys: 'WARD FIELD', name: 'Ward field', text: 'Soaks up three hits.' },
           { keys: 'SHOCK RING', name: 'Shock ring', text: 'A blast wave all round you.' },
           { keys: 'DIVE SLAM', name: 'Dive slam', text: 'Plunge from the air.' },
-          { keys: 'FRACTURE', name: 'Fracture', text: 'Split the ground in front of you. On foot.' },
           { keys: 'GRAPPLE', name: 'Grapple line', text: 'Aim at a building and hold to reel in.' },
           { keys: 'AIR DASH', name: 'Air dash', text: 'Burst toward the crosshair.' },
           { keys: 'FOCUS', name: 'Focus', text: 'Lock on to the nearest enemy.' },
@@ -136,17 +143,23 @@ export const MANUAL = [
         ],
       },
       {
+        title: 'Weapons of light',
+        rows: [
+          { id: 'disc', keys: '2', name: 'Returning disc', text: 'Cuts through up to four enemies, then flies back to his hand.' },
+          { id: 'bow', keys: '3', name: 'Splitting bow', text: 'Hold to draw, let go to shoot. A full draw splits into seven arrows.' },
+          { id: 'mace', keys: 'X', name: 'Mace', text: 'On foot, splits the ground in front of you.' },
+          { id: 'hood', keys: 'Y', name: 'Hood', text: 'Bare head, hood, helmet, or the hood over the helmet.' },
+        ],
+      },
+      {
         title: 'Suit abilities',
         rows: [
           { id: 'fire', keys: 'LMB / RMB', name: 'Palm bolts and twin beams', text: 'Left fires bolts from the right palm. Hold right for two beams.' },
           { id: 'corebeam', keys: '1', name: 'Core beam', text: 'A heavy beam from the chest.' },
-          { id: 'salvo', keys: '2', name: 'Shoulder salvo', text: 'A volley of small missiles.' },
-          { id: 'jets', keys: '3', name: 'Fire jets', text: 'Hold to pour flame ahead. Works while boosting.' },
           { id: 'sweep', keys: '4', name: 'Sun sweep', text: 'A beam swept in an arc across everything ahead.' },
           { id: 'ward', keys: '5', name: 'Ward field', text: 'Soaks up three hits in 3.2 s.' },
           { id: 'grapple', keys: '6', name: 'Grapple line', text: 'Aim at a building within 155 m and hold to reel in.' },
           { id: 'shockring', keys: 'Q', name: 'Shock ring', text: 'A blast wave all round you.' },
-          { id: 'fracture', keys: 'X', name: 'Fracture', text: 'A ground-splitting strike in front of you.' },
           { id: 'slam', keys: 'E', name: 'Dive slam', text: 'Plunge from the air. Space cancels. Shares a cooldown with shock ring.' },
           { id: 'carthrow', keys: 'T', name: 'Car throw', text: 'Face a car, tap to lift it, tap again to throw. E drops it.' },
         ],
@@ -187,9 +200,6 @@ export const MANUAL = [
       {
         title: 'Hangar',
         rows: [
-          { keys: '← / →', name: 'Browse', text: 'Step through the suits.' },
-          { keys: '1 – 9', name: 'Jump', text: 'Preview one of the first nine suits.' },
-          { keys: 'Enter', name: 'Equip', text: 'Wear the suit on show.' },
           { keys: 'Drag', name: 'Rotate', text: 'Turn the suit on its platform.' },
           { keys: 'E', name: 'Replay', text: 'Watch the suit assemble again.' },
           { keys: 'G / Esc', name: 'Leave', text: 'Back to the menu.' },

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, rand, angleDiff, segPointDist } from '../core/util.js';
 import { carKit } from '../world/vehicles.js';
+import { Arsenal } from './arsenal.js';
 
 // The 'Suit abilities' of controls.js (palm bolts stay in game.js). Each frame the game calls
 // before(), then player.update() with movement blanked while `locked`, then after().
@@ -18,6 +19,7 @@ const _c = new THREE.Color();
 // [energy, seconds before it can be used again]; shock ring and dive slam share `burst`
 const COST = {
   corebeam: [18, 8], salvo: [14, 5], sweep: [24, 10], ward: [20, 9], grapple: [5, 0.5],
+  disc: [12, 3], bow: [10, 1.6], mace: [18, 6], // Vikrant's, in place of salvo, jets and fracture
   shockring: [22, 3.6], slam: [24, 3.6], fracture: [16, 6], carthrow: [14, 6],
 };
 const BEAM_DRAIN = 9, JET_DRAIN = 12, REEL_DRAIN = 2.5; // energy a second
@@ -68,6 +70,7 @@ export class Abilities {
 
     this.lent = []; // traffic cars taken off the road, to be put back later
     this.carMesh = null;
+    this.arsenal = new Arsenal(game, this);
     this.reset();
   }
 
@@ -82,6 +85,8 @@ export class Abilities {
     this.ringT = this.crackT = -1;
     this.pose = null; this.poseW = 0; this.angle = 0; this.elev = 0;
     this.gunT = this.gunW = this.kick = 0;
+    Object.assign(this.cd, { disc: 0, bow: 0, mace: 0 });
+    this.arsenal.reset();
     for (const { car } of this.lent) car.hidden = false;
     this.lent.length = 0;
     this.removeCar();
@@ -89,7 +94,7 @@ export class Abilities {
   }
 
   /** While true the game gives the player no movement input. */
-  get locked() { return !!(this.slam || this.reel || this.core || this.sweeping) || this.recoverT > 0 || this.strikeT > 0; }
+  get locked() { return !!(this.slam || this.reel || this.core || this.sweeping) || this.recoverT > 0 || this.strikeT > 0 || this.arsenal.locked; }
 
   /** Both hands full: the game may hold its fire. */
   get carrying() { return this.car?.state === 'held'; }
@@ -118,6 +123,7 @@ export class Abilities {
     P.gunUp = this.gunT > 0 && !G.melee?.move;
     if (!P.alive || P.powerless || G.freezePlayer) { this.cancel(); return; }
 
+    const hero = this.arsenal.has;
     if (this.slam) this.stepSlam(dt, input);
     else if (this.reel) this.stepReel(dt, input);
 
@@ -129,17 +135,19 @@ export class Abilities {
       if (input.hit('KeyE')) { if (full) this.drop(); else this.startSlam(); }
       else if (input.hit('KeyT')) { if (!full) this.lift(); else if (this.car.t >= 0.45) this.throwCar(); }
       else if (input.hit('KeyQ')) this.shockRing();
+      else if (hero && input.hit('Digit2')) { if (!full) this.arsenal.startDisc(); }
       else if (input.hit('Digit2') && this.spend('salvo')) { this.queue = SALVO; this.queueT = 0; this.marks = this.markTargets(); }
       else if (full) { /* the rest need a free hand */ }
       else if (input.hit('Digit1') && this.spend('corebeam')) { this.core = { t: 0 }; G.audio.roll(); }
       else if (input.hit('Digit4') && this.spend('sweep')) this.startSweep();
       else if (input.hit('Digit6')) this.startGrapple();
-      else if (input.hit('KeyX')) this.fracture();
+      else if (input.hit('KeyX')) { if (hero) this.arsenal.startMace(); else this.fracture(); }
     }
 
     const hands = !this.locked && !this.carrying && !G.melee?.move; // RMB is melee's follow-up then
-    const jets = hands && input.down('Digit3') && P.energy > (this.jetsOn ? 0.2 : 4);
-    const beams = hands && !jets && !!input.mouseAlt && P.energy > 0.2;
+    if (hero) this.arsenal.holdBow(dt, input.down('Digit3'), hands && !this.arsenal.locked);
+    const jets = hands && !hero && input.down('Digit3') && P.energy > (this.jetsOn ? 0.2 : 4);
+    const beams = hands && !jets && !this.arsenal.pose && !!input.mouseAlt && P.energy > 0.2;
     if (jets && !this.jetsOn) G.audio.missile();
     if (beams && !this.beamsOn) G.audio.zap();
     this.jetsOn = jets; this.beamsOn = beams;
@@ -169,6 +177,7 @@ export class Abilities {
       if (this.reel) this.drawCable();
       if (this.queue) this.launch(dt);
     }
+    if (this.arsenal.has) this.arsenal.update(dt);
 
     this.updateWard(dt);
     this.updateCar(dt);
@@ -181,8 +190,11 @@ export class Abilities {
     this.slam = this.reel = this.core = this.sweeping = null;
     this.beamsOn = this.jetsOn = false;
     this.queue = 0;
+    this.arsenal.cancel();
     if (this.carrying) this.drop();
   }
+
+  costOf(move) { return COST[move][0]; }
 
   spend(move) {
     const P = this.game.player, [energy, cool] = COST[move];
@@ -566,12 +578,14 @@ export class Abilities {
     G.audio.boom(1.5);
   }
 
-  fracture() {
+  /** `mace`: struck by Vikrant's mace, which has been paid for: wider, harder and blue. */
+  fracture(mace = false) {
     const G = this.game, P = G.player, city = G.city, foot = 0.98 * P.def.build.scale;
     const ground = this.floorAt(P.pos, foot);
     if (ground.wet) { G.flashSub('NO SOLID GROUND'); return; }
     if (P.pos.y - foot - ground.y > 14) { G.flashSub('TOO HIGH TO STRIKE'); return; }
-    if (!this.spend('fracture')) return;
+    if (!mace && !this.spend('fracture')) return;
+    this.cold = mace;
     this.strikeT = 0.5;
     P.vel.set(0, P.grounded ? 0 : -18, 0);
     P.shake = Math.max(P.shake, 0.9);
@@ -608,7 +622,13 @@ export class Abilities {
       if (!e.alive) continue;
       const dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, up = e.pos.y - ground.y;
       const along = dx * fx + dz * fz, off = Math.abs(dz * fx - dx * fz);
-      if (along > -e.radius && along < reach + e.radius && off < 4.5 + e.radius && up > -4 && up < 9 + e.radius) G.enemies.damage(e, P.stats.missileDamage * 1.6, e.pos);
+      if (along > -e.radius && along < reach + e.radius && off < 4.5 + e.radius && up > -4 && up < 9 + e.radius) G.enemies.damage(e, P.stats.missileDamage * (mace ? 1.9 : 1.6), e.pos);
+    }
+    if (mace) {
+      const at = new THREE.Vector3(P.pos.x + fx * 1.4, ground.y + 0.3, P.pos.z + fz * 1.4);
+      this.shock(at, 11, _c.set(P.def.colors.glow).multiplyScalar(2.4));
+      G.fx.burst(at, _c, 50, 30, 0.4, 0.6);
+      this.hurtEnemies(at, 11, P.stats.missileDamage * 0.7);
     }
     for (let d = 3; d <= reach + 2; d += 6) this.harm(new THREE.Vector3(P.pos.x + fx * d, ground.y + 0.2, P.pos.z + fz * d), 4.5);
     G.audio.crash();
@@ -804,12 +824,13 @@ export class Abilities {
     const shown = Math.min(this.crackN, Math.ceil((this.crackN * t) / 0.25));
     for (let i = mesh.count; i < shown; i++) { // rubble thrown up as the split runs on
       const p = this.tips[i];
-      this.game.fx.sparks(p, _c.setRGB(4, 2, 0.6), 7);
+      this.game.fx.sparks(p, this.cold ? _c.setRGB(0.6, 2, 4) : _c.setRGB(4, 2, 0.6), 7);
       this.game.fx.smoke.puff(p, rand(-1.5, 1.5), rand(2, 7), rand(-1.5, 1.5), 0.25, rand(0.8, 1.5), 0.5, rand(1.8, 3), 0.5);
     }
     mesh.count = shown;
     const cool = Math.min(1, t / 1.6);
     this.crackMat.color.setRGB(lerp(4.5, 0.06, cool), lerp(1.5, 0.03, cool), lerp(0.3, 0.02, cool));
+    if (this.cold) this.crackMat.color.setRGB(this.crackMat.color.b, this.crackMat.color.g, this.crackMat.color.r);
     this.crackMat.opacity = Math.min(1, 3 - t);
   }
 
@@ -818,6 +839,7 @@ export class Abilities {
   // ------------------------------------------------------------
   poseName() {
     if (this.slam) return 'dive';
+    if (this.arsenal.pose) return this.arsenal.pose;
     if (this.recoverT > 0 || this.strikeT > 0) return 'kneel';
     if (this.carrying) return 'carry';
     if (this.throwT > 0) return 'hurl';
@@ -892,6 +914,7 @@ export class Abilities {
     // straight along a line `e` radians above level, however far the body is leaning
     const point = (e) => -Math.PI / 2 - e - P.bodyPitch;
     switch (name) {
+      case 'throw': case 'bow': case 'mace': this.arsenal.strike(name, { arm, leg, mix, point }, w); break;
       case 'aim': arm(0, point(P.pitch), 0.08, -0.05); arm(1, point(P.pitch), 0.08, -0.05); break;
       case 'core': arm(0, 0.45, 0.65, -0.3); arm(1, 0.45, 0.65, -0.3); torso.rotation.x -= 0.18 * w; break;
       case 'sweep': arm(1, point(P.pitch), 0.1, -0.05); arm(0, 0.45, 0.5, -0.4); torso.rotation.y += this.angle * 0.85 * w; break;

@@ -38,6 +38,7 @@ export class Player {
     this.gloss = 0.9;
   }
 
+  setHead(wears) { this.head = wears; this.model?.setHead(wears); }
   setStudio(env) { this.studio = env; this.shine(); }
   setGloss(level) { this.gloss = level; this.shine(); }
   shine() { if (this.studio && this.model) this.model.reflect(this.studio, this.gloss); }
@@ -46,6 +47,7 @@ export class Player {
     if (this.model) { this.scene.remove(this.model.root); this.model.dispose(); }
     this.def = def;
     this.model = buildSuit(def);
+    this.model.setHead(this.head);
     this.model.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(this.model.root);
     const model = this.model; // plates arrive later; their shadow then comes from simple stand-ins

@@ -4,7 +4,7 @@ import { LEAN, within } from '../lean.js';
 import { SIGHT } from '../sight.js';
 import { box, join, rod, tinted, tube } from './kit.js';
 
-// What stands parked at the kerb: slanted rows of scooters and motorbikes, bicycles, waiting
+// What stands parked at the kerb: scooters and motorbikes alone or a few together, bicycles, waiting
 // cycle-rickshaws, a hand cart tipped on its shafts, now and then a painted goods lorry. They all face
 // +z. One pool of instances for each kind serves the whole town and is filled with what is in view:
 // tiles would cost a draw call for every kind and tile.
@@ -261,10 +261,18 @@ function park(plan, side, rng, t, dice) {
   const tone = Math.floor(rng() * 8), hand = rng() < 0.5 ? -1 : 1, list = [];
   const stand = (kind, at, o, yaw, lean = 0) => list.push({ kind, t: at, o, yaw, lean });
   let wide, deep, high = 1.05, middle;
-  if (dice < 0.3) { // two-wheelers, mostly scooters or mostly motorbikes
-    const n = 3 + Math.floor(rng() ** 1.5 * 6), slant = hand * (0.35 + rng() * 0.25), much = rng() < 0.6 ? 0.8 : 0.25, step = 0.82 + rng() * 0.08;
-    for (let k = 0; k < n; k++) stand(rng() < much ? 'scooter' : 'bike', t + (k - (n - 1) / 2) * step + (rng() - 0.5) * 0.12, 1.1 + rng() * 0.18, PI + slant + (rng() - 0.5) * 0.16, 0.09 + rng() * 0.05);
-    wide = (n * step) / 2 + 0.2; deep = 0.95; middle = 1.2;
+  const two = dice < 0.3;
+  if (two) { // two-wheelers, mostly scooters or mostly motorbikes: often one or a pair, each left as its owner liked
+    const n = 1 + Math.floor(rng() ** 1.8 * 5), slant = hand * (0.3 + rng() * 0.3), much = rng() < 0.6 ? 0.8 : 0.25, row = [];
+    let long = 0, was = 0;
+    for (let k = 0; k < n; k++) {
+      const turn = slant + (rng() - 0.5) * 0.5;
+      // clear of the last one however the two are turned, and some way on; now and then a whole place is empty
+      if (k) long += (1 + Math.sin(Math.abs(turn - was))) / Math.cos(turn) + (rng() < 0.2 ? 1 : rng() ** 2 * 0.6);
+      row.push([long, was = turn]);
+    }
+    for (const [along, turn] of row) stand(rng() < much ? 'scooter' : 'bike', t + along - long / 2, 1.1 + rng() * 0.18, (rng() < 0.15 ? 0 : PI) + turn, 0.09 + rng() * 0.05);
+    wide = long / 2 + 0.9; deep = 0.95; middle = 1.2;
   } else if (dice < 0.5) {
     const n = 2 + Math.floor(rng() * 3), slant = hand * (0.5 + rng() * 0.3);
     for (let k = 0; k < n; k++) stand('bicycle', t + (k - (n - 1) / 2) * 0.62, 1.05 + rng() * 0.15, PI + slant + (rng() - 0.5) * 0.24, 0.13 + rng() * 0.07);
@@ -287,7 +295,8 @@ function park(plan, side, rng, t, dice) {
   if (!spots.every((p) => plan.free(p.x, p.z, r))) return null;
   for (const p of spots) plan.take(p.x, p.z, r);
   const c = side.at(t, middle);
-  plan.block(c.x, c.z, side.face, wide - 0.1, deep, high);
+  if (two) for (const it of list) { const p = side.at(it.t, it.o); plan.block(p.x, p.z, side.face + it.yaw, 0.37, 1, high); } // room to walk between them
+  else plan.block(c.x, c.z, side.face, wide - 0.1, deep, high);
   // the matrices are only worked out once someone comes near: there are thousands of groups
   const make = () => list.map(({ kind, t: along, o, yaw, lean }, i) => {
     const p = side.at(along, o), turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, side.face + yaw, -lean, 'YXZ'));
@@ -317,7 +326,7 @@ export function rides(plan) {
   for (const side of plan.sides) {
     const tries = side.kind === 'park' ? (side.market ? 4 : 1) : side.market ? 16 : side.old ? 4 : side.harbour || rng() < 0.6 ? 1 : 2;
     for (let k = 0; k < tries; k++) {
-      // the long things first, while there is room; then every other one a row of two-wheelers
+      // the long things first, while there is room; then every other one some two-wheelers
       const what = k ? (k % 2) * rng() * 0.75 : rng() < 0.3 ? 0.75 + rng() * 0.25 : 0;
       const g = park(plan, side, rng, (rng() - 0.5) * 54, what);
       if (g) groups.push(g);

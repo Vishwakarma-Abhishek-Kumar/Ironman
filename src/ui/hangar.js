@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { makeStudioEnv } from '../core/studio.js';
 import { loadHDR } from '../world/assets.js';
-import { buildSuit, disposeRig } from '../suits/model.js';
-import { loadRig } from '../armour/three/armour';
-import { createDeployment, totalTime } from '../armour/assembly/engine';
+import { buildSuit } from '../suits/model.js';
 import { glowColor, damp } from '../core/util.js';
 import { HoloRig } from './workshop.js';
 
@@ -13,6 +11,7 @@ const STANDING = { ground: 1, phase: 0, stride: 0, run: false };
 export class HangarScene {
   constructor(renderer) {
     this.renderer = renderer;
+    this.warmed = new WeakSet(); // pictures that the graphics card has
     const s = (this.scene = new THREE.Scene());
     s.background = new THREE.Color(0x04070c);
     s.fog = new THREE.Fog(0x04070c, 12, 34);
@@ -23,6 +22,7 @@ export class HangarScene {
       if (!sky) return;
       s.environment = sky.env;
       s.environmentIntensity = 0.16;
+      this.studio();
     });
 
     this.camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
@@ -100,23 +100,37 @@ export class HangarScene {
   /** Plays the suit's own assembly on the platform, then hands back to the turntable. */
   playSuitUp() {
     this.stopSuitUp();
-    const def = this.def, show = (this.show = { t: 0, caption: '' });
-    loadRig(def.armour).then((rig) => {
-      if (this.show !== show) return disposeRig(rig);
-      show.rig = rig;
-      show.run = createDeployment(def.armour, rig);
-      show.total = totalTime(def.armour);
-      show.holder = new THREE.Group();
-      show.holder.position.y = 0.29;
-      show.holder.add(rig.root, show.run.props);
-      show.run.update(0);
-      this.scene.add(show.holder);
-      this.suit.root.visible = false;
+    const show = (this.show = { t: 0, caption: '', head: 'bare' }), suit = this.suit;
+    suit.setHead('bare');
+    suit.ready.then(async () => {
+      if (this.show !== show) return;
+      const run = suit.dressing(this.audio);
+      suit.root.visible = false;
+      await this.warm(suit.root);
+      if (this.show !== show) return;
+      suit.root.visible = true;
+      show.run = run;
+      show.lights = [this.keyLight, this.rimLight, this.warmLight].map((l) => [l, l.intensity]);
+      this.scene.add(run.props);
+      show.total = run.total;
+      this.rotY = this.targetRot = 0;
       this.backdrop.visible = false;
     }).catch((err) => {
-      console.error('Suit-up failed', def.id, err);
+      console.error('Suit-up failed', err);
       if (this.show === show) this.stopSuitUp();
     });
+  }
+
+  /** Gets a model's pictures and shaders ready a frame at a time, where its first drawing would hold everything up. */
+  async warm(root) {
+    const pictures = new Set();
+    root.traverse((o) => { if (o.isMesh) for (const v of Object.values(o.material)) if (v?.isTexture && v.image && !this.warmed.has(v)) pictures.add(v); });
+    for (const p of pictures) {
+      this.renderer.initTexture(p);
+      this.warmed.add(p);
+      await new Promise((next) => requestAnimationFrame(next));
+    }
+    await this.renderer.compileAsync(root, this.camera, this.scene);
   }
 
   stopSuitUp() {
@@ -124,12 +138,13 @@ export class HangarScene {
     if (!show) return;
     this.show = null;
     if (show.run) {
-      this.scene.remove(show.holder);
       show.run.dispose();
-      disposeRig(show.rig);
+      this.scene.remove(show.run.props);
+      show.lights.forEach(([l, was]) => { l.intensity = was; });
+      this.studio();
       this.rotY = this.targetRot = 0; // the finished suit was facing front
     }
-    if (this.suit) this.suit.root.visible = true;
+    if (this.suit) { this.suit.root.visible = true; this.suit.setHead(this.head); }
     this.backdrop.visible = this.layout !== 'menu';
     this.camera.fov = 30;
     this.camera.updateProjectionMatrix();
@@ -140,11 +155,18 @@ export class HangarScene {
     const show = this.show;
     show.t = Math.min(show.total, show.t + dt);
     show.run.update(show.t);
+    const head = show.run.head(show.t) || this.head;
+    if (head !== show.head) this.suit.setHead(show.head = head);
     show.caption = show.run.caption(show.t);
+    if (show.lights) {
+      const k = show.run.lights(show.t);
+      show.lights.forEach(([l, was], i) => { l.intensity = was * k[i]; });
+      this.studio(k[2]);
+    }
     const c = show.run.camera(show.t), aspect = innerWidth / innerHeight;
     const d = c.dist * (aspect < 0.8 ? 1.75 : aspect < 1.2 ? 1.25 : 1);
     if (this.camera.fov !== 32) { this.camera.fov = 32; this.camera.updateProjectionMatrix(); }
-    const lift = this.phoneLift();
+    const lift = this.phoneLift() * c.dist / 5; // less of it close up, or his head leaves the frame
     this.camera.position.set(Math.sin(c.az) * d, Math.max(0.12, c.y + c.el * c.dist) + 0.29 - lift, Math.cos(c.az) * d);
     this.camera.lookAt(0, c.y + 0.29 - lift, 0);
     if (show.t >= show.total) this.stopSuitUp();
@@ -160,9 +182,11 @@ export class HangarScene {
     this.stopSuitUp();
     if (this.suit) { this.scene.remove(this.suit.root); this.suit.dispose(); }
     this.suit = buildSuit(def);
+    this.suit.setHead(this.head);
     this.suit.root.position.y = 0.29 + 0.98 * def.build.scale;
     this.suit.setFlamesVisible(false);
     this.scene.add(this.suit.root);
+    this.suit.ready.then(() => this.studio());
     this.ringMat.color.copy(glowColor(def.colors.glow, 1.5));
     this.rimLight.color.set(def.colors.glow);
     this.def = def;
@@ -171,6 +195,13 @@ export class HangarScene {
     this.holo.setSuit(def.colors.glow, def.build.scale);
     this.placeHalo();
   }
+
+  /** The studio's reflections on him, brighter than on the room: metal looks like what it reflects. */
+  studio(k = 1) {
+    this.suit?.root.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material.envMap = this.scene.environment; o.material.envMapIntensity = 0.58 * k; } });
+  }
+
+  setHead(wears) { this.head = wears; if (!this.show) this.suit?.setHead(wears); }
 
   placeHalo() {
     const sc = this.def?.build.scale || 1;
@@ -185,8 +216,8 @@ export class HangarScene {
     this.backdrop.visible = !hero;
     this.halo.visible = this.holo.group.visible = hero;
     const light = (l, [x, y, z], intensity) => { l.position.set(x, y, z); l.intensity = intensity; };
-    light(this.keyLight, hero ? [-1.6, 5.5, 4] : [2.5, 7, 4.5], hero ? 40 : 60);
-    light(this.rimLight, hero ? [-3, 3.2, -2.2] : [-3, 4.5, -4], hero ? 40 : 30);
+    light(this.keyLight, hero ? [-1.6, 5.5, 4] : [2.5, 7, 4.5], hero ? 40 : 32);
+    light(this.rimLight, hero ? [-3, 3.2, -2.2] : [-3, 4.5, -4], hero ? 40 : 16);
     light(this.warmLight, hero ? [2.2, 2.4, -1.6] : [3.5, 1, -2.5], hero ? 8 : 8);
     if (hero) { this.rotY = this.targetRot = -0.35; this.autoSpin = true; }
   }
@@ -197,7 +228,7 @@ export class HangarScene {
     const hero = this.layout === 'menu';
     // the close-up keeps the suit facing the viewer with a slow sway instead of turning round
     if (hero) this.targetRot = -0.35 + Math.sin(this.t * 0.35) * 0.16;
-    else if (this.autoSpin) this.targetRot += dt * 0.35;
+    else if (this.autoSpin && !this.show) this.targetRot += dt * 0.35;
     this.rotY = damp(this.rotY, this.targetRot, 6, dt);
     this.suit.root.rotation.y = this.rotY;
     this.dropIn = Math.max(0, (this.dropIn || 0) - dt * 2.2);

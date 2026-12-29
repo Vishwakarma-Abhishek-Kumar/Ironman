@@ -1115,7 +1115,9 @@ const PEEK = 6;      // and whether houses hide them is looked at as seldom
 // where they walk on the pavement: so many metres from the middle of the block, between the shop
 // fronts and the lamps and benches, and where nothing stands in the way as far as the kerb. They keep
 // to the left, and near the player they step round each other
-const WALL = 36.85, POSTS = 38.45, KERB = 39.35, STEER = 36;
+const WALL = 36.85, POSTS = 38.45, KERB = 39.35, STEER = 60;
+const BODY = 0.62; // metres from the middle of one to the middle of the next as they pass
+const CELL = 6.5, CELLS = 21, _cells = new Array(CELLS * CELLS); // who is where round the player, for steer()
 // places on a crossing, side by side from the middle of the junction: two go one way, two the other, in two
 // rows; none so far out that they would brush the cars at the stop line
 const STRIPES = [12.75, 13.33, 13.91, 14.49], ROW = 0.45;
@@ -1125,13 +1127,14 @@ const ROUND = [0, 0.7, -0.7, 1.3, -1.3];
 const SPREAD = 0.8; // half the width of somebody lying with their arms out
 const _lap = { x: 0, z: 0, dx: 0, dz: 0 };
 
-/** Where someone is who has gone s metres round a square of that half width, and which way is on. */
-function lapAt(half, s) {
-  const k = Math.floor(s / (half * 2)) % 4, u = s - k * half * 2 - half;
-  if (k === 0) { _lap.x = u; _lap.z = -half; _lap.dx = 1; _lap.dz = 0; }
-  else if (k === 1) { _lap.x = half; _lap.z = u; _lap.dx = 0; _lap.dz = 1; }
-  else if (k === 2) { _lap.x = -u; _lap.z = half; _lap.dx = -1; _lap.dz = 0; }
-  else { _lap.x = -half; _lap.z = -u; _lap.dx = 0; _lap.dz = -1; }
+/** Where someone is who has gone s metres round a square of that half width, `veer` metres outside it, and which way is on. */
+function lapAt(half, s, veer = 0) {
+  const k = Math.floor(s / (half * 2)) % 4, e = s - k * half * 2 - half, bend = Math.min(5, half), out = half + veer;
+  const u = e + Math.sign(e) * veer * Math.max(0, 1 - (half - Math.abs(e)) / bend); // as far out, or in, round the corner
+  if (k === 0) { _lap.x = u; _lap.z = -out; _lap.dx = 1; _lap.dz = 0; }
+  else if (k === 1) { _lap.x = out; _lap.z = u; _lap.dx = 0; _lap.dz = 1; }
+  else if (k === 2) { _lap.x = -u; _lap.z = out; _lap.dx = -1; _lap.dz = 0; }
+  else { _lap.x = -out; _lap.z = -u; _lap.dx = 0; _lap.dz = -1; }
   return _lap;
 }
 
@@ -1385,19 +1388,22 @@ export class Crowd {
       // shoppers and dog walkers stop now and then, unless they are running for it
       const pause = !scared && (P.act === 'shop' ? t % 17 < 4.5 : P.act === 'dog' ? t % 23 < 4 : false);
       const per = P.half * 8;
-      const speed = scared ? 4.6 : P.speed * (P.slow ?? 1) * ((P.look || this.look(P)).skirt ? 0.86 : 1); // shorter steps in a sari
+      P.eased = clamp(P.slow ?? 1, (P.eased ?? 1) - 3 * dt, (P.eased ?? 1) + 1.5 * dt); // nobody stops dead
+      const speed = scared ? 4.6 : P.speed * P.eased * ((P.look || this.look(P)).skirt ? 0.86 : 1); // shorter steps in a sari
+      const slowly = Math.max(speed, 0.5);
+      P.paused = pause;
+      if (!scared) P.behind = (P.behind || 0) + P.speed * (1 - P.eased) * dt; // so that the feet keep to the ground
       if (!pause) P.s = (((P.s + P.dir * speed * dt) % per) + per) % per;
-      const { x, z, dx, dz } = lapAt(P.half, P.s);
-      // a step to one side, none of it left by the corner
-      const shift = Math.max(-0.9 * dt, Math.min(0.9 * dt, (P.aim || 0) - (P.veer || 0)));
+      // a step to one side
+      const shift = Math.max(-1.2 * dt, Math.min(1.2 * dt, (P.aim || 0) - (P.veer || 0)));
       P.veer = (P.veer || 0) + shift;
-      const out = P.veer * Math.min(1, (P.half - Math.abs(dx ? x : z)) / 2.5), aside = pause || dt <= 0 ? 0 : shift / dt / speed;
-      pose.x = P.cx + x + dz * out; pose.z = P.cz + z - dx * out;
+      const { x, z, dx, dz } = lapAt(P.half, P.s, P.veer), aside = pause || dt <= 0 ? 0 : shift / dt / slowly;
+      pose.x = P.cx + x; pose.z = P.cz + z;
       pose.yaw = Math.atan2(dx * P.dir + dz * aside, dz * P.dir - dx * aside);
       if (pause && P.act === 'shop') pose.yaw = Math.atan2(-(dz !== 0 ? dz : 0), dx !== 0 ? dx : 0); // turn to the window
       if (pause) pose.nod = Math.sin(t * 1.3) * 0.12;
-      moving = !pause; run = scared || P.act === 'jog';
-      if (pause) this.stance(P, pose, t);
+      moving = !pause && (scared || !P.halted); run = scared || (P.act === 'jog' && P.eased > 0.6);
+      if (!moving) this.stance(P, pose, t);
     } else if (P.act === 'cross') {
       // cross while that road's traffic is held at red, wait at the far kerb, then come back
       const shifted = clock + (P.axis === 'z' ? CYCLE / 2 : 0) - 11 - P.lag;
@@ -1620,7 +1626,7 @@ export class Crowd {
   /** Legs and arms of someone on the move. */
   gait(P, pose, speed, run) {
     // one full stride cycle per ~1.5 m walking, ~2.6 m running, so feet do not skate
-    const ph = P.phase + this.t * speed * (run ? 2.4 : 4.1);
+    const ph = P.phase + (this.t * speed - (P.behind || 0)) * (run ? 2.4 : 4.1);
     pose.y = Math.abs(Math.cos(ph)) * (run ? 0.09 : 0.03);
     const L = P.look || this.look(P), step = L.skirt ? 0.6 : L.coat ? 0.8 : 1; // less room in a sari or a long shirt
     pose.lean = run ? 0.18 : 0.02 + L.style * 0.012;
@@ -1730,8 +1736,8 @@ export class Crowd {
         P.dir = Math.sign(go);
         P.s = (P.s + P.dir * Math.min(far, pace * dt) + per) % per;
       }
-      const { x, z, dx, dz } = lapAt(P.half, P.s), out = P.veer * Math.min(1, (P.half - Math.abs(dx ? x : z)) / 2.5);
-      R.x = P.cx + x + dz * out; R.z = P.cz + z - dx * out;
+      const { x, z, dx, dz } = lapAt(P.half, P.s, P.veer);
+      R.x = P.cx + x; R.z = P.cz + z;
       if (pace) { const aside = dt > 0 ? shift / dt / pace : 0; yaw = Math.atan2(dx * P.dir + dz * aside, dz * P.dir - dx * aside); }
       else if (Math.abs(shift) > 0.4 * most && most > 0) pace = 0.9;
     } else {
@@ -2230,8 +2236,8 @@ export class Crowd {
       if (taken && P.half && car.speed < 0.7) { // it stands on their way: on from beyond it
         for (let k = 0; k < 24; k++) {
           P.s = (P.s + P.dir * 0.4 + P.half * 8) % (P.half * 8);
-          const p = lapAt(P.half, P.s);
-          const x = P.cx + p.x + p.dz * (P.veer || 0), z = P.cz + p.z - p.dx * (P.veer || 0);
+          const p = lapAt(P.half, P.s, P.veer);
+          const x = P.cx + p.x, z = P.cz + p.z;
           if (!this.threatened(x, z) && this.boxed(x + p.dx * P.dir * 0.5, z + p.dz * P.dir * 0.5, 0.3) <= 0) break;
         }
       }
@@ -2535,12 +2541,12 @@ export class Crowd {
     const inside = green && act === 'walk' && rng() < 0.72 ? this.walks(bx, bz, until) : [];
     if (inside.length) {
       const lane = Math.floor(rng() * inside.length), way = inside[lane];
-      return { ...way, lane: 10 + lane, speed: pace(lane), s: rng() * way.half * 8 };
+      return { ...way, lane: 10 + lane, speed: pace(lane), s: rng() * way.half * 8, roam: 0 };
     }
     // everyone at their own pace and their own distance from the shops
     let lane = 0, dir = rng() < 0.58 ? 1 : -1, inset = dir > 0 ? 1.55 + rng() * 0.8 : 2.3 + rng() * 0.75, speed = 0.95 + rng() * 0.6, roam = 0;
     if (act === 'walk' && dir > 0 && rng() < 0.7) roam = rng() * 1.1;
-    else if (act === 'shop') { lane = 3; inset = 2.95 + rng() * 0.2; speed = 0.8 + rng() * 0.3; }
+    else if (act === 'shop') { lane = 3; dir = -1; inset = 2.95 + rng() * 0.2; speed = 0.8 + rng() * 0.3; }
     else if (act === 'dog') { lane = 2; dir = -1; inset = 2.6; }
     else if (act === 'jog') { lane = 4 + Math.floor(rng() * 2); inset = 7 + (lane - 4) * 1.4; dir = lane === 4 ? 1 : -1; speed = 2.8 + rng() * 0.9; }
     // the nearest point of their way, as metres gone round it
@@ -2577,7 +2583,7 @@ export class Crowd {
       // or a group stands talking
       const taken = (q) => {
         const u = axis === 'x' ? q.x : q.z, v = (axis === 'x' ? q.z : q.x) - line - row;
-        return Math.abs(u - at) < 0.45 && Math.abs(Math.abs(v) - 12.95) < 0.45;
+        return Math.abs(u - at) < 0.6 && Math.abs(Math.abs(v) - 12.95) < 0.6;
       };
       if (this.talkers.some(taken)) continue;
       return { axis, line, at, row, side: stripe < 2 ? flip : -flip, far: 12.95, lag: (stripe * 0.37 + (i * 7 + j * 3) % 5 * 0.3) % 2, speed: 1.7 };
@@ -2614,65 +2620,104 @@ export class Crowd {
         if (into && ((into === 1 ? (street.x - px) * p.dx : (street.z - pz) * p.dz) * spot.dir <= 0)) continue; // walking away from it
         spot.veer = 0;
         if (spot.roam > 0) { // out by the kerb, if nothing stands there
-          const qx = px + p.dz * spot.roam, qz = pz - p.dx * spot.roam;
+          const q = lapAt(spot.half, spot.s, spot.roam), qx = spot.cx + q.x, qz = spot.cz + q.z;
           if (this.life.clear(qx, qz, 0.3)) { px = qx; pz = qz; spot.veer = spot.roam; }
         }
-        spot.aim = spot.veer; spot.slow = 1;
+        spot.aim = spot.veer; spot.slow = spot.eased = 1; spot.held = 0; spot.halted = false;
         if (this.strollers.some((o) => !o.idle && Math.abs(o.atX - px) + Math.abs(o.atZ - pz) < 1.9)) continue;
         if (!this.life.clear(px, pz, 0.2)) continue;
         if ((P.look || this.look(P)).skirt) spot.speed /= 0.86; // she keeps up, for all her shorter steps
       }
       const d = Math.hypot(px - focus.x, pz - focus.z);
       if (d > LOST - 10 || d < 3 || (!anywhere && !this.unseen(focus, seen, px, pz, d))) continue;
-      Object.assign(P, spot, { idle: false, sent: this.t, wear: undefined, cover: undefined, refuge: null, fresh: anywhere, down: null, flee: null, meet: null, shy: null, soft: null, pup: null, atX: px, atY: 0, atZ: pz, veiled: undefined });
+      Object.assign(P, spot, { idle: false, wasX: undefined, sent: this.t, wear: undefined, cover: undefined, refuge: null, fresh: anywhere, down: null, flee: null, meet: null, shy: null, soft: null, pup: null, atX: px, atY: 0, atZ: pz, veiled: undefined });
       return true;
     }
     return false;
   }
 
-  /** Those on the pavement near the player look where they are going: round whoever is in the way, or slower behind them. */
+  /**
+   * Those walking near the player look where they are going: round whoever is in the way, be it somebody
+   * standing there or coming the other way, or slower behind them. Where ways cross, one of the two waits.
+   */
   steer(focus) {
-    const near = this.walking ??= [], solids = this.life.o.solids, movers = solids.movers;
+    const near = this.walking ??= [], solids = this.life.o.solids, movers = solids.movers, since = this.t - (this.steered ?? -1e9), half = CELLS >> 1;
     near.length = 0;
-    const stood = this.stood ??= []; // those waiting out the rain, to be walked round
-    stood.length = 0;
-    for (const P of this.drawn) if (P.refuge?.there && Math.abs(P.atX - focus.x) < STEER && Math.abs(P.atZ - focus.z) < STEER) stood.push(P.refuge.slot);
-    for (const P of this.strollers) {
-      if (P.refuge?.there) continue;
-      if (P.idle || !P.half || P.lane > 3 || P.down || P.flee || P.meet || P.shy) continue;
-      if (Math.abs(P.atX - focus.x) > STEER || Math.abs(P.atZ - focus.z) > STEER) { P.aim = 0; P.slow = 1; continue; }
-      P.k = Math.floor(P.s / (P.half * 2)); P.u = P.s - (P.k * 2 + 1) * P.half; P.lat = P.half + P.veer; // which side, how far along, how far out
-      near.push(P);
+    this.steered = this.t;
+    const cell = (v) => Math.floor(v / CELL) + half;
+    _cells.fill(null);
+    for (const P of this.drawn) {
+      if (P.idle || P.act === 'ride') continue;
+      const i = cell(P.atX - focus.x), j = cell(P.atZ - focus.z);
+      if (i < 0 || j < 0 || i >= CELLS || j >= CELLS) { P.wasX = undefined; continue; }
+      // how fast they have been going, whatever it is they are doing
+      const vx = (P.atX - P.wasX) / since, vz = (P.atZ - P.wasZ) / since, on = vx * vx + vz * vz < 40; // not if they were elsewhere
+      P.vx = on ? vx : 0; P.vz = on ? vz : 0;
+      P.wasX = P.atX; P.wasZ = P.atZ;
+      P.next = _cells[i * CELLS + j]; _cells[i * CELLS + j] = P;
+      if (P.half && !P.refuge?.there && !P.down && !P.meet && !P.shy) near.push(P);
     }
-    solids.movers = []; // the people are seen to here
+    for (const P of this.strollers) if (P.half && !P.idle && (Math.abs(P.atX - focus.x) > STEER || Math.abs(P.atZ - focus.z) > STEER)) { P.aim = 0; P.slow = 1; P.halted = false; }
+    solids.movers = NOBODY; // the people are seen to here
     for (const P of near) {
-      let want = P.half, out = POSTS, slow = 1;
+      const far = Math.max(Math.abs(P.atX - focus.x), Math.abs(P.atZ - focus.z));
+      if (far > STEER) { P.aim = 0; P.slow = 1; P.halted = false; continue; }
+      if (far > 30 && (P.late = !P.late)) continue; // every other time will do
+      const { x: lx, z: lz, dx, dz } = lapAt(P.half, P.s, P.roam), pave = P.half > 36, pace = P.speed, veer = P.veer || 0;
+      const lat = (P.atX - P.cx) * dz - (P.atZ - P.cz) * dx, hx = dx * P.dir, hz = dz * P.dir;
+      let want = P.half, out = pave ? POSTS : P.half + 0.6, slow = 1;
       if (P.roam > 0) {
-        const p = lapAt(P.half, P.s), on = P.dir * 1.3;
-        const x = P.cx + p.x + p.dz * P.roam, z = P.cz + p.z - p.dx * P.roam;
-        if (this.life.clear(x + p.dx * on, z + p.dz * on, 0.3) && this.life.clear(x + p.dx * on * 0.5, z + p.dz * on * 0.5, 0.3)) want = out = P.half + P.roam;
+        const on = P.dir * 2, x = P.cx + lx, z = P.cz + lz;
+        if (this.life.clear(x + dx * on, z + dz * on, 0.3) && this.life.clear(x + dx * on * 0.5, z + dz * on * 0.5, 0.3)) want = out = P.half + P.roam;
       }
-      // five ways along the pavement: the one with most room, near their own; whoever comes the other way is passed on the left
-      const wide = (out - WALL) / 4, crush = this.crush ??= [0, 0, 0, 0, 0];
+      // seven ways along the pavement: the one with most room, near their own; whoever comes the other way is passed on the left
+      const wall = pave ? WALL : P.half - 0.6, wide = (out - wall) / 6, crush = this.crush ??= new Array(7).fill(0);
       crush.fill(0);
-      for (const list of [near, stood]) for (const o of list) {
-        if (o === P || o.who === P || o.k !== P.k || o.cx !== P.cx || o.cz !== P.cz) continue;
-        const gap = (o.u - P.u) * P.dir, meets = o.dir !== P.dir;
-        if (gap < (meets ? -0.2 : -0.6) || gap > (meets ? 6 : 3)) continue;
-        const apart = Math.abs(o.lat - P.lat);
-        for (let j = 0; j < 5; j++) {
-          crush[j] += Math.max(0, 0.8 - Math.abs(o.lat - WALL - j * wide)) * (gap < 2 ? 4 : 2);
-          if (meets) crush[j] += P.dir > 0 ? (4 - j) * 0.06 : j * 0.06;
+      let met = false;
+      const ci = cell(P.atX - focus.x), cj = cell(P.atZ - focus.z);
+      for (let i = Math.max(0, ci - 1); i <= ci + 1 && i < CELLS; i++) for (let j = Math.max(0, cj - 1); j <= cj + 1 && j < CELLS; j++) for (let o = _cells[i * CELLS + j]; o; o = o.next) {
+        if (o === P) continue;
+        const rx = o.atX - P.atX, rz = o.atZ - P.atZ, gap = rx * hx + rz * hz, side = rx * dz - rz * dx, on = o.vx * hx + o.vz * hz, over = o.vx * dz - o.vz * dx;
+        if (gap < -0.6 || gap > 6 || side > 4 || side < -4) continue;
+        const apart = Math.abs(side);
+        if (Math.abs(over) > 0.6 && Math.abs(over) > Math.abs(on)) { // across their way: whoever would be there second waits
+          const when = clamp((gap * (pace - on) - side * over) / ((pace - on) ** 2 + over * over), 0, 2.5);
+          if (gap > 0 && Math.hypot(gap - (pace - on) * when, side + over * when) < BODY + 0.1 && (o.half === undefined || o.phase > P.phase || Math.abs(o.vx) + Math.abs(o.vz) < 0.3)) slow = Math.min(slow, Math.max(0, (gap - BODY - 0.1) / pace));
+          continue;
         }
-        if (gap > 0.05 && gap < 1.5 && apart < 0.65) slow = Math.min(slow, meets ? 0.45 : 0.55);
+        const fellow = o.half && !o.paused && o.cx === P.cx && o.cz === P.cz && Math.abs(lat + side - o.half - (o.veer || 0)) < 0.1; // on the same stretch
+        const meets = on < -0.2 || (fellow && o.dir !== P.dir), stands = !meets && on < 0.3;
+        if (gap > (meets || stands ? 6 : 3) || (gap < -0.2 && (meets || stands) && apart > 0.3)) continue;
+        met = true;
+        const to = fellow && gap > 0.7 ? o.half + (o.aim || 0) : lat + side; // where they are, or are about to be
+        for (let j = 0; j < 7; j++) {
+          const at = wall + j * wide;
+          crush[j] += Math.max(0, 0.8 - Math.abs(to - at)) * (gap < 2 ? 4 : 2);
+          if (gap < 0.75 && (at - lat) * side > 0 && Math.abs(at - lat) > apart - 0.3) crush[j] += 3; // not through whoever is beside them
+          if (meets && pave) crush[j] += P.dir > 0 ? (6 - j) * 0.1 : j * 0.1;
+        }
+        // no faster than whoever is before them, once they are close
+        if (gap > (meets ? 0.4 : 0.02) && gap < 3 && apart < BODY - 0.04) slow = Math.min(slow, Math.max(meets ? 0.25 : 0, (Math.max(0, on) + (gap - BODY - 0.08) * 1.1) / pace));
       }
-      let best = Infinity, lane = want;
-      for (let j = 0; j < 5; j++) {
-        const at = WALL + j * wide, cost = crush[j] + Math.abs(at - want) * 0.3 + Math.abs(at - P.lat) * 0.3;
-        if (cost < best) { best = cost; lane = at; }
+      if (met) { // nobody about: straight on
+        const aim = P.half + (P.aim || 0);
+        for (let j = 0; j < 7; j++) {
+          const at = wall + j * wide;
+          crush[j] += Math.abs(at - want) * 0.5 + Math.abs(at - lat) * 0.2 + Math.abs(at - aim) * 0.25 + (Math.abs(at - aim) > 0.14 ? 0.3 : 0); // no dithering
+        }
+        for (let tries = 0; tries < 7; tries++) { // the best of them where nothing stands
+          let best = 0;
+          for (let j = 1; j < 7; j++) if (crush[j] < crush[best]) best = j;
+          const at = wall + best * wide;
+          if (at === P.half || this.life.clear(P.atX + dz * (at - lat) + hx * 0.8, P.atZ - dx * (at - lat) + hz * 0.8, 0.25)) { want = at; break; }
+          crush[best] = Infinity;
+        }
       }
-      if (crush.some((c) => c > 0)) want = lane; // nobody about: straight on
-      P.aim = want - P.half; P.slow = slow;
+      // whoever has stood waiting for long enough squeezes past
+      P.held = P.paused ? 0 : slow < 0.2 ? (P.held || 0) + (far > 30 ? 2 : 1) * since : Math.max(0, (P.held || 0) - since * 0.7);
+      P.aim = P.paused ? veer : want - P.half; P.slow = P.held > 3 ? Math.max(slow, 0.5) : slow;
+      const aside = Math.abs(P.aim - veer), halted = !P.flee && !P.refuge && aside < 0.1 && Math.max(P.slow, P.eased ?? 1) < (P.halted ? 0.25 : 0.12);
+      if (halted !== !!P.halted) { if (!P.paused) this.catch(P); P.halted = halted; } // comes to a stand, or walks on
     }
     solids.movers = movers;
   }

@@ -5,7 +5,7 @@ import { AudioSys } from './core/audio.js';
 import { Game } from './game/game.js';
 import { MODES, DIFFICULTY } from './game/modes.js';
 import { MANUAL as KEY_MANUAL, TOUCH_MANUAL } from './game/controls.js';
-import { SUITS, suitById, deriveStats } from './suits/suits.js';
+import { SUITS, deriveStats } from './suits/suits.js';
 import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
 import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
@@ -48,6 +48,7 @@ const sideways = input.isTouch ? playSideways({ onUpright: () => { if (state ===
 const MANUAL = input.isTouch ? TOUCH_MANUAL : KEY_MANUAL;
 const hud = new Hud();
 const hangar = new HangarScene(renderer);
+hangar.audio = audio;
 const game = new Game(renderer, audio, input, settings);
 game.hud = hud;
 if (import.meta.env.DEV) { // Debug hook, development builds only.
@@ -99,18 +100,11 @@ function applyPace(keep) {
 // ---------------- State ----------------
 var state = 'loading';  // (var: the sideways card asks for it before it is set)
 // loading | menu | hangar | playing | paused | results
-// Saves made with an earlier roster: give back the XP spent on suits that no longer exist.
-if (profile.owned.some((id) => !SUITS.some((s) => s.id === id))) {
-  profile.owned = []; profile.spent = 0; saveProfile(profile);
-}
-let currentSuit = suitById(profile.suit);
-if (!isUnlocked(currentSuit)) currentSuit = SUITS[0];
-let hangarIndex = SUITS.indexOf(currentSuit);
+const currentSuit = SUITS[0];
 let selectedMode = MODES[0];
 let selectedDiff = profile.lastDiff || 'veteran';
 
-function isUnlocked(def) { return def.unlock === 0 || profile.owned.includes(def.id); }
-function xpBalance() { return Math.max(0, profile.xp - profile.spent); }
+
 
 function showScreen(id) {
   for (const s of ['loading', 'menu', 'hangar', 'hud']) $(s).classList.toggle('show', s === id);
@@ -211,59 +205,12 @@ function renderPilot() {
   $('pilotLevel').textContent = lv.level;
   $('pilotXp').textContent = `${profile.xp.toLocaleString()} XP`;
   $('xpFill').style.width = `${(lv.progress * 100).toFixed(1)}%`;
-  $('hangarXp').textContent = xpBalance().toLocaleString();
-  $('hangarCount').textContent = `${SUITS.filter(isUnlocked).length}/${SUITS.length}`;
-}
-
-/** The row of suits: a tap wears one that is owned, and opens the Hangar on one that is not. */
-function renderSuits() {
-  const row = $('suitRow');
-  if (!row.childElementCount) {
-    for (const s of SUITS) {
-      const b = document.createElement('button');
-      b.className = 'suit-card cut';
-      b.innerHTML = `<img src="${asset(`suit-${s.id}`)}" alt="" loading="lazy" draggable="false" /><b>${s.name.toLowerCase()}</b><small></small>`;
-      b.addEventListener('click', () => { if (isUnlocked(s)) wearSuit(s); else goHangar(s); });
-      row.appendChild(b);
-    }
-  }
-  SUITS.forEach((s, i) => {
-    const b = row.children[i], on = s === currentSuit, locked = !isUnlocked(s);
-    b.classList.toggle('on', on); b.classList.toggle('locked', locked);
-    b.ariaPressed = on;
-    b.lastElementChild.textContent = on ? 'Wearing' : locked ? `${s.unlock.toLocaleString()} XP` : s.cls;
-  });
-  $('flySuit').textContent = currentSuit.name.toLowerCase();
-  const c = row.children[SUITS.indexOf(currentSuit)];
-  if (c.offsetLeft < row.scrollLeft || c.offsetLeft + c.offsetWidth > row.scrollLeft + row.clientWidth + 2) row.scrollLeft = c.offsetLeft;
-}
-function pageSuits(dir) {
-  const row = $('suitRow');
-  row.scrollBy({ left: dir * row.clientWidth, behavior: 'smooth' });
-  audio.click();
 }
 
 /** The four ratings as segmented bars. */
 function barsHtml(def) {
   return [['Speed', 'speed'], ['Armor', 'armor'], ['Power', 'power'], ['Energy', 'energy']]
     .map(([label, key]) => `<div class="spec-bar"><span>${label}</span><i style="--v:${Math.min(1, def.stats[key] / 10)}"></i><b class="mono">${def.stats[key]}</b></div>`).join('');
-}
-
-function cycleMenuSuit(dir) {
-  const unlocked = SUITS.filter(isUnlocked);
-  wearSuit(unlocked[(unlocked.indexOf(currentSuit) + dir + unlocked.length) % unlocked.length]);
-}
-function wearSuit(def) {
-  equipSuit(def);
-  hangar.setSuit(def); // loads it, so that take-off need not wait
-  renderSuits();
-  audio.click();
-}
-
-function equipSuit(def) {
-  currentSuit = def;
-  profile.suit = def.id;
-  saveProfile(profile);
 }
 
 function goMenu() {
@@ -276,38 +223,14 @@ function goMenu() {
   hangar.stopSuitUp();
   hangar.setLayout('menu');
   hangar.dragEnabled = false;
-  if (!hangar.def || hangar.def.id !== currentSuit.id) hangar.setSuit(currentSuit);
-  renderModeList(); renderPilot(); renderSuits();
+  renderModeList(); renderPilot();
   showScreen('menu');
   audio.theme.play();
 }
 
 // ---------------- Hangar ----------------
 function renderHangar() {
-  const grid = $('suitGrid');
-  const { scrollTop, scrollLeft } = grid;
-  grid.innerHTML = '';
-  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
-  SUITS.forEach((s, i) => {
-    const t = document.createElement('button');
-    const locked = !isUnlocked(s);
-    const equipped = s.id === currentSuit.id;
-    t.className = 'suit-tile' + (i === hangarIndex ? ' active' : '') + (locked ? ' locked' : '') + (equipped ? ' equipped' : '');
-    t.style.setProperty('--c1', hex(s.colors.primary));
-    t.style.setProperty('--c2', hex(s.colors.secondary));
-    const tag = equipped ? 'Equipped' : locked ? `${s.unlock.toLocaleString()} XP` : 'Owned';
-    t.innerHTML = `<span class="mc-num mono">${String(i + 1).padStart(2, '0')}</span><span class="sw"></span><span class="st-text"><b>${s.name}</b><small>${s.cls}</small></span><span class="st-tag mono">${tag}</span>`;
-    t.addEventListener('click', () => { hangarIndex = i; showHangarSuit(); audio.click(); });
-    grid.appendChild(t);
-  });
-  // the list is rebuilt on every change: stay where the player was, but keep the choice in view
-  grid.scrollTop = scrollTop; grid.scrollLeft = scrollLeft;
-  const row = grid.children[hangarIndex];
-  const within = (start, size, from, view) => (start < from ? start : start + size > from + view ? start + size - view : from);
-  grid.scrollTop = within(row.offsetTop, row.offsetHeight, grid.scrollTop, grid.clientHeight);
-  grid.scrollLeft = within(row.offsetLeft, row.offsetWidth, grid.scrollLeft, grid.clientWidth);
-  $('hangarOwned').textContent = `${SUITS.filter(isUnlocked).length}/${SUITS.length}`;
-  const s = SUITS[hangarIndex];
+  const s = currentSuit;
   $('hClass').textContent = s.cls;
   $('hName').textContent = s.name;
   $('hDesc').textContent = s.desc;
@@ -316,29 +239,6 @@ function renderHangar() {
   $('hStats').innerHTML = barsHtml(s);
   $('hNumbers').innerHTML = [['Top speed', `${Math.round(d.maxSpeed * 3.6)} km/h`], ['Armor points', d.maxHp], ['Energy cells', d.maxEnergy], ['Bolt damage', Math.round(d.boltDamage)]]
     .map(([k, v]) => `<div><dt>${k}</dt><dd class="mono">${v}</dd></div>`).join('');
-  const locked = !isUnlocked(s);
-  const btn = $('hSelect');
-  const have = xpBalance();
-  btn.disabled = locked ? have < s.unlock : s.id === currentSuit.id;
-  btn.textContent = locked ? `UNLOCK · ${s.unlock.toLocaleString()} XP` : s.id === currentSuit.id ? 'EQUIPPED' : 'SELECT SUIT';
-  const state = $('hState');
-  state.textContent = locked ? 'Locked' : s.id === currentSuit.id ? 'Equipped' : 'Owned';
-  state.classList.toggle('is-locked', locked);
-  $('hMeter').hidden = !locked;
-  if (locked) $('hMeter').style.setProperty('--v', Math.min(1, have / s.unlock));
-  $('hLock').textContent = !locked ? '' : have < s.unlock
-    ? `You need ${(s.unlock - have).toLocaleString()} more XP · You have ${have.toLocaleString()}`
-    : `You have ${have.toLocaleString()} XP to spend`;
-}
-function showHangarSuit() {
-  const s = SUITS[hangarIndex];
-  if (!hangar.def || hangar.def.id !== s.id) { hangar.setSuit(s); hangar.playSuitUp(); }
-  renderHangar();
-}
-function browseHangar(i) {
-  hangarIndex = (i + SUITS.length) % SUITS.length;
-  showHangarSuit();
-  audio.click();
 }
 /** Back to the loading bar if the shaders are not there yet, and on with `then` once they are. */
 function whenWarm(then) {
@@ -348,15 +248,14 @@ function whenWarm(then) {
   warming.then(then);
   return false;
 }
-function goHangar(def = currentSuit) {
-  if (!whenWarm(() => goHangar(def))) return;
+function goHangar() {
+  if (!whenWarm(goHangar)) return;
   document.activeElement?.blur(); // so Enter means "equip", not "press the last button again"
   state = 'hangar';
-  hangarIndex = SUITS.indexOf(def);
   hangar.setLayout('hangar');
   hangar.dragEnabled = true;
-  showHangarSuit();
-  if (!hangar.show) hangar.playSuitUp();
+  renderHangar();
+  hangar.playSuitUp();
   renderPilot();
   showScreen('hangar');
   audio.click();
@@ -445,8 +344,6 @@ game.onFinish = (res) => {
     const cur = profile.best[res.best.key];
     if (cur == null || (res.best.lower ? res.best.value < cur : res.best.value > cur)) { profile.best[res.best.key] = res.best.value; newBest = true; }
   }
-  const balance = xpBalance();
-  const affordable = SUITS.filter((s) => !isUnlocked(s) && s.unlock > balance - xp && s.unlock <= balance);
   saveProfile(profile);
 
   $('rEyebrow').textContent = newBest ? 'NEW PERSONAL BEST' : 'MISSION REPORT';
@@ -455,7 +352,7 @@ game.onFinish = (res) => {
   $('rSub').textContent = res.sub;
   $('rGrid').innerHTML = res.stats.map(([k, v]) => `<div><small>${k}</small><b class="mono">${v}</b></div>`).join('');
   $('rXp').textContent = `+${xp.toLocaleString()}`;
-  $('rUnlock').textContent = affordable.length ? `YOU CAN NOW UNLOCK IN THE HANGAR: ${affordable.map((s) => s.name).join(', ')}` : '';
+
   openModal('results');
 };
 
@@ -466,7 +363,7 @@ function renderStats() {
   const items = [
     ['PILOT LEVEL', lv.level], ['TOTAL XP', profile.xp.toLocaleString()], ['SORTIES', s.flights], ['MISSIONS WON', s.wins],
     ['HOSTILES DOWN', s.kills], ['RINGS CLEARED', s.rings], ['SHARDS', s.shards],
-    ['DISTANCE', `${(s.distance / 1000).toFixed(1)} KM`], ['FLIGHT TIME', fmtTime(s.time).slice(0, 5)], ['SUITS', `${SUITS.filter(isUnlocked).length}/${SUITS.length}`],
+    ['DISTANCE', `${(s.distance / 1000).toFixed(1)} KM`], ['FLIGHT TIME', fmtTime(s.time).slice(0, 5)],
   ];
   $('statGrid').innerHTML = items.map(([k, v]) => `<div><small>${k}</small><b class="mono">${v}</b></div>`).join('');
   const bests = [];
@@ -514,10 +411,9 @@ function bindSettings() {
   on('sFps', 'change', (e) => { settings.showFps = e.target.checked; saveSettings(settings); });
   on('sKeys', 'change', (e) => { settings.showKeys = e.target.checked; saveSettings(settings); showKeys(); });
   on('sReset', 'click', () => {
-    if (!confirm('Reset all XP, records and unlocked suits? This cannot be undone.')) return;
+    if (!confirm('Reset all XP and records? This cannot be undone.')) return;
     profile = resetProfile();
-    currentSuit = SUITS[0]; hangar.setSuit(currentSuit);
-    renderModeList(); renderPilot(); renderSuits();
+    renderModeList(); renderPilot();
     toast('PROGRESS RESET');
   });
 }
@@ -548,25 +444,38 @@ function restart() {
   game.start(game.modeId, game.diffKey, currentSuit);
   input.requestLock();
 }
+/** What Vikrant wears on his head: the same choice in the Hangar and in play, kept for next time. */
+const HEADS = ['bare', 'hood', 'helmet', 'stealth hood'];
+function nextHead() {
+  settings.head = HEADS[(HEADS.indexOf(settings.head) + 1) % HEADS.length];
+  saveSettings(settings);
+  showHead();
+  audio.click();
+}
+function showHead() {
+  hangar.setHead(settings.head);
+  game.player?.setHead(settings.head);
+  $('hHood').textContent = `HEAD: ${settings.head.toUpperCase()}`;
+}
+/** The touch buttons for the weapons that only Vikrant has. */
+function showPowers() {
+  const hero = !!currentSuit.hero;
+  for (const b of document.querySelectorAll('#powerTray .only-hero')) b.hidden = !hero;
+  for (const b of document.querySelectorAll('#powerTray [data-hero]')) { b.dataset.suit ||= b.textContent; b.textContent = hero ? b.dataset.hero : b.dataset.suit; }
+}
 function systemKey(code) {
   if (code === 'KeyM') { toggleSound(); toast(settings.muted ? 'SOUND OFF' : 'SOUND ON'); }
+  else if (code === 'KeyY' && state === 'playing' && currentSuit.hero) nextHead();
   else if (code === 'F3') { settings.showFps = !settings.showFps; saveSettings(settings); syncSettingsForm(); }
   else if (code === 'KeyN') { const all = ['day', 'dusk', 'night']; setEnvironment('time', all[(all.indexOf(settings.time) + 1) % all.length]); }
   else if (code === 'KeyO') { const all = ['clear', 'rain', 'fog']; setEnvironment('weather', all[(all.indexOf(settings.weather) + 1) % all.length]); }
   else if (code === 'KeyR' && (state === 'playing' || (state === 'paused' && modalStack[modalStack.length - 1] === 'pause')) && !game.ended) restart();
 }
 function hangarKey(e) {
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  if (e.code === 'ArrowLeft') browseHangar(hangarIndex - 1);
-  else if (e.code === 'ArrowRight') browseHangar(hangarIndex + 1);
-  else if (digit) browseHangar(+digit[1] - 1);
-  else if (e.code === 'KeyE') { hangar.playSuitUp(); audio.click(); }
+  if (e.code === 'KeyE') { hangar.playSuitUp(); audio.click(); }
+  else if (e.code === 'KeyY') nextHead();
   else if (e.code === 'KeyG' || e.code === 'Escape') { goMenu(); audio.click(); }
-  else if (e.code === 'Enter' && !e.target.closest?.('button')) {
-    // a keypress never spends XP: unlocking stays a deliberate click
-    if (isUnlocked(SUITS[hangarIndex])) $('hSelect').click();
-    else toast('LOCKED · UNLOCK IT WITH THE BUTTON');
-  } else return;
+  else return;
   e.preventDefault();
 }
 
@@ -585,24 +494,11 @@ function bindUI() {
     $('hero').style.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
   });
   $('hangarBack').addEventListener('click', () => { goMenu(); audio.click(); });
-  $('hPrev').addEventListener('click', () => browseHangar(hangarIndex - 1));
   $('hSuitUp').addEventListener('click', () => { if (hangar.show) hangar.stopSuitUp(); else hangar.playSuitUp(); audio.click(); });
-  $('hNext').addEventListener('click', () => browseHangar(hangarIndex + 1));
+  $('hHood').addEventListener('click', nextHead);
+  $('btnHood').addEventListener('click', nextHead);
   // a mouse click leaves no focus behind, so it cannot steal Enter from "equip"
   $('hangar').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); });
-  $('hSelect').addEventListener('click', () => {
-    const s = SUITS[hangarIndex];
-    let bought = false;
-    if (!isUnlocked(s)) {
-      if (xpBalance() < s.unlock) return;
-      profile.spent += s.unlock;
-      profile.owned = [...profile.owned, s.id];
-      bought = true;
-    }
-    equipSuit(s); renderPilot(); renderHangar(); toast(`${s.name} ${bought ? 'UNLOCKED' : 'EQUIPPED'}`); audio.pickup();
-  });
-  $('menuPrev').addEventListener('click', () => pageSuits(-1));
-  $('menuNext').addEventListener('click', () => pageSuits(1));
   $('bDiff').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { selectedDiff = b.dataset.d; updateDiff(); audio.click(); }));
   $('bLaunch').addEventListener('click', launch);
   $('pResume').addEventListener('click', resume);
@@ -613,7 +509,6 @@ function bindUI() {
     closeModal('results');
     selectedMode = MODES.find((m) => m.id === game.modeId);
     selectedDiff = game.diffKey;
-    if (!isUnlocked(currentSuit)) currentSuit = SUITS[0];
     launch();
   });
   $('rMenu').addEventListener('click', () => { closeModal('results'); goMenu(); });
@@ -648,8 +543,7 @@ function bindUI() {
     systemKey(e.code);
     if (modalStack.length) return;
     if (state === 'menu') {
-      if (e.code === 'ArrowLeft') cycleMenuSuit(-1);
-      if (e.code === 'ArrowRight') cycleMenuSuit(1);
+
     } else if (state === 'hangar') hangarKey(e);
   });
   input.onLockChange = (locked) => {
@@ -700,9 +594,13 @@ function frame(now) {
     hangar.active = true;
     hangar.update(dt);
     if (state === 'hangar') {
-      const label = hangar.show ? 'SKIP SUIT-UP' : 'REPLAY SUIT-UP', caption = hangar.show?.caption || 'DRAG TO ROTATE';
+      const label = hangar.show ? 'SKIP SUIT-UP' : 'REPLAY SUIT-UP';
       if ($('hSuitUp').textContent !== label) $('hSuitUp').textContent = label;
-      if ($('hHint').textContent !== caption) $('hHint').textContent = caption;
+      const title = hangar.show?.caption || '';
+      if ($('hTitle').textContent !== title) {
+        $('hTitle').textContent = title;
+        $('hTitle').animate([{ opacity: 0, letterSpacing: '.4em' }, { opacity: 1, letterSpacing: '.06em' }], { duration: 450, easing: 'ease-out' });
+      }
     }
     renderer.render(hangar.scene, hangar.camera);
   }
@@ -733,6 +631,7 @@ async function boot() {
   setupRenderer();
   onResize();
   bindUI();
+  showPowers();
   await entered();
   await tick();
   try {
@@ -751,6 +650,7 @@ async function boot() {
   }
   warming = game.warmUp().catch((err) => console.error(err)).then(() => { warming = null; });
   hangar.setSuit(currentSuit);
+  showHead();
   showKeys();
   goMenu();
   requestAnimationFrame(frame);

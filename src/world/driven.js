@@ -1141,8 +1141,8 @@ function openCycle(kind) {
 // how the machines of a row stand: along it, turned from it, and their colour (null: the row's own)
 const askew = PI / 2 + 0.35;
 export const ROWS = {
-  6: { kind: SCOOTER_KIND, list: [[0.837, askew + 0.05, null], [0, askew - 0.06, 0x33363c], [-0.837, askew + 0.03, 0xa02a20]], tilt: 0 },
-  7: { kind: BIKE_KIND, list: [[0.52, askew - 0.02, null], [-0.52, askew + 0.05, 0x15161a]], tilt: 0.13 },
+  6: { kind: SCOOTER_KIND, list: [[0.62, askew + 0.1, null], [-0.56, askew + PI - 0.08, 0xa02a20]], tilt: 0 }, // one of them the other way round
+  7: { kind: BIKE_KIND, list: [[0.52, askew - 0.13, null], [-0.52, askew + 0.09, 0x15161a]], tilt: 0.13 },
 };
 
 /** Two motorbikes on their side stands, in the plainer shapes the street is drawn with. */

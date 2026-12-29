@@ -2,7 +2,7 @@
 
 A browser flight-combat game built with Three.js and Vite: walk and fly an armoured suit through an endless city. The designed centre, about 3 km across, has an old town, parkland, a harbour and a river; beyond it, new blocks are generated as you fly.
 
-The suits are fan-made Iron Man armour models brought over from the `ironman-suits` project. Not affiliated with or endorsed by any rights holder.
+The hero is Vikrant, in armour of his own.
 
 ## Run locally
 
@@ -43,18 +43,17 @@ Touch devices get an on-screen stick and buttons.
 
 ## Modes
 
-Free Flight, Ring Rush, Drone Siege, Street Patrol. Three of the 19 suits are free; the rest are bought in the Hangar with earned XP. Choosing a suit in the Hangar plays its suit-up sequence (skip or replay it there). Progress is saved in the browser.
+Free Flight, Ring Rush, Drone Siege, Street Patrol. The Hangar plays Vikrant's suit-up (skip or replay it there). Progress is saved in the browser.
 
 ## Layout
 
     src/core    input, audio, storage, helpers
     src/game    player, combat, modes, effects
     src/world   city, sky, props (cars, people, trees), asset loading
-    src/suits   roster, stats and the flying skeleton
-    src/armour  armour definitions, loader and suit-up sequences (copied from ironman-suits)
+    src/suits   Vikrant: stats, skeleton, movement and suit-up
     src/ui      HUD and hangar
     public/assets  sky images and surface textures
-    public/models  armour and wearer models, with their licences in CREDITS.md
+    public/models  Vikrant's model, built by tools/vikrant
 
 ## Credits
 

@@ -4,7 +4,7 @@ import { SIGHT } from './sight.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { canvasTexture } from './facade.js';
-import { motorbikeRow } from './driven.js';
+import { motorbikeRow, ROWS } from './driven.js';
 
 // Cars (saloon, SUV, van and hatchback), the city bus and the auto-rickshaw, modelled in code. All face +Z.
 // Each body style is four parts (paint, glass, trim, lamps) for close up, and one plain
@@ -911,10 +911,9 @@ function scooterParts(rgb, place, far) {
   lamps.push(part(new THREE.CircleGeometry(0.06, 8).translate(0, 1.0, 0.605), C.lensHigh), part(box(0.14, 0.06, 0.02, 0, 0.68, -0.775), C.tail));
   return [paint, trim, lamps].map((list) => list.map((g) => g.applyMatrix4(place)));
 }
-/** Three of them at the kerb, side by side and a little askew. */
+/** Those of one row at the kerb, as driven.js has them stand. */
 function scooterRow(far) {
-  const lines = [[C.paint, 0.62, 0.05], [linear(0x33363c), 0, -0.06], [linear(0xa02a20), -0.62, 0.03]].map(([rgb, z, askew], i) => scooterParts(rgb,
-    new THREE.Matrix4().compose(new THREE.Vector3(0, 0, z * 1.35), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, PI / 2 + 0.35 + askew, 0)), new THREE.Vector3(1, 1, 1)), far));
+  const lines = ROWS[6].list.map(([z, yaw, hex]) => scooterParts(hex === null ? C.paint : linear(hex), new THREE.Matrix4().makeRotationY(yaw).setPosition(0, 0, z), far));
   const [paint, trim, lamps] = [0, 1, 2].map((k) => lines.flatMap((l) => l[k]));
   if (far) return mergeGeometries([...paint, ...trim, ...lamps], false);
   // a row has no glass, but every style is drawn from the same four parts
@@ -1062,7 +1061,7 @@ export function carKit() {
     civil: Object.keys(CARS).length,
     auto: 5,
     kerb: [3, 6, 5, 1, 7, 3, 5, 2, 6, 3, 5, 1, 7],
-    size: [{ hl: 2.35, hw: 1, h: 1.52 }, { hl: 2.09, hw: 0.94, h: 1.82 }, { hl: 2.45, hw: 1, h: 1.94 }, { hl: 1.9, hw: 0.87, h: 1.54 }, { hl: 5.3, hw: 1.3, h: 3.2 }, { hl: 1.48, hw: 0.73, h: 1.98 }, { hl: 1.35, hw: 0.95, h: 1.15 }, { hl: 1.1, hw: 1, h: 1.15 }],
+    size: [{ hl: 2.35, hw: 1, h: 1.52 }, { hl: 2.09, hw: 0.94, h: 1.82 }, { hl: 2.45, hw: 1, h: 1.94 }, { hl: 1.9, hw: 0.87, h: 1.54 }, { hl: 5.3, hw: 1.3, h: 3.2 }, { hl: 1.48, hw: 0.73, h: 1.98 }, { hl: 1.15, hw: 0.95, h: 1.15 }, { hl: 1.1, hw: 1, h: 1.15 }],
     axles: [...Object.values(CARS).map((c) => ({ z: c.wheels[1], r: c.r })), { z: BUS.wheels[1], r: BUS.r }, { z: AUTO.rear, r: AUTO.r }, { z: 99, r: 0 }, { z: 99, r: 0 }], // the one that comes off
     sign: taxiSign(),
     cabTop: cabTop(),

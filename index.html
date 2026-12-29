@@ -56,7 +56,6 @@
       </div>
       <div class="hero-go">
         <button class="btn primary fly" id="btnFly">FLY NOW</button>
-        <p class="fly-suit">wearing <b id="flySuit"></b></p>
       </div>
     </div>
     <header class="menu-nav">
@@ -71,19 +70,14 @@
       <button class="chip icon" id="btnSound" title="Sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
       <button class="chip icon" id="btnFull" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     </header>
-    <section class="suits cut" aria-label="Choose your suit">
-      <div class="block-head"><h2>Choose your suit</h2><span id="hangarCount"></span>
-        <button class="arrow" id="menuPrev" aria-label="Earlier suits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="arrow" id="menuNext" aria-label="More suits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
-      <div class="suit-row" id="suitRow"></div>
-    </section>
     <section class="powers cut" aria-label="Powers">
       <div class="block-head"><h2>Powers</h2></div>
       <div class="power-row" id="powerRow">
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="14" cy="24" r="8"/><circle cx="14" cy="24" r="3" fill="#fff"/><path d="M26 24h18M27 16l12-5M27 32l12 5"/></svg><b>Palm Bolts</b><small>Left click</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 42 14v20L24 44 6 34V14Z"/><circle cx="24" cy="24" r="7" fill="#dff0ff"/></svg><b>Core Beam</b><small>Key 1</small></button>
-        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 40 30 18M30 18c2-7 7-11 13-12-1 6-5 11-12 13ZM16 26l-7 1M22 32l-1 7"/></svg><b>Shoulder Salvo</b><small>Key 2</small></button>
-        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 41 10v14c0 10-8 17-17 20C15 41 7 34 7 24V10Z"/><path d="M24 13v22"/></svg><b>Ward Field</b><small>Key 5</small></button>
-        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="13"/><circle cx="24" cy="24" r="5" fill="#fff"/></svg><b>Shock Ring</b><small>Key Q</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5" fill="#fff"/><path d="M24 4v6M24 38v6M4 24h6M38 24h6M10 10l4 4M34 34l4 4M38 10l-4 4M14 34l-4 4"/></svg><b>Returning Disc</b><small>Key 2</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 5c14 4 20 12 20 19s-6 15-20 19M16 5v38M6 24h36M37 19l5 5-5 5"/></svg><b>Splitting Bow</b><small>Key 3</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 42 25 25"/><circle cx="32" cy="17" r="11"/><path d="M24 9c6 4 10 10 16 16M21 17c5 2 9 6 11 11M32 6c2 5 6 9 11 11"/></svg><b>Mace</b><small>Key X</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4v24M14 19l10 11 10-11M6 42h36M12 36l-5-4M36 36l5-4"/></svg><b>Dive Slam</b><small>Key E</small></button>
       </div>
     </section>
@@ -95,29 +89,19 @@
     <header class="topbar">
       <button class="chip" id="hangarBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
       <div class="hangar-title">HANGAR</div>
-      <div class="wallet"><small>XP to spend</small><b class="mono" id="hangarXp">0</b></div>
     </header>
-    <div class="roster">
-      <p class="spec-tag"><span>Armoury</span><em class="mono" id="hangarOwned"></em></p>
-      <div class="suit-grid" id="suitGrid"></div>
-    </div>
     <div class="suit-info">
-      <p class="spec-tag"><span id="hClass"></span><em class="mono" id="hState"></em></p>
+      <p class="spec-tag"><span id="hClass"></span></p>
       <h2 id="hName"></h2>
       <p class="desc" id="hDesc"></p>
       <div class="statlist" id="hStats"></div>
       <dl class="figures" id="hNumbers"></dl>
-      <div class="unlock-meter" id="hMeter" hidden><i></i></div>
-      <p class="lock-note" id="hLock"></p>
-      <div class="hangar-actions">
-        <button class="arrow" id="hPrev" aria-label="Previous suit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-        <button class="btn primary" id="hSelect">SELECT SUIT</button>
-        <button class="arrow" id="hNext" aria-label="Next suit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-      </div>
       <p class="credit" id="hCredit"></p>
     </div>
+    <p id="hTitle" aria-live="polite"></p>
     <div class="stage-bar">
       <button class="chip" id="hSuitUp">SKIP SUIT-UP</button>
+      <button class="chip" id="hHood">HEAD: BARE</button>
       <p class="drag-hint mono" id="hHint">DRAG TO ROTATE</p>
     </div>
   </section>
@@ -203,9 +187,10 @@
       <button class="tb fire" data-t="fire">FIRE</button>
     </div>
     <div class="tpow" id="powerTray" hidden>
-      <button class="tb" data-key="Digit1">CORE BEAM</button><button class="tb" data-t="beams">TWIN BEAMS</button><button class="tb" data-key="Digit3">FIRE JETS</button><button class="tb" data-key="Digit4">SUN SWEEP</button>
-      <button class="tb" data-key="Digit5">WARD FIELD</button><button class="tb" data-key="KeyQ">SHOCK RING</button><button class="tb" data-key="KeyE">DIVE SLAM</button><button class="tb" data-key="KeyX">FRACTURE</button>
+      <button class="tb" data-key="Digit1">CORE BEAM</button><button class="tb" data-t="beams">TWIN BEAMS</button><button class="tb" data-key="Digit3" data-hero="BOW">FIRE JETS</button><button class="tb" data-key="Digit4">SUN SWEEP</button>
+      <button class="tb" data-key="Digit5">WARD FIELD</button><button class="tb" data-key="KeyQ">SHOCK RING</button><button class="tb" data-key="KeyE">DIVE SLAM</button><button class="tb" data-key="KeyX" data-hero="MACE">FRACTURE</button>
       <button class="tb" data-key="Digit6">GRAPPLE</button><button class="tb" data-key="KeyB">AIR DASH</button><button class="tb" data-key="Tab">FOCUS</button><button class="tb" data-key="KeyT">THROW CAR</button>
+      <button class="tb only-hero" data-key="Digit2" hidden>DISC</button><button class="tb only-hero" id="btnHood" hidden>HOOD</button>
     </div>
     <button class="tear" id="netTear" type="button">TEAR</button>
   </div>
@@ -251,7 +236,6 @@
         <p class="desc" id="rSub"></p>
         <div class="rgrid" id="rGrid"></div>
         <div class="xpgain"><span>XP EARNED</span><b class="mono" id="rXp">+0</b></div>
-        <p class="unlock" id="rUnlock"></p>
         <div class="row">
           <button class="btn ghost" id="rMenu">MAIN MENU</button>
           <button class="btn primary" id="rRetry">FLY AGAIN</button>

@@ -25,7 +25,7 @@ const WARES_FAR = 30;  // beyond this a cart's goods are only lumps of colour
 const WARES_GONE = 110; // and beyond this not drawn at all
 const RIDE_REACH = 260; // a rider further off than this is sent round to a road nearby
 const LOCAL_REACH = 150; // or than this, for those who keep to the player's own roads
-const RIDER_LANE = 6.4, CYCLE_LANE = 7.9; // metres from the middle of the road: between traffic and parked cars
+const TRACKS = [5.6, 6.4, 7.2], CYCLE_LANE = 7.9; // metres from the middle of the road, between traffic and parked cars: scooters go up to three abreast
 
 const PI = Math.PI;
 // the seats of a tea cart, metres along from its middle: a table, a bench on the far side of it and
@@ -782,7 +782,7 @@ export class StreetLife {
       const dir = R.local && from > 60 ? -way : rng() < 0.5 ? 1 : -1; // far down the player's own road: on the way here
       const across = axis === 'x' ? focus.z : focus.x, ahead = axis === 'x' ? focus.x : focus.z;
       const road = -HALF + (Math.round((across + HALF) / PITCH) + (R.local ? 0 : Math.floor(rng() * 3) - 1)) * PITCH;
-      const line = road + dir * (R.bike ? CYCLE_LANE : RIDER_LANE) * (axis === 'x' ? -1 : 1);
+      const track = Math.floor(rng() * TRACKS.length), line = road + dir * (axis === 'x' ? -1 : 1) * (R.bike ? CYCLE_LANE : TRACKS[track]);
       const s = ahead + way * (from + rng() * reach);
       if (Math.abs(s + HALF - Math.round((s + HALF) / PITCH) * PITCH) < 18) continue; // not on a crossing
       if (this.riders.some((o) => o !== R && !o.idle && o.line === line && o.axis === axis && Math.abs(o.s - s) < 4)) continue;
@@ -791,10 +791,24 @@ export class StreetLife {
       const snap = (v) => -HALF + (Math.floor((v + HALF) / PITCH) + 0.5) * PITCH;
       const kind = this.o.kind(snap(bx), snap(bz));
       if (kind !== 'town' && kind !== 'park') continue;
-      Object.assign(R, { axis, dir, line, s, x: axis === 'x' ? s : line, z: axis === 'x' ? line : s, down: null, idle: false });
+      Object.assign(R, { axis, dir, line, track, s, x: axis === 'x' ? s : line, z: axis === 'x' ? line : s, down: null, idle: false });
       return;
     }
     R.idle = true;
+  }
+
+  /** Coming up behind another, a scooter pulls out into the track beside it if that is free; people.js steers it across. */
+  overtake(R) {
+    const { PITCH, HALF } = this.o, middle = (v) => Math.round((v + HALF) / PITCH) * PITCH - HALF;
+    if (R.bike || R.skew || R.down || R.off || Math.abs(R.s - middle(R.s)) < 24) return; // nor so near a junction that it might have to stop half way over
+    const any = (line, from, to) => this.riders.some((o) => o !== R && !o.idle && o.line === line && o.axis === R.axis && (o.s - R.s) * R.dir > from && (o.s - R.s) * R.dir < to);
+    if (!any(R.line, 0, 9) || any(R.line, 0, 4.5)) return;
+    for (const track of [R.track - 1, R.track + 1]) {
+      const line = middle(R.line) + R.dir * (R.axis === 'x' ? -1 : 1) * TRACKS[track];
+      if (!TRACKS[track] || any(line, -5, 9)) continue;
+      R.skew = R.line - line; R.line = line; R.track = track;
+      return;
+    }
   }
 
   update(focus) {
@@ -832,7 +846,7 @@ export class StreetLife {
       const R = this.person(this.rng, 'ride', {
         local: k < LOCALS, top: SHIRTS[Math.floor(this.rng() * SHIRTS.length)], hat: HELMETS[Math.floor(this.rng() * HELMETS.length)],
         paint: SCOOTERS[Math.floor(this.rng() * SCOOTERS.length)],
-        speed: 6 + this.rng() * 3.5,
+        speed: 5.5 + this.rng() * 4.5, hl: 1.1 + this.rng() * 1.2, // as traffic counts lengths: they do not all stop on one line
       });
       if (bike) Object.assign(R, { bike, hat: null, paint: null, speed: R.speed * 0.55 });
       this.place(R, focus, 20);
@@ -842,7 +856,7 @@ export class StreetLife {
     for (const R of this.riders) {
       const wet = !R.idle && !this.o.dry(R.x, R.z);
       const off = Math.hypot(R.x - focus.x, R.z - focus.z), reach = R.local ? LOCAL_REACH : RIDE_REACH;
-      if (!R.idle && !wet && off < reach) continue;
+      if (!R.idle && !wet && off < reach) { this.overtake(R); continue; }
       const was = R.idle;
       this.place(R, focus, off > reach + 60 ? 20 : 120); // after a jump across town, anywhere
       if (R.idle !== was) this.stale = true;

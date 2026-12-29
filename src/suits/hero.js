@@ -1,0 +1,163 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createDressing } from './dress.js';
+
+// Vikrant is one body that bends, not a set of plates. tools/vikrant/build.py makes the file: its joints
+// carry the names below, and the body stands upright on them, so no joint of the game is turned at rest.
+
+const files = new Map();
+function load(path) {
+  if (!files.has(path)) {
+    const file = new GLTFLoader().loadAsync(import.meta.env.BASE_URL + path);
+    file.catch(() => files.delete(path));
+    files.set(path, file);
+  }
+  return files.get(path);
+}
+
+const LIGHT = /_light$/;
+// What can be on his head, and which of it shows: a point is reached by the hood or the helmet when `far`,
+// from 0 at the collar to 1 at the brow, is less than how far that has come (see draw()).
+const HEAD = {
+  hood: { cut: 'far > hood', shows: (hood) => hood > 0 },
+  helmet: { cut: 'far > helmet', shows: (hood, helmet) => helmet > 0 },
+  hair: { cut: 'far < helmet', shows: (hood, helmet) => helmet < 1 },
+  hairFree: { cut: 'far < hood || far < helmet', shows: (hood, helmet) => hood < 1 && helmet < 1 },
+  hairHood: { cut: 'far > hood || far < helmet', shows: (hood, helmet) => hood > 0 && helmet < 1 },
+};
+const DRAW = 1.1; // seconds to put either on
+// up the back of the neck, over the crown and down to the brow, while the cloth comes down over the shoulders
+const FAR = `uniform float hood, helmet; varying vec3 vAt;
+float farOn(vec3 p) {
+  float a = atan(0.03 - p.z, 1.74 - p.y);
+  return mix(0.4 * clamp((1.66 - p.y) / 0.34, 0.0, 1.0), min(1.0, 0.1 + 0.18 * (a < 0.0 ? a + 6.2832 : a)), smoothstep(1.6, 1.7, p.y));
+}
+`;
+
+/** Has a material drawn only as far as the hood or the helmet lets it. */
+function draw(m, part, come) {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, come);
+    // the cloth stands off him where it is just passing, and opens wide, up to a point, to lie over the helmet
+    const roll = part === 'hood' ? `float d = (farOn(position) - hood) / 0.09; transformed += objectNormal * 0.022 * exp(-d * d);
+float over = clamp(helmet, 0.0, 1.0) * smoothstep(1.5, 1.72, position.y), top = smoothstep(1.72, 1.93, position.y);
+transformed += over * vec3(position.x * mix(0.62, 0.05, top), 0.075 * top * (1.0 - min(1.0, abs(position.x) * 6.0)) + 0.02 * top, (position.z - 0.05) * 0.38 + 0.012);` : '';
+    // under the hood the helmet is a dark one, and inside of the cloth there is no light
+    const shade = part === 'helmet' ? `float most = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), hue = 1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)) / max(most, 0.001);
+diffuseColor.rgb *= mix(1.0, mix(0.07, 0.6, smoothstep(0.3, 0.55, hue)), clamp(hood, 0.0, 1.0)); // the silver goes black, its gold edges stay` : '';
+    const inside = part === 'hood' ? 'if (!gl_FrontFacing) outgoingLight *= 0.12;' : '';
+    const edge = part === 'helmet' ? 'totalEmissiveRadiance += vec3(0.1, 0.5, 1.6) * smoothstep(0.05, 0.0, helmet - farOn(vAt));' : '';
+    s.vertexShader = FAR + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = position; ${roll}`);
+    s.fragmentShader = FAR + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nfloat far = farOn(vAt); if (${HEAD[part].cut}) discard;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${shade}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${edge}`)
+      .replace('#include <opaque_fragment>', `${inside}\n#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'head ' + part;
+}
+const CURL = [['fingers', 1], ['tips', 1.35]];
+// the left thumb: where it points at rest, and in a fist, across the folded fingers
+const THUMB = [new THREE.Vector3(-0.26, -0.78, 0.57).normalize(), new THREE.Vector3(-0.56, -0.75, -0.37).normalize()];
+
+/** The body, tied to the joint groups of buildSuit() in model.js. The geometry and pictures are shared, the materials are not. */
+export async function loadHero(path) {
+  const { scene } = await load(path);
+  scene.updateMatrixWorld(true);
+  const sources = [], at = {};
+  let order = null, knuckles = null;
+  scene.traverse((o) => {
+    if (o.isSkinnedMesh) { sources.push(o); order ||= o.skeleton.bones.map((b) => b.name); }
+    if (o.isBone) at[o.name] = o.getWorldPosition(new THREE.Vector3());
+    if (o.userData.knucklesL) knuckles = o.userData;
+  });
+
+  const materials = new Map(), meshes = [], fingers = {};
+  const come = { hood: { value: 0 }, helmet: { value: 0 } }, on = { hood: 0, helmet: 0 };
+  let wears = 'bare', light = false;
+  const show = () => {
+    for (const m of meshes) {
+      m.visible = LIGHT.test(m.name) === (light && m.userData.twin) && (HEAD[m.userData.part]?.shows(on.hood, on.helmet) ?? true);
+    }
+  };
+  const puts = (name) => name === wears || wears === 'stealth hood'; // which is both
+  const step = (most) => {
+    for (const name in on) {
+      const to = +puts(name);
+      on[name] += Math.max(-most, Math.min(most, to - on[name]));
+      come[name].value = 1.2 * (on[name] + THREE.MathUtils.smoothstep(on[name], 0, 1)) / 2 - 0.01; // well past 1, for the roll of the cloth
+    }
+    show();
+  };
+  const vertex = new THREE.Vector3();
+
+  return {
+    at,
+    /** `joints`: the group for every joint but the fingers, all unrotated. */
+    bind(joints, body) {
+      const group = { ...joints };
+      for (const n of ['L', 'R']) {
+        for (const [name, parent] of [['fingers', 'hand'], ['tips', 'fingers'], ['thumb', 'hand']]) {
+          const g = (group[name + n] = new THREE.Group());
+          g.position.copy(at[name + n]).sub(at[parent + n]);
+          group[parent + n].add(g);
+        }
+        fingers[n] = { axis: new THREE.Vector3(...knuckles['knuckles' + n]), side: n === 'L' ? -1 : 1, parts: CURL.map(([name, k]) => [group[name + n], k]), thumb: group['thumb' + n],
+          over: new THREE.Quaternion().setFromUnitVectors(...THUMB.map((v) => v.clone().multiply({ x: n === 'L' ? 1 : -1, y: 1, z: 1 }))) };
+      }
+      const skeleton = new THREE.Skeleton(order.map((name) => group[name]), order.map((name) => new THREE.Matrix4().makeTranslation(at[name].clone().negate())));
+      const names = new Set(sources.map((o) => o.name));
+      for (const o of sources) {
+        const part = o.name.replace(LIGHT, ''), key = HEAD[part] ? part : o.material;
+        if (!materials.has(key)) {
+          materials.set(key, o.material.clone());
+          if (o.material.name.startsWith('armour')) materials.get(key).metalness = 0.5; // pure metal is black wherever it has nothing to mirror
+          if (o.material.name === 'armour') materials.get(key).roughness = 1.35; // the black between the plates is satin
+          if (part === 'skin') { // light and shade are in his picture already, so half of it shows whatever the lamps do; the tint is measured on the reference
+            const m = materials.get(key);
+            m.color.setRGB(0.5, 0.58, 0.7); m.emissiveMap = m.map; m.emissive.setRGB(0.55, 0.66, 0.8);
+          }
+          if (part.startsWith('hair')) materials.get(key).color.setScalar(2.2); // its strands show
+          if (part === 'hood') materials.get(key).color.setRGB(0.027, 0.0175, 0.0125); // dark brown cloth
+          if (HEAD[part]) draw(materials.get(key), part, come);
+        }
+        const m = new THREE.SkinnedMesh(o.geometry, materials.get(key));
+        m.name = o.name;
+        m.userData.part = part;
+        m.userData.twin = LIGHT.test(o.name) || names.has(o.name + '_light');
+        m.frustumCulled = false; // its own bounds are those of a man standing still
+        m.receiveShadow = true;
+        m.bind(skeleton, new THREE.Matrix4());
+        body.add(m);
+        meshes.push(m);
+      }
+      show();
+    },
+    /** Calls fn(joint, point) with every point, seen from the joint that pulls it most. */
+    points(fn) {
+      for (const m of meshes) {
+        if (LIGHT.test(m.name) || /^(hood|hairHood|helmet)/.test(m.name)) continue;
+        const { position, skinIndex, skinWeight } = m.geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+          let most = 0;
+          for (let c = 1; c < 4; c++) if (skinWeight.getComponent(i, c) > skinWeight.getComponent(i, most)) most = c;
+          const name = order[skinIndex.getComponent(i, most)];
+          fn(name, vertex.fromBufferAttribute(position, i).sub(at[name]));
+        }
+      }
+    },
+    /** 0 an open hand, 1 a fist. */
+    curl(n, amount) {
+      const f = fingers[n];
+      for (const [g, k] of f.parts) g.quaternion.setFromAxisAngle(f.axis, f.side * k * amount * 1.7);
+      f.thumb.quaternion.identity().slerp(f.over, amount);
+    },
+    /** 'bare', 'hood', 'helmet' or 'stealth hood': put on, or taken off, in the time that follows; or at once. */
+    head(name, now) { wears = name; if (now) step(1); },
+    tick(dt) { if (on.hood !== +puts('hood') || on.helmet !== +puts('helmet')) step(dt / DRAW); },
+    dressing: (suit, audio) => createDressing(suit, meshes, audio),
+    light(on) { if (on !== light) { light = on; show(); } },
+    get triangles() { return meshes.reduce((n, m) => n + (m.visible ? m.geometry.index.count / 3 : 0), 0); },
+    armour: () => meshes.filter((m) => m.material.name.startsWith('armour')).map((m) => m.material),
+    dispose() { materials.forEach((m) => m.dispose()); meshes[0]?.skeleton.dispose(); },
+  };
+}

@@ -1,0 +1,186 @@
+"""The face of the character sheet (face.png: its front, 3/4 and side view and an ear, warped onto him), worked out on the sculpted head.
+Lengths are metres on the head as it was sculpted: x to his left, -y ahead, z up; the mouth is at z 1.6035, the eyes at 1.670."""
+import numpy as np
+from hair import hairline
+
+step = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+bell = lambda v, mid, half: np.exp(-((v - mid) / half) ** 2)
+MOOD = {}
+# face.png: metres per pixel, the pixel between his eyes, and where that lies on the head
+PX, MIDDLE, EYES = .0015, (94., 100.), 1.670
+BIG = 2.08  # how many times larger the big front view is
+# what the sculpted head has at (x, z) and where the picture has it, in pixels from between the eyes; his right side mirrors it
+MARKS = [((.035, 1.6695), (50, 0)), ((.019, 1.6655), (22, 6)), ((.050, 1.6715), (67, 2)), ((.035, 1.676), (50, -6.6)), ((.035, 1.6635), (50, 8.6)),
+         ((.0155, 1.6315), (27.7, 56)), ((0, 1.6245), (0, 63)), ((0, 1.637), (0, 43)), ((.027, 1.6015), (39.5, 98.5)), ((0, 1.6085), (0, 84.5)), ((.014, 1.6085), (19, 83.5)),
+         ((0, 1.601), (0, 95.5)), ((0, 1.5855), (0, 110)), ((.012, 1.587), (20, 108.5)), ((0, 1.5475), (0, 181)), ((.025, 1.5525), (65, 161)), ((.048, 1.5675), (91, 142)),
+         ((.062, 1.5825), (102, 121)), ((.069, 1.605), (105.5, 94.5)), ((.074, 1.6345), (107.5, 50)), ((.079, 1.6725), (106, -4)), ((.079, 1.700), (104, -46)), ((.073, 1.745), (100, -100)),
+         ((0, 1.7325), (0, -91)), ((.035, 1.7325), (50, -91)), ((0, 1.700), (0, -42)), ((0, 1.789), (0, -164)), ((.05, 1.774), (69, -146))]
+
+
+# the tiles of face.png, already laid out as the finished head is seen from TURN degrees to his right: first pixel in the file, the pixel of the picture it stands for, and what x = 0 is there
+TILES = dict(front=(0, 440, 39, 94, 0), quarter=(440, 592, 14, 80, 33), side=(1032, 504, 44, 60, 90), ear=(1536, 184, 44, 60, 90)); TOP, FINE = 55, 4
+
+
+def spline(a, b, soft):
+    """A thin-plate spline that carries points a onto b."""
+    b = b - a; n = len(a); bend = lambda d: np.where(d > 0, d * d * np.log(d + 1e-12), 0)
+    K = bend(np.linalg.norm(a[:, None] - a[None], axis=2)) + np.eye(n) * soft; L = np.hstack([np.ones((n, 1)), a])
+    w = np.linalg.solve(np.vstack([np.hstack([K, L]), np.hstack([L.T, np.zeros((3, 3))])]), np.vstack([b, np.zeros((3, 2))]))
+    return lambda p: bend(np.linalg.norm(p[:, None] - a[None], axis=2)) @ w[:n] + np.hstack([np.ones((len(p), 1)), p]) @ w[n:]
+
+
+def fit():
+    """From the sculpted head onto the front view."""
+    a, b = [], []
+    for (x, z), (px, py) in MARKS:
+        for s in ((1,) if x == 0 else (1, -1)): a.append((s * x, z - EYES)); b.append((s * px / BIG * PX, -py / BIG * PX))
+    return spline(np.array(a), np.array(b), 2e-6)
+
+
+def match(co):
+    """Moves the head so that, seen from the front, everything lies where the picture has it."""
+    global SPLINE
+    if SPLINE is None: SPLINE = fit()
+    c = co.copy(); i = np.flatnonzero(np.isfinite(co[:, 0]) & (co[:, 2] > 1.50) & (np.abs(co[:, 0]) < .13)); x, y, z = c[i].T
+    p = np.stack([np.clip(x, -.082, .082), np.clip(z, 1.535, 1.80) - EYES], 1); d = np.concatenate([SPLINE(q) for q in np.array_split(p, len(p) // 40000 + 1)])
+    on = step(z, 1.515, 1.55) * (1 - .6 * step(y, .0, .06))
+    x, z = x + d[:, 0] * on, z + d[:, 1] * on
+    # his ears hang between the eyes and the mouth and stand off: the side of the head slides down with them
+    way = np.hypot(np.maximum(np.abs(y + .036) - .024, 0) / np.where(y > -.036, .026, .040), np.where(z > 1.655, np.maximum(z - 1.690, 0) / .05, np.maximum(1.636 - z, 0) / .066)); on = step(1 - way, 0, 1)
+    to = z + on * (np.clip(z - EAR[0], 0, EAR[1] - EAR[0]) * EAR[3] + EAR[2] - EAR[0]); off = np.maximum(np.abs(x) - side(z) - .001, 0) * on
+    c[i, 0] = np.sign(x) * (np.abs(x) + side(to) - side(z) + off * (np.interp(to, [1.600, 1.612, 1.631, 1.640, 1.650, 1.655, 1.661], [1.10, 1.50, 1.62, 1.76, 1.80, 1.75, 1.45]) - 1)); c[i, 2] = to
+    y = c[i, 1]; c[i, 1] = y + off * .30  # and lie back against it
+    # a neck as wide as in the picture, but not as deep as a bull's
+    under = np.interp(y, [-.16, -.12, -.09, -.065, -.05], [1.535, 1.543, 1.558, 1.580, 1.600]); on = step(under + .02 * step(y, -.05, .0) - to, -.006, .022 + .05 * step(y, -.06, -.02)) * step(to, 1.485, 1.53)
+    c[i, 0] *= 1 - .165 * on; c[i, 1] += (-.035 - y) * .12 * on
+    return c
+EAR = 1.631, 1.683, 1.6055, .20  # foot and top of the sculpted ear, where the foot goes, and how much longer it gets
+side = lambda z: PX * np.interp((EYES - z) / PX + MIDDLE[1], [20, 78, 98, 123, 143, 158, 170], [48, 51, 51, 52, 52, 50, 44])  # half his face, seen from the front
+SPLINE = None
+
+
+def shape(co):
+    """A longer chin, leaner cheeks and a slimmer nose, and then everything where the picture has it."""
+    c = co.copy(); x, y, z = c.T
+    ahead = step(-y, .03, .10) * step(z, 1.52, 1.56)
+    low = step(1.612 - z, 0, .05) * ahead
+    c[:, 2] -= low * .0075
+    c[:, 0] *= 1 - ahead * (.030 * bell(z, 1.575, .022) + .050 * bell(z, 1.622, .02))
+    c[:, 1] -= .006 * step(1.590 - z, 0, .02) * step(-y, .10, .14)  # in profile his chin stands under his lips
+    c[:, 1] += (.0045 * step(z, 1.705, 1.745) - .0035 * bell(z, 1.692, .010) - .0028 * bell(z, 1.668, .010) * bell(x, 0, .012)) * step(-y, .08, .13)  # his brow juts out and the forehead leans back from it
+    c[:, 1] += .016 * step(np.abs(x), .008, .034) * step(1.592 - z, 0, .026) * step(-y, .065, .105)  # from the chin his jaw runs back in a curve, not round a corner
+    c[:, 1] += .023 * step(y, -.10, -.05) * (1 - step(y, -.005, .06)) * step(z, 1.55, 1.60) * (1 - step(z, 1.69, 1.74)) * step(np.abs(x), .05, .07)  # and his ears lie further back
+    return match(c)
+
+
+# ---- skin --------------------------------------------------------------------------------------
+def positions(co, polygons, uvs, size):
+    """The point of the head that every texel shows."""
+    out = np.full((size, size, 3), np.nan, 'f')
+    for face, uv in zip(polygons, uvs):
+        uv = np.asarray(uv) * size - .5
+        for k in range(1, len(face) - 1):
+            a, b, c = uv[0], uv[k], uv[k + 1]; pa, pb, pc = co[face[0]], co[face[k]], co[face[k + 1]]
+            x0, y0 = np.floor(np.minimum(np.minimum(a, b), c)).astype(int); x1, y1 = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int)
+            area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+            if abs(area) < 1e-9: continue
+            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, size - 1), min(y1, size - 1)
+            X, Y = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+            v = ((X - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (Y - a[1])) / area
+            w = ((b[0] - a[0]) * (Y - a[1]) - (X - a[0]) * (b[1] - a[1])) / area
+            i = (v > -.6 / max(abs(area) ** .5, 1)) & (w > -.6 / max(abs(area) ** .5, 1)) & (v + w < 1 + .6 / max(abs(area) ** .5, 1))
+            out[Y[i], X[i]] = pa + v[i][:, None] * (pb - pa) + w[i][:, None] * (pc - pa)
+    return out
+
+
+def sample(photo, px, py):
+    """The picture at these pixels, smoothly."""
+    def cubic(t): return np.stack([-.5 * t ** 3 + t * t - .5 * t, 1.5 * t ** 3 - 2.5 * t * t + 1, -1.5 * t ** 3 + 2 * t * t + .5 * t, .5 * t ** 3 - .5 * t * t])
+    h, w = photo.shape[:2]; px, py = np.clip(px, 1, w - 3), np.clip(py, 1, h - 3); fx, fy = np.floor(px).astype(int), np.floor(py).astype(int); kx, ky = cubic(px - fx), cubic(py - fy)
+    return np.clip(sum((ky[a] * kx[b])[:, None] * photo[fy + a - 1, fx + b - 1] for a in range(4) for b in range(4)), 0, 1)
+
+
+def paint(tex, where, shown, photo, blur):
+    """Returns the skin with the face of the picture on it. `where`: the sculpted point of every texel; `shown`: that point on the finished head."""
+    x, y, z = np.moveaxis(np.nan_to_num(where, nan=9.), 2, 0); on = ~np.isnan(where[..., 0]); m = np.abs(x)
+    light = tex.mean(2); rng = np.random.default_rng(3)
+    # off with the painted goatee, brows and stamp
+    old = step(.44 - light, 0, .12) * on * (z > 1.53) * (y < 0)
+    stamp = np.clip(blur((np.hypot(x / 1.5, z - 1.723) < .0085) * (y < -.1) * 1., 4) * 1.6, 0, 1); near = 1 - (stamp > 0)
+    tex = tex * (1 - stamp[..., None]) + np.stack([blur(tex[..., c] * near, 14) for c in range(3)], 2) / (blur(near * 1., 14) + 1e-3)[..., None] * stamp[..., None]
+    light = tex.mean(2)
+    old = np.clip(blur(old, 6) * 3.2, 0, 1); keep = (1 - old) * on * step(light, .3, .42)
+    small = lambda a: a[::4, ::4]
+    w = blur(small(keep), 22) + 1e-4; fill = np.stack([blur(small(tex[..., c] * keep), 22) / w for c in range(3)], 2)
+    fill = np.repeat(np.repeat(fill, 4, 0), 4, 1); fill = np.stack([blur(fill[..., c], 3) for c in range(3)], 2)
+    grain = blur(rng.standard_normal(light.shape), 1); fill = fill * (1 + .10 * grain[..., None])
+    skin = tex * (1 - old[..., None]) + fill * old[..., None]
+    grey = skin.mean(2, keepdims=True); skin = (skin * .86 + grey * .14) * np.array([.80, .775, .735])
+    # lips
+    lip = step(1 - (x / .029) ** 2 - ((z - 1.6025) / np.where(z > 1.6025, .0085, .0100)) ** 2, 0, .35) * (y < -.12)
+    skin = skin * (1 - lip[..., None] * (1 - np.array([.90, .77, .73])))
+    # hairs: fine strokes running down the face
+    v = rng.random(light.shape); v = sum(np.roll(v, k, 0) for k in range(-3, 4)) / 7; v = np.clip((v - .5) * 3.2 + .5, 0, 1)
+    ink = np.array([.075, .058, .052])
+    cheek = np.interp(y, [-.16, -.140, -.118, -.098, -.082, -.070, -.06], [1.592, 1.598, 1.606, 1.619, 1.636, 1.70, 1.70])
+    neck = np.interp(y, [-.16, -.12, -.09, -.065, -.05], [1.548, 1.557, 1.575, 1.597, 1.615])
+    beard = step(cheek - z, -.002, .010) * step(z - neck, -.003, .012) * step(-y, .048, .062)
+    beard *= .64 + .36 * step(neck + .030 - z + .012 * step(-y, .10, .14), -.008, .012)  # thick along the jaw, thin on the cheeks
+    beard *= 1 - step(1.25 - (x / .031) ** 2 - ((z - 1.6015) / .0112) ** 2, 0, .4) * (y < -.12)
+    bare = bell(m, .019, .009) * bell(z, 1.583, .009) * (y < -.12); beard *= 1 - .75 * bare
+    tash = step(1.6245 - m * .22 - z, 0, .003) * step(z - (1.6100 - m * .10), 0, .002) * step(.036 - m, 0, .006) * (y < -.12) * (1 - .55 * bell(x, 0, .0028))
+    corner = step(.0055 - np.abs(m - .0335), 0, .003) * step(z, 1.575, 1.59) * step(1.6165 - z, 0, .004) * (y < -.11)
+    beard = np.maximum(np.maximum(beard * .92, tash), corner * .7)
+    deep = np.clip(beard * 1.15 + (v - .58) * 1.0 * (beard > .02), 0, 1) * step(beard, .02, .2) * .90
+    # the roots, so that no scalp shines through
+    cap = step(z - hairline(x, y), -.004, .006) * on * (z > 1.55)
+    deep = np.maximum(deep, cap * .95)
+    skin = skin * (1 - deep[..., None]) + ink * deep[..., None]
+    # the pictures themselves: the front view on what looks ahead, the others on cheek, beard, ear and neck of either side
+    X, Y, Z = np.moveaxis(np.nan_to_num(shown, nan=9.), 2, 0); py = (EYES - Z) / PX + MIDDLE[1]; off = np.abs(X) / PX; j = on & (Y < .05) & (py > TOP + 1) & (py < 202)
+    n = np.cross(np.gradient(shown, axis=1), np.gradient(shown, axis=0)); n /= np.linalg.norm(n, axis=2, keepdims=True) + 1e-12; n = np.nan_to_num(n)
+    n *= np.sign(n[..., 0] * X + n[..., 1] * (Y + .02) + 1e-12)[..., None]; n = np.stack([blur(n[..., c], 4) for c in range(3)], 2); out_ = n[..., 0] * np.sign(X)
+    def seen(name):  # the picture on him (the right half on both sides, but for the front), and how squarely he faces it
+        at, wide, first, zero, turn = TILES[name]; a = np.radians(turn); x_ = (X * 1. if turn == 0 else -np.abs(X)) * np.cos(a) - (Y + .01617) * np.sin(a); out = np.zeros_like(skin)
+        out[j] = sample(photo[:, at:at + wide], (x_[j] / PX + zero - first) * FINE, (py[j] - TOP) * FINE); return out, out_ * np.sin(a) - n[..., 1] * np.cos(a)
+    (front, f0), (quarter, f1), (profile, f2), (lobe, _) = [seen(k) for k in TILES]
+    ear = step(off * PX - side(Z), .0005, .003) * step(Y, -.056, -.050) * (Y < .03) * step(py, 98, 100) * step(149 - py, 0, 3)
+    row = lambda *k: np.interp(py, [58, 66, 78, 86, 100, 118, 140, 160, 175, 200], k)  # how far out from the middle the front view is free of hair and of the light behind him
+    w0 = j * step(row(14, 17, 19, 36, 41, 39, 38, 36, 32, 28) + 3 - off, 0, 10) * step(py, 61, 68) * step(200 - py, 0, 5) * step(-.02 - Y, 0, .02); w1 = j * (1 - w0) * step(f1 - f2, -.12, .16) * step(off, 20, 28); w2 = j * (1 - w0 - w1) * step(f2, -.05, .2) * step(np.interp(py, [135, 150, 165], [.030, -.010, -.040]) - Y, 0, .03) * step(194 - py, 0, 5)
+    small = lambda a: blur(a[::8, ::8], 9); full = lambda a: blur(np.repeat(np.repeat(a, 8, 0), 8, 1), 4)[:X.shape[0], :X.shape[1]]
+    def like(a, b, m):  # a in the light and colour of b, learned where both show skin and spread softly
+        m = m * step(a.mean(2), .22, .34) * step(b.mean(2), .22, .34) + 1e-7; g = np.stack([small(a[..., c] * m) for c in range(3)], 2); h = np.stack([small(b[..., c] * m) for c in range(3)], 2)
+        mean = np.array([(b[..., c] * m).sum() / (a[..., c] * m).sum() for c in range(3)]); g = np.clip((h + mean * .004) / (g + .004), .65, 1.5); print('LIKE', mean.round(2)); return np.clip(a * np.stack([full(g[..., c]) for c in range(3)], 2), 0, 1)
+    quarter = like(quarter, front, j * (off > 22) * (off < 38) * (py > 104) * (py < 135) * step(f1, .3, .5)); profile = like(profile, quarter, j * step(f1, .3, .5) * step(f2, .3, .5) * (1 - ear) * (py > 104) * (py < 190))
+    tone = lambda a, m_: np.array([np.median(a[..., c][m_]) for c in range(3)]); cheek_ = (w0 > .8) & (off > 18) & (off < 34) & (py > 108) & (py < 124); gain = tone(front, cheek_) / tone(skin, cheek_); lobe = lobe * (tone(front, cheek_) / tone(lobe, ear > .9)) ** .8 * (.72 + .28 * step(out_, -.3, .3))[..., None]
+    print('TONE', gain.round(2), tone(front, cheek_).round(2)); bare_ = 1 - deep[..., None]; skin = skin * (gain * bare_ + 1 - bare_)
+    low = step(py, 78, 90); w1, w2 = w1 * low, w2 * low; tip = 1 - step(off, 32, 39) * step(86.2 + np.maximum(off - 36.5, 0) * 1.25 - py, -1.6, 1.6); w0, w1, w2 = w0 * tip, w1 * tip, w2 * tip  # above the brows those views show only hair, and past the slope of their ends hang locks
+    w = w0 + w1 + w2; got = (front * w0[..., None] + quarter * w1[..., None] + profile * w2[..., None]) / (w[..., None] + 1e-6); got = got * (1 - ear[..., None]) + lobe * ear[..., None]; w = np.maximum(w, ear * j)
+    gap = 1 - step(1.15 - np.hypot((off - 23.6) / 11.2, (py - 100.6) / np.where(py < 100.6, 2.9, 3.8)), 0, .35); rim = (1 - gap) * j * (off < 45); got = got * (1 - rim[..., None]) + np.where((py < 100.5)[..., None], [.075, .045, .036], [.33, .185, .14]) * rim[..., None]  # not his painted eyes, but the dark edge of the lids
+    skin_ = tone(front, cheek_); got = got + (skin_ * .8 - got) * (.12 * step(off, 22, 30) * step(172 - py, 0, 10) * step(py, 112, 122) * step(.40 - got.mean(2), 0, .2))[..., None]  # short stubble lets the skin through
+    dark = (j * step(-n[..., 2], .55, .85) * step(py, 164, 172) * step(-.03 - Y, 0, .03))[..., None]; got = got * (1 - dark) + (np.array([.075, .055, .047]) + np.array([.24, .14, .09]) * step(Y, -.118, -.085)[..., None]) * dark
+    got = got * (1 - (.22 + .26 * step(py, 156, 172)) * step(.34 - got.mean(2), 0, .16) * step(py, 115, 125))[..., None]  # hairs stay black in his light  # no picture looks under his chin
+    got = got * (1 + .28 * bell(py, 94, 3.5) * step(off, 11, 15) * step(38 - off, 0, 6) * step(got.mean(2), .08, .2))[..., None]  # light lids under the brows
+    fine = grey[..., 0] / (blur(grey[..., 0], 5) + .02); got = got * np.clip(.6 + .4 * fine, .9, 1.1)[..., None]  # pores finer than the picture has them
+    w = np.maximum(w, rim)[..., None]; skin = skin * (1 - w) + got * w; cap = cap * (1 - ear); skin = skin * (1 - cap[..., None] * .92) + ink * cap[..., None] * .92
+    skin = skin * np.array([.94, .885, .80])  # the pictures are lit already, and he will be lit again
+    # past the edges of the unfolded skin, more of the same, or the seams would show
+    near = blur(on * 1., 4); spread = np.stack([blur(skin[..., c] * on, 4) for c in range(3)], 2) / (near[..., None] + 1e-4)
+    return np.where((~on & (near > .02))[..., None], spread, skin)
+
+
+# ---- eyes --------------------------------------------------------------------------------------
+def look(co, iris):
+    """Where on the picture of an eye its points lie; iris: the points of its coloured part."""
+    c = co[iris].mean(0); far = np.linalg.norm((co[iris] - c)[:, [0, 2]], axis=1).max(); d = (co - c)[:, [0, 2]] - [np.sign(c[0]) * .0005, -.0008]; d = d / far * .25
+    d *= np.minimum(1, .47 / np.maximum(np.linalg.norm(d, axis=1), 1e-9))[:, None]; d[co[:, 1] > c[1] + .012] = (0, .47)
+    return [(.5 + a, .5 + b) for a, b in d]
+
+
+def eye(size=512):
+    """An eye from the front, bottom row first: a brown iris with a dark rim, the light high in it and the shadow of the lid. Returns its colour and what is metal, which keeps grey light off the iris."""
+    y, x = np.mgrid[:size, :size] / (size - 1) - .5; r = np.hypot(x, y) / .205; a = np.arctan2(y, x); rays = .5 + .22 * np.sin(a * 23 + 3 * np.sin(a * 5)) + .28 * np.sin(a * 47 + 2)
+    iris = np.array([.27, .165, .11])[None, None] * (.45 + .55 * step(-y / .205, -.5, .7) + .3 * rays * step(r, .42, .6))[..., None] * ((1 - .88 * step(r, .74, .97)) * step(r, .38, .47))[..., None] + .02
+    white = np.array([.66, .59, .55])[None, None] * ((1 - .5 * step(np.abs(x), .21, .30)) * (1 - .75 * step(np.abs(x), .29, .40)))[..., None]; k = step(r, .95, 1.09)[..., None]
+    out = (iris * (1 - k) + white * k) * (1 - .72 * step(y, .02, .17))[..., None]; glint = np.maximum(step(1.3 - np.hypot((x - .030) / .020, (y - .050) / .018), 0, .6), .7 * step(1.3 - np.hypot((x - .066) / .013, (y - .026) / .012), 0, .6))
+    return out * (1 - glint[..., None]) + np.array([.88, .90, .95]) * glint[..., None], (1 - k[..., 0]) * (1 - glint)
