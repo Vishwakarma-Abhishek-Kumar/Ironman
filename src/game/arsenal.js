@@ -205,7 +205,7 @@ export class Arsenal {
     const palm = P.model.palms[1].getWorldPosition(vec());
     let speed = DISC_SPEED;
     if (f.back) {
-      speed = Math.max(110, P.speed * 1.6) + (f.t - f.turned) * 60;
+      speed = Math.max(110, P.speed * 1.6) + (f.t - (f.turned ??= f.t)) * 60; // faster and faster from where it turned
       f.dir.copy(palm).sub(f.pos);
       if (f.dir.length() < speed * dt + 1 || f.t > 9) { // caught
         this.flying = null; this.disc.visible = false;
@@ -223,7 +223,6 @@ export class Arsenal {
       const reach = this.abilities.castRay(f.pos, f.dir, step + 0.5);
       if (reach < step + 0.4) { f.back = true; G.fx.sparks(f.pos, _c.setRGB(1, 2.4, 4), 16); G.audio.hit(); }
     }
-    if (f.back && f.turned === undefined) f.turned = f.t;
     f.pos.addScaledVector(f.dir, step); f.far += step;
     const cut = f.back ? f.home : f.struck;
     for (const e of G.enemies.list) {

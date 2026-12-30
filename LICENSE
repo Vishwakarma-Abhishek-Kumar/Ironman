@@ -1,0 +1,64 @@
+VIKRANT
+Copyright (c) 2026 Abhishek Kumar. All rights reserved.
+
+
+1. What this covers
+
+This notice covers the original parts of VIKRANT ("the Work"): its source code
+and built code, game design, writing, artwork, the character Vikrant, his suit,
+and his 3D model (public/models/vikrant.glb).
+
+
+2. What you may do
+
+You may play the game where Abhishek Kumar has published it, and you may make
+and share screenshots, videos and streams of it. A credit is appreciated.
+
+
+3. What needs written permission
+
+No other licence is granted. Without prior written permission from Abhishek
+Kumar, you may not:
+
+  - copy, re-upload, host, mirror or redistribute the Work or any part of it;
+  - sell, rent, sublicense or otherwise make money from copies of the Work;
+  - modify the Work, or make other works based on it;
+  - extract or reuse the character Vikrant, his suit or his 3D model, in any
+    form, including in other games, renders, prints or asset packs;
+  - remove or change any copyright or ownership notice.
+
+Being able to see or download the Work, in a browser or in a code repository,
+does not grant permission to use it. Nothing here limits rights that the law
+gives you and that cannot be waived, or rights you have under the terms of the
+service that hosts the repository.
+
+To ask for permission, message @console.log_starlord on Instagram:
+https://www.instagram.com/console.log_starlord/
+
+
+4. The work of others
+
+The items below are NOT covered by sections 1 to 3. They belong to their
+creators, or are in the public domain, and keep their own licences:
+
+  - three.js: Copyright (c) 2010-2026 three.js authors, MIT License
+  - meshoptimizer: Copyright (c) 2016-2026 Arseny Kapoulkine, MIT License
+  - Exo 2 (Natanael Gama) and Inter (Rasmus Andersson) fonts:
+    SIL Open Font License 1.1
+  - Skies, surface textures and street models from Poly Haven: CC0 1.0
+  - Source recordings of the sound effects: CC0 1.0 or public domain,
+    listed in public/sounds/SOURCES.md
+  - "Indian Trap Beat" by 9JackJack8 (public/sounds/theme.mp3):
+    Pixabay Content License
+
+Any other third-party software or material, including development tools
+installed through npm, also keeps its own licence. The full credits, with the
+text of the MIT License, are on the "Credits & copyright" page in the game
+(#credits in index.html).
+
+
+5. No warranty
+
+The Work is provided "as is", without warranty of any kind, express or implied.
+To the extent the law allows, Abhishek Kumar is not liable for any claim, damage
+or other liability arising from the Work or its use.

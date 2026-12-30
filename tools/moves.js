@@ -103,8 +103,8 @@ export async function check(rate = 30) {
 
   test('beams', () => { air(); input.mouseAlt = true; frame(4); return g.abilities.beamsOn; });
   test('corebeam', () => { air(); tap('Digit1'); const began = !!g.abilities.core; frame(45); return began; });
-  test('salvo', () => { air(); drone(60); tap('Digit2'); frame(8); return g.proj.list.some((p) => p.owner === 'player'); });
-  test('jets', () => { air(); hold('Digit3'); frame(5); return g.abilities.jetsOn; });
+  test('disc', () => { air(); tap('Digit2'); frame(12); const out = !!g.abilities.arsenal.flying; frame(100); return out && !g.abilities.arsenal.flying; }); // thrown at nothing, it comes back
+  test('bow', () => { air(); hold('Digit3'); frame(20); const drawn = g.abilities.arsenal.pose === 'bow'; free(); frame(2); return drawn && g.abilities.arsenal.arrows.length > 0; });
   test('sweep', () => { air(); tap('Digit4'); const began = !!g.abilities.sweeping; frame(60); return began; });
   test('ward', () => { air(); tap('Digit5'); const hp = P.hp; P.damage(20, P.pos.clone()); return P.hp === hp && g.abilities.wardHits === 2; });
   test('grapple', () => {
@@ -112,7 +112,7 @@ export async function check(rate = 30) {
     const began = !!g.abilities.reel; hold('Digit6'); frame(10); return began;
   });
   test('shockring', () => { air(); tap('KeyQ'); frame(3); return g.abilities.cd.burst > 0; });
-  test('fracture', () => { street(); frame(2); tap('KeyX'); const began = g.abilities.strikeT > 0; frame(20); return began; });
+  test('mace', () => { street(); frame(2); tap('KeyX'); const began = g.abilities.arsenal.pose === 'mace'; frame(40); return began && !g.abilities.arsenal.swing; });
   test('slam', () => { place(0, foot + 30, 50); tap('KeyE'); const began = !!g.abilities.slam; frame(90); return began && !g.abilities.slam; });
   test('carthrow', () => {
     street(); frame(2);
@@ -148,7 +148,7 @@ export async function sheet() {
     ['air dash', () => { air(); tap('KeyB'); frame(4); }],
     ['twin beams', () => { air(); input.mouseAlt = true; frame(8); }],
     ['core beam', () => { air(); tap('Digit1'); frame(14); }],
-    ['fire jets', () => { air(); hold('Digit3'); frame(12); }],
+    ['bow', () => { air(); hold('Digit3'); frame(12); }],
     ['ward', () => { air(); tap('Digit5'); frame(8); }],
     ['car throw', () => {
       street(); frame(2);

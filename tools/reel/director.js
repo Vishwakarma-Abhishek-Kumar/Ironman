@@ -35,7 +35,7 @@ for (const name of ['hear', 'tone', 'burst', 'chime', 'pickup', 'alarm']) A[name
 async function finish(name, frames) { await save(`${name}/sound.json`, JSON.stringify({ seconds: frames / FPS, log })); log = null; }
 
 /** The suit-up, from its start to `until`, keeping the frames in `keep` ([from, to] seconds). `cam(t, camera)` may move the camera. */
-export async function suitUp(name, { until = 13.9, keep = [[0, 99]], cam, every = 1, scale = 1, quality = 0.95, dress } = {}) {
+export async function suitUp(name, { until = 13.9, keep = [[0, 99]], cam, every = 1, scale = 1, quality = 0.95, dress, slow = 0 } = {}) {
   seed(7);
   hangar.setLayout('hangar'); hangar.active = false; hangar.setHead('bare');
   hangar.playSuitUp();
@@ -47,7 +47,7 @@ export async function suitUp(name, { until = 13.9, keep = [[0, 99]], cam, every 
   dress?.();
   while (show.t < until) {
     hangar.t = show.t; clock = show.t;
-    hangar.update(1 / FPS);
+    hangar.update(1 / FPS / (show.t < slow ? 2 : 1)); // half speed for the first `slow` seconds
     if (hangar.show !== show) break;
     const t = show.t;
     if (keep.some(([a, b]) => t >= a && t <= b) && n % every === 0) {
@@ -70,12 +70,13 @@ const own = { camera: Object.getPrototypeOf(g).updateCamera, aim: Object.getProt
  * street to fill. `act(t, k)`: presses keys and turns him (k.hold, k.tap). `cam(t, camera, P)`: places the camera;
  * without it the game's own follows. `aim(t)`: what he shoots at.
  */
-export async function flight(name, { at: from, yaw = 0, pitch = 0, vel, lead = 2, seconds = 3, head = 'helmet', air = true, set, act, cam, aim, every = 1, scale = 1, quality = 0.95, seedNo = 11, only }) {
+export async function flight(name, { at: from, yaw = 0, pitch = 0, vel, lead = 2, seconds = 3, head = 'helmet', air = true, set, act, cam, aim, every = 1, scale = 1, quality = 0.95, seedNo = 11, only, time = 'day' }) {
+  if (g.settings.time !== time) { g.settings.time = time; g.applyEnvironment(); await settle(5000); }
   seed(seedNo);
   g.start('free', 'veteran', P.def);
   g.hud = null;
   P.setHead(head); P.model.setHead(head);
-  for (const p of [...g.pickups.list]) g.pickups.remove(p); g.pickups.list = []; g.pickups.keepPower = () => {}; g.mode.update = () => {}; // nothing to collect floats about
+  for (const p of [...g.pickups.list]) g.pickups.remove(p); g.pickups.list = []; g.pickups.keepPower = () => {}; g.mode.update = () => {}; g.pickups.add = () => {}; // nothing to collect floats about
   g.shield.offence = () => {}; // passers-by are kept out of the way instead
   P.reset(v(...from), yaw); P.pitch = pitch; if (air) { P.grounded = false; P.groundAmt = 0; }
   const k = { hold: (...codes) => codes.forEach((c) => input.keys.add(c)), tap: (c) => { input.pressed.add(c); input.keys.add(c); taps.add(c); }, free: (...codes) => codes.forEach((c) => input.keys.delete(c)), fire: (on) => { input.mouseFire = on; }, alt: (on) => { input.mouseAlt = on; } };
