@@ -1,0 +1,8 @@
+{
+  // How Cloudflare publishes the game: the built files in dist, and nothing running on the server.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vikrant", // must be the name the project has on the Cloudflare dashboard
+  "compatibility_date": "2026-12-30",
+  "assets": { "directory": "./dist" },
+  "previews": {} // needed by `wrangler preview`, which publishes every branch but the main one
+}
