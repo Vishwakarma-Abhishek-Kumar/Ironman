@@ -3,7 +3,7 @@ Everything is drawn once for his left leg, on the leg unrolled: across, 0 is the
 upwards, the height on the model as it was sculpted (knee .556, ankle .093). The right leg is its mirror image.
 The outlines were traced on the sheet's own front, side and back views, unrolled the same way; legs.png holds its finer shading."""
 import math, os
-import bpy
+import bpy, bmesh
 import numpy as np
 from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt
@@ -26,23 +26,19 @@ def small(plates):  # the knee guard, as large as the picture's
 fan = lambda line, up, hub, *to: [[(*line[i], up), hub] for i in to]  # ridges from some corners of an outline to a point within it
 CALF = [(.445, .385), (.50, .425), (.60, .448), (.74, .468), (.85, .468), (.905, .445), (.925, .41), (.88, .368), (.75, .333), (.635, .312), (.55, .325), (.475, .353)]
 JOINT = [(.545 + .085 * math.cos(t), .133 + .0205 * math.sin(t)) for t in np.arange(0, 6.2, math.pi / 5)]
+SKIN = PLATE * 1.  # smooth, without the grooves of PLATE
 LEG = [
+    ([(-1, .70), (1, .70), (1, 1.02), (-1, 1.02)], SKIN, 0),
     ([(.045, .945), (.085, .965), (.135, 1.004), (.245, 1.006), (.295, .972), (.275, .93), (.232, .872), (.115, .815), (.040, .820), (.022, .89)], LIGHT, .012, [[(.245, 1.006, .012), (.165, .945, .020), (.110, .870, .020), (.115, .815, .012)], [(.275, .93, .012), (.165, .945, .020)], [(.045, .945, .012), (.110, .870, .020), (.040, .820, .012)]]),  # the long plate on the thigh
     ([(.50, 1.0), (.565, .985), (.610, .945), (.622, .885), (.575, .822), (.515, .780), (.43, .745), (.355, .762), (.318, .81), (.335, .87), (.37, .93), (.425, .975)], WHITE * .84, .012, [[(.50, 1.0, .012), (.485, .90, .020), (.43, .815, .019), (.43, .745, .012)], [(.622, .885, .012), (.485, .90, .020), (.335, .87, .012)], [(.515, .780, .012), (.43, .815, .019), (.318, .81, .012)]]),  # the shield beside it
     ([(.655, 1.0), (.76, .985), (.78, .962), (.665, .955)], GOLD, .010),
     ([(.010, .817), (.112, .816), (.105, .745), (.15, .717), (.215, .712), (.205, .703), (-.005, .705), (.012, .74)], GOLD, .010), ([(.036, .810), (.088, .810), (.080, .738), (.068, .716), (.036, .716), (.040, .742)], LIGHT, 0), ([(-.085, .772), (-.004, .792), (.000, .738), (-.022, .708), (-.050, .712)], LIGHT, .009),
-    # the black armour, a segment for every field between the picture's gaps
-    ([(.33, .985), (.395, .985), (.33, .925), (.285, .90), (.29, .935), (.335, .965)], PLATE, .006), ([(-.075, .862), (-.004, .866), (-.004, .800), (-.075, .785), (-.12, .822)], PLATE, .006), ([(-.135, .835), (-.175, .787), (-.255, .762), (-.29, .79), (-.27, .835), (-.20, .850)], PLATE, .005),
-    ([(-.15, .795), (-.098, .772), (-.062, .704), (-.065, .678), (-.13, .636), (-.28, .642), (-.355, .69), (-.295, .748)], PLATE, .007),
-    ([(.126, .812), (.255, .862), (.280, .862), (.267, .805), (.318, .752), (.295, .708), (.225, .718), (.16, .724), (.118, .748)], PLATE, .007), ([(.335, .748), (.43, .735), (.53, .764), (.557, .74), (.542, .685), (.43, .678), (.315, .706)], PLATE, .007),
-    ([(.615, .805), (.668, .87), (.675, .928), (.77, .888), (.782, .855), (.74, .792), (.63, .766), (.572, .776)], PLATE, .007), ([(.582, .757), (.63, .755), (.728, .778), (.742, .72), (.69, .696), (.635, .712), (.565, .69)], PLATE, .007),
-    ([(.80, .862), (.892, .886), (.894, .835), (.765, .765), (.757, .785)], PLATE, .007), ([(.752, .752), (.885, .818), (.892, .73), (.85, .705), (.765, .706)], PLATE, .006), ([(.80, .895), (.90, .892), (1, .872), (1, 1.004), (.80, 1.002), (.69, .945)], PLATE, .005, []), ([(-.82, .872), (-1, .872), (-1, 1.004), (-.86, 1.002), (-.78, .94)], PLATE, .005, []), *both([(.915, .872), (1, .864), (1, .792), (.905, .785)], PLATE, .006), *both([(.905, .777), (1, .783), (1, .710), (.93, .706), (.906, .73)], PLATE, .006),
-    ([(-.79, .842), (-.89, .862), (-.888, .712), (-.765, .706), (-.76, .78)], PLATE, .006),
+    # below the skin of hips and thighs (see shorts) the black armour is a segment for every field between the picture's gaps
     ([(-1, .700), (-.80, .693), (-.70, .652), (-.80, .650), (-1, .670)], PLATE, .009), *[(q, PLATE, .007) for z in (.638, .608, .578) for q in ([(.79, z + .020), (1, z + .024), (1, z), (.80, z - .003)], [(-.79, z + .020), (-1, z + .024), (-1, z), (-.80, z - .003)])], *both([(.80, .567), (1, .570), (1, .520), (.93, .512), (.82, .548)], PLATE, .007),
     ([(.525, .600), (.56, .614), (.755, .640), (.765, .572), (.70, .560), (.54, .563)], PLATE, .007), 
     ([(.345, .354), (.44, .362), (.50, .333), (.605, .305), (.622, .25), (.585, .205), (.50, .176), (.385, .204), (.365, .27)], PLATE, .007), ([(.330, .352), (.350, .27), (.370, .206), (.20, .200), (.125, .215), (.135, .29), (.20, .345)], PLATE, .006), ([(-.105, .285), (-.16, .345), (-.30, .385), (-.345, .31), (-.32, .24), (-.35, .180), (-.12, .205)], PLATE, .006), ([(-.315, .383), (-.40, .372), (-.52, .316), (-.61, .300), (-.622, .25), (-.585, .205), (-.365, .178), (-.335, .24), (-.360, .31)], PLATE, .007),
     *both([(.652, .302), (.75, .322), (.885, .355), (.885, .285), (.76, .262), (.648, .265)], PLATE, .007), *both([(.648, .258), (.76, .254), (.885, .277), (.87, .205), (.70, .205), (.640, .215)], PLATE, .006), *both([(.905, .335), (1, .325), (1, .268), (.91, .262)], PLATE, .008), *both([(.90, .254), (1, .260), (1, .222), (.895, .218)], PLATE, .006),
-    ([(-.045, .672), (-.015, .690), (.035, .699), (.19, .703), (.215, .672), (.13, .662), (-.03, .660)], SLATE, .010),
+    ([(-.065, .668), (-.030, .694), (.035, .703), (.19, .706), (.228, .676), (.205, .650), (.13, .645), (-.04, .640)], SLATE, .010), ([(-.085, .692), (-.080, .655), (-.28, .640), (-.55, .640), (-.78, .655), (-.78, .692), (-.52, .688), (-.28, .688)], SKIN, .004, []),
     ([(.225, .698), (.30, .690), (.41, .668), (.53, .669), (.635, .698), (.69, .688), (.80, .694), (1, .700), (1, .670), (.80, .672), (.72, .664), (.63, .627), (.51, .617), (.43, .645), (.31, .672), (.230, .674)], PLATE, .010), ([(.625 + .018 * math.cos(t), .652 + .0045 * math.sin(t)) for t in np.arange(0, 6, 1.05)], GOLD, 0),
     *small([
     ([(-.045, .628, .018), (.235, .650, .018), (.375, .606, .006), (.350, .560, .005), (.225, .498, .012), (.065, .490, .013), (-.055, .530, .010), (-.165, .562, .003), (-.150, .586, .005)], KNEE, .014,
@@ -70,12 +66,10 @@ LEG = [
     *both([(.90, .197), (1, .199), (1, .214), (.925, .211)], GOLD, .008),
     *both(JOINT, np.array((.20, .23, .27)), .018, fan(JOINT, .018, (.545, .133, .023), *range(10))),
 ]
-LIGHTS = [('soft', [(.585, .952), (.612, .940), (.622, .885), (.578, .826), (.556, .838), (.590, .888)]), ('soft', [(.322, .862), (.345, .868), (.338, .808), (.352, .770), (.322, .805)]), [(-.004, .358), (.137, .359), (.110, .302), (.022, .302)], *[way([(.948, .388), (1, .389), (1, .341), (.962, .341)]) for way in (list, flip)]]
+LIGHTS = [('soft', [(.545, .972), (.590, .942), (.603, .886), (.562, .828), (.525, .800), (.555, .885)]), ('soft', [(.345, .855), (.392, .872), (.385, .812), (.412, .768), (.385, .764), (.345, .795)]), [(-.004, .358), (.137, .359), (.110, .302), (.022, .302)], *[way([(.948, .388), (1, .389), (1, .341), (.962, .341)]) for way in (list, flip)]]
 # fine seams scored into the black armour
-SEAMS = [[(-.95, .985), (-.95, .71)], [(.95, .985), (.95, .71)], [(.905, .745), (1, .745)], [(.905, .825), (1, .825)], [(-.89, .785), (-.76, .785)], [(-.89, .745), (-.76, .745)], [(.60, .40), (.66, .418), (.63, .445)], [(-.02, .845), (-.10, .83)], [(.62, .85), (.70, .82), (.70, .79)], [(-.44, .70), (-.735, .70)],
-    [(.70, .95), (.82, .935), (.88, .985)], [(.82, .935), (.86, .885)], [(-.78, .93), (-.90, .925), (-.95, .87)], [(-.90, .925), (-.88, .985)], [(-.18, .955), (-.09, .945), (-.05, 1.0)], [(-.09, .945), (-.07, .91)], [(.375, .33), (.48, .30), (.60, .29)], [(.48, .30), (.49, .18)], [(.14, .27), (.35, .255)], [(.25, .35), (.24, .20)], [(-.12, .27), (-.33, .285)], [(-.22, .36), (-.21, .19)],
-    [(-.34, .30), (-.46, .285), (-.61, .28)], [(-.46, .285), (-.47, .18)], [(.53, .635), (.60, .650), (.72, .678)], [(.55, .59), (.66, .60), (.66, .56)], [(-.36, .60), (-.50, .59), (-.72, .60)], [(-.50, .59), (-.52, .54)], [(-.30, .70), (-.22, .72), (-.09, .70)], [(-.22, .72), (-.21, .765)], [(-.38, .69), (-.52, .68)], [(.36, .72), (.45, .71), (.54, .725)], [(.13, .77), (.20, .765), (.27, .79)], [(.82, .81), (.83, .71)], [(-.30, .83), (-.20, .85), (-.10, .87)],
-    [(-.30, .665), (-.88, .675)], [(.64, .72), (.72, .735)], [(.93, .515), (.93, .565)], [(-.93, .515), (-.93, .565)]]
+SEAMS = [[(.6, .4), (.66, .418), (.63, .445)], [(.375, .33), (.48, .3), (.6, .29)], [(.48, .3), (.49, .18)], [(.14, .27), (.35, .255)], [(.25, .35), (.24, .2)], [(-.12, .27), (-.33, .285)], [(-.22, .36), (-.21, .19)], [(-.34, .3), (-.46, .285), (-.61, .28)], [(-.46, .285), (-.47, .18)], [(.53, .635), (.6, .65), (.72, .678)], [(.55, .59), (.66, .6), (.66, .56)], [(-.36, .6), (-.5, .59), (-.72, .6)], [(-.5, .59), (-.52, .54)], [(-.38, .69), (-.52, .68)], [(-.3, .665), (-.88, .675)], [(.93, .515), (.93, .565)], [(-.93, .515), (-.93, .565)]]
+HIPS = [[(-.109, .98), (-.133, .934), (-.198, .875), (-.296, .833), (-.33, .826)], [(.203, 1.003), (.003, .962), (-.137, .91), (-.192, .878)], [(.169, .953), (-.04, .91), (-.19, .858), (-.239, .847)], [(.105, 1.033), (-.113, .962)], [(.088, .888), (-.062, .849), (-.248, .823), (-.343, .804), (-.307, .77), (-.367, .707), (-.435, .684)], [(-.009, .753), (-.292, .712), (-.381, .704)], [(-.343, .804), (-.39, .814), (-.427, .823)], [(-.768, 1.002), (-.78, .9), (-.689, .836)], [(.974, 1.038), (.896, .957), (1.0, .941)], [(-1.0, .941), (-.958, .935), (-.775, .979)], [(.896, .957), (.581, .979)], [(-.958, .935), (-.837, .899), (-.766, .871)], [(.896, .957), (.829, .9), (.868, .867)], [(-.658, .829), (-.814, .829), (-.868, .83), (-.908, .833), (-.947, .838), (-.989, .845), (-1.0, .847)], [(1.0, .847), (.969, .852), (.924, .861), (.866, .872), (.786, .883), (.685, .895), (.645, .909), (.604, .923), (.574, .938), (.562, .952), (.568, .966), (.583, .982), (.555, 1.011)], [(-.999, .82), (-.993, .803), (-.985, .794), (-.975, .786), (-.961, .777), (-.943, .769), (-.929, .76), (-.919, .75), (-.915, .74), (-.916, .73), (-.915, .721), (-.911, .713), (-.902, .705), (-.878, .69)], [(-.982, .788), (-.897, .784), (-.848, .784), (-.808, .786), (-.759, .791), (-.655, .803)], [(.69, .82), (.799, .806), (.838, .798), (.854, .791), (.858, .784), (.849, .777), (.851, .768), (.862, .758), (.892, .744), (.966, .715)], [(-.917, .753), (-.847, .75), (-.809, .747), (-.781, .741), (-.749, .732), (-.687, .71)], [(.549, .801), (.572, .785), (.584, .775), (.591, .765), (.596, .753), (.599, .741), (.609, .73), (.627, .72), (.652, .713), (.687, .707), (.721, .7), (.755, .691), (.795, .679), (.886, .653)], [(.604, .726), (.675, .73), (.712, .733), (.737, .738), (.76, .745), (.791, .761)], [(.223, .71), (.31, .693), (.355, .684), (.391, .676), (.439, .666), (.529, .647)]]  # and between the panels of hips and thighs
 # the boot, unrolled the same way about its length: across, 0 is the top and .6 where the sole begins; upwards, from heel to toe in metres
 BOOT = [
     ([(-.15, .132), (.15, .132), (.17, .06), (.11, .035), (-.11, .035), (-.17, .06)], PLATE, .007, [[(-.15, .132, .007), (-.10, .08, .010), (-.11, .035, .007)], [(.15, .132, .007), (.10, .08, .010), (.11, .035, .007)]]), ([(-.09, .122), (.09, .122), (.08, .085), (-.08, .085)], GREY, 0),
@@ -94,14 +88,8 @@ BOOT = [([(q[0], ahead(q[1]), *q[2:]) for q in line], paint, up, *[[[(q[0], ahea
 # the sole: across, round it from the toe to the heel; upwards, its height
 SOLE = [([(-.215, .022), (-.13, .031), (.13, .031), (.215, .022), (.17, .006), (-.17, .006)], SLATE * .9, .004), *both([(.240, .022), (.365, .022), (.385, .004), (.200, .004)], PLATE, .004), *both([(.395, .018), (.42, .026), (.515, .028), (.545, .018), (.508, .004), (.40, .004)], PLATE, .005),
         *both([(.60, .012), (.65, .034), (.78, .046), (1, .046), (1, .006), (.62, .006)], PLATE, .005)]
-# hips and crotch, one piece: across, from the middle outwards; upwards, its height in front, and on under him and up behind
-COD = PLATE * 1.  # smooth, without the grooves
-PELVIS = [([(-.20, 1.022), (.20, 1.022), (.29, .965), (.27, .885), (.185, .825), (.165, .745), (.19, .690), (-.19, .690), (-.165, .745), (-.185, .825), (-.27, .885), (-.29, .965)], COD, .008, []),
-          *both([(.225, 1.022), (.41, 1.022), (.400, .995), (.315, .960)], PLATE, .006), *both([(.435, 1.022), (.63, 1.022), (.600, .985), (.330, .905), (.322, .945), (.420, .990)], PLATE, .006, []), *both([(.655, 1.022), (.79, 1.022), (.79, .975), (.625, .982)], PLATE, .006),
-          *both([(.610, .972), (.71, .966), (.71, .908), (.400, .850), (.295, .872), (.325, .892)], PLATE, .006, []), *both([(.71, .895), (.71, .862), (.56, .846), (.400, .812), (.220, .775), (.215, .818), (.285, .860), (.400, .839)], PLATE, .005, []),
-          ([(-.19, .678), (.19, .678), (.26, .620), (.33, .555), (.33, .505), (-.33, .505), (-.33, .555), (-.26, .620)], COD, .005, [])]
 # the belt: across, round the waist; upwards, its height before it hangs down to the buckle
-BELT = [*both([(.200, 1.054), (.245, 1.100), (.40, 1.106), (.575, 1.106), (.550, 1.052), (.36, 1.050)], LIGHT * .9, .008, [[(.245, 1.100, .008), (.34, 1.070, .015), (.200, 1.054, .008)], [(.34, 1.070, .015), (.50, 1.086, .015), (.575, 1.106, .008)], [(.50, 1.086, .015), (.550, 1.052, .008)]]), *both([(.43, 1.052), (.550, 1.052), (.570, 1.095), (.505, 1.084)], GOLD, 0),
+BELT = [*both([(.200, 1.054), (.245, 1.100), (.40, 1.106), (.575, 1.106), (.550, 1.052), (.36, 1.050)], LIGHT * .9, .008, [[(.245, 1.100, .008), (.34, 1.070, .015), (.200, 1.054, .008)], [(.34, 1.070, .015), (.50, 1.086, .015), (.575, 1.106, .008)], [(.50, 1.086, .015), (.550, 1.052, .008)]]), *both([(.43, 1.052), (.550, 1.052), (.570, 1.095), (.505, 1.084)], GOLD, 0), *both([(.236, 1.063), (.268, 1.0925), (.40, 1.098), (.478, 1.098), (.425, 1.061), (.36, 1.059)], SKIN, 0),
         *both([(.568, 1.052), (.595, 1.106), (.755, 1.106), (.728, 1.072), (.745, 1.052)], LIGHT * .9, .008, [[(.595, 1.106, .008), (.64, 1.074, .015), (.568, 1.052, .008)], [(.64, 1.074, .015), (.728, 1.072, .010)]]), *both([(.568, 1.052), (.745, 1.052), (.728, 1.069), (.64, 1.071)], GOLD, 0),
         *both([(.140, 1.088), (.170, 1.099), (.212, 1.088), (.190, 1.058), (.160, 1.052), (.135, 1.066)], SLATE, .009), *both([(.103, 1.099), (.138, 1.100), (.158, 1.082), (.130, 1.060), (.112, 1.068)], GOLD, .013),
         ([(-.092, 1.104), (-.052, 1.088), (.052, 1.088), (.092, 1.104), (.050, 1.034), (-.050, 1.034)], LIGHT * .95, .017, [[(-.052, 1.088, .017), (-.030, 1.066, .023), (-.050, 1.034, .017)], [(.052, 1.088, .017), (.030, 1.066, .023), (.050, 1.034, .017)], [(-.030, 1.066, .023), (.030, 1.066, .023)]]), *both([(.098, 1.096), (.122, 1.076), (.074, 1.029), (.055, 1.032)], WHITE, .021),
@@ -184,10 +172,11 @@ def draw(a, z, plates, lights=(), span=SPAN, seams=(), art=None):
         rough[s] = rough[s] * (1 - o) + ((.42 if dark else .30 if paint is GOLD else .36) - .06 * edge + .04 * np.abs(brush[s]) / .035 * .5 + .05 * np.clip(-art[s], 0, 1)) * o; glow[s] = glow[s] * (1 - o) + (.07 * o * (1 - edge) if paint is GLASS else 0)
     for line in seams:  # grooves, in the black alone
         s = patch(line, .008); d = near(a[s], z[s], line, span); on = black[s]; groove = (1 - step(d, .0005, .0014)) * on; lip = np.exp(-((d - .0021) / .0006) ** 2) * on
+        if line in HIPS: high[s] -= .0016 * np.exp(-(d / .0055) ** 2) * on; color[s] = color[s] * (1 + .55 * np.exp(-((d - .007) / .0045) ** 2) * on - .35 * np.exp(-(d / .003) ** 2) * on)[..., None]  # the panels swell between them
         color[s] = color[s] * (1 - .8 * groove + 1.3 * lip)[..., None]; high[s] -= .0009 * groove
     for line in lights:
-        if line[0] == 'soft':  # a wash of blue over the silver
-            s = patch(line[1], .012); d = inside(a[s], z[s], line[1], span); on = step(d, -.006, .006) * (1 - black[s]) * .85; color[s] = color[s] * (1 - on[..., None]) + np.array((.05, .22, .75)) * on[..., None]; glow[s] = np.maximum(glow[s], .30 * on ** 2); continue
+        if line[0] == 'soft':  # a light along an edge, fading into the silver
+            s = patch(line[1], .012); d = inside(a[s], z[s], line[1], span); on = step(d, -.0065, .0005) * (1 - black[s]) * step(color[s][..., 2] / color[s][..., 0], .5, .8); core = step(d, -.0005, .0040); color[s] = color[s] * (1 - on[..., None]) + (np.array((0, .13, .50)) + np.array((.10, .47, .40)) * core[..., None]) * on[..., None]; metal[s] = metal[s] * (1 - on); glow[s] = np.maximum(glow[s], on * (.20 + .60 * core)); continue
         s = patch(line, .008); d = inside(a[s], z[s], line, span); rim = step(d, -.0026, -.0016); lit = step(d, -.0012, .0022); core = step(d, .0015, .0095) ** 1.4; spill = .10 * np.exp(-np.maximum(-d, 0) / .003)
         color[s] = color[s] * (1 - rim[..., None]) + GLASS * rim[..., None]; color[s] = color[s] * (1 - lit[..., None]) + (np.array((.02, .10, .45)) + np.array((.45, .62, .40)) * core[..., None]) * lit[..., None]; glow[s] = np.maximum(glow[s], np.maximum(spill, lit * (.20 + .72 * core))); metal[s] = metal[s] * (1 - lit)
     return color, high, metal, rough, glow
@@ -195,10 +184,10 @@ def draw(a, z, plates, lights=(), span=SPAN, seams=(), art=None):
 
 # where each part lies in the one picture they share: across from u0 to u1, upwards from v0 to v1 over z0 to z1
 AREAS = {'leg': (LEG, LIGHTS, SPAN, (0, .70), (0, 1), (FOOT, TOP)), 'boot': (BOOT, [], .15, (.71, 1), (0, .36), (-.10, .255)), 'sole': (SOLE, [], .40, (.71, 1), (.37, .47), (0, .072)),
-         'belt': (BELT, [[(1, 1.073), (.988, 1.071), (.990, 1.054), (1, 1.052)]], .42, (.71, 1), (.48, .58), (1.015, 1.11)), 'plain': ([], [], .1, (.71, 1), (.96, 1), (0, 1)), 'pelvis': (PELVIS, [], .16, (.71, 1), (.59, .95), (.48, 1.07))}
+         'belt': (BELT, [[(1, 1.073), (.988, 1.071), (.990, 1.054), (1, 1.052)]], .42, (.71, 1), (.48, .58), (1.015, 1.11)), 'plain': ([], [], .1, (.71, 1), (.96, 1), (0, 1))}
 
 
-FOLD = {'boot', 'sole', 'belt', 'pelvis'}  # both halves share one picture, twice as fine
+FOLD = {'boot', 'sole', 'belt'}  # both halves share one picture, twice as fine
 
 
 def sheet(size=2048):
@@ -208,11 +197,11 @@ def sheet(size=2048):
         i = slice(int(v0 * size), int(v1 * size)); j = slice(int(u0 * size), int(u1 * size)); n, m = i.stop - i.start, j.stop - j.start; art = None
         if name == 'leg':
             y, x = np.linspace(0, im.size[1] - 1.01, n), np.linspace(0, im.size[0] - 1.01, m); q, k = y.astype(int), x.astype(int); fy, fx = (y - q)[:, None], (x - k)[None]
-            art = (fine[q][:, k] * (1 - fx) + fine[q][:, k + 1] * fx) * (1 - fy) + (fine[q + 1][:, k] * (1 - fx) + fine[q + 1][:, k + 1] * fx) * fy
-        a, z = np.meshgrid(np.linspace(0 if name in FOLD else -1, 1, m), np.linspace(z0, z1, n)); c, h, me, r, g = draw(a, z, plates, lights, span, SEAMS if name == 'leg' else [], art)
+            keep = 1 - .8 * step(y / im.size[1] * (TOP - FOOT) + FOOT, .69, .71)[:, None]; art = keep * ((fine[q][:, k] * (1 - fx) + fine[q][:, k + 1] * fx) * (1 - fy) + (fine[q + 1][:, k] * (1 - fx) + fine[q + 1][:, k + 1] * fx) * fy)  # its fine shading belongs to separate plates
+        a, z = np.meshgrid(np.linspace(0 if name in FOLD else -1, 1, m), np.linspace(z0, z1, n)); c, h, me, r, g = draw(a, z, plates, lights, span, SEAMS + HIPS if name == 'leg' else [], art)
         if name == 'sole':  # rubber, with a bright line along its upper edge
             lip = np.exp(-((z - np.interp((round_(a) + .084) / LONG, *BRIM) * .93 + .0025) / .0009) ** 2); c = c * (1 - lip[..., None]) + WHITE * .7 * lip[..., None]
-        if name == 'leg': r = np.minimum(r + .45 * step(-a, .22, .34) * (1 - step(-a, .82, .92)) * (c.max(2) < .12), 1)  # no light glances off the insides of his legs
+        if name == 'leg': r = np.minimum(r + .45 * step(-a, .22, .34) * (1 - step(-a, .82, .92)) * (1 - .8 * step(z, .79, .84)) * (c.max(2) < .12), 1)  # no light glances off the insides of his legs
         out[i, j], high[i, j], metal[i, j], rough[i, j], glow[i, j] = c, h, me, r, g
     return np.clip(out, 0, 1), high * size / 1024, metal, rough, np.clip(glow, 0, 1)
 
@@ -302,34 +291,52 @@ def weave(rings, name, zs, cols):
     return P, F, U
 
 
-BODY = []  # his two legs, which the hips are fitted over
+AXIS = []  # the middle of each leg, for the skin that goes over both
 
 
-def pelvis(trees, rows=24, cols=14):
-    """Briefs of armour from the belt down, under him and up behind, over the open lower edge of the sculpted suit."""
-    S = np.linspace(1.065, .485, 59); X = np.linspace(-.14, .14, 29); mid = Vector((0, -.012, .87)); R = np.full((59, 29), np.nan)
-    def way(s): t = min(max((.87 - s) / .25, 0), 1) * math.pi; return Vector((0, -math.cos(t), -math.sin(t))), Vector((0, mid.y, .87 + max(s - .87, 0) + max(.62 - s, 0))), math.sin(t)
-    for i, s in enumerate(S):
-        d, c, under = way(s)
-        for k, x in enumerate(X):
-            if under > .3 and abs(x) > .025: continue
-            hits = [t.ray_cast(c + Vector((x, 0, 0)) + d * .25, -d, .25) for t in trees]; R[i, k] = max([.25 - h[3] for h in hits if h[0]], default=np.nan)
-        ok = ~np.isnan(R[i])
-        if ok.any(): R[i] = np.interp(X, X[ok], R[i][ok]) - (np.maximum(np.abs(X) - .025, 0) ** 2 * 4 if under > .3 else 0)
-    ok = ~np.isnan(R[:, 14]); R = np.stack([np.interp(np.arange(59), np.flatnonzero(ok), q[ok]) for q in R.T], 1); most = R.copy()
-    for _ in range(6): R[1:-1] = (R[:-2] + 2 * R[1:-1] + R[2:]) / 4; R[:, 1:-1] = (R[:, :-2] + 2 * R[:, 1:-1] + R[:, 2:]) / 4; R = np.maximum(R, most - .004)
-    def at(a, s, up):
-        i, k = np.clip((1.065 - s) / .01, 0, 57.999), np.clip((a * .16 + .14) / .01, 0, 27.999); m, n = int(i), int(k); u, v = i - m, k - n; d, c, _ = way(s)
-        q = c + d * float((R[m, n] * (1 - v) + R[m, n + 1] * v) * (1 - u) + (R[m + 1, n] * (1 - v) + R[m + 1, n + 1] * v) * u + up + .009); return q.x + a * .16, q.y, q.z
-    P, F, U = [], [], []; zs = np.linspace(1.034, .492, rows + 1)
-    for i, s in enumerate(zs):
-        w = np.interp(s, [.49, .62, .662, .70, .745, .787, .828, .845, .862, .90], [.058, .054, .042, .035, .033, .040, .074, .105, .130, .130]) / .16
-        for k in range(cols + 1): a = w * (2 * k / cols - 1); P.append(at(a, s, -.014 if k in (0, cols) or i in (0, rows) else 0)); U.append(uv('pelvis', a, s))
-    for i in range(rows):
-        for k in range(cols): j = i * (cols + 1) + k; F.append([j, j + 1, j + cols + 2, j + cols + 1])
-    V = np.array(P); Q = V[np.array(F)]; out = np.array([way(s)[0] for s in (zs[1:] + zs[:-1]) / 2]).repeat(cols, 0)
-    if (np.cross(Q[:, 2] - Q[:, 0], Q[:, 3] - Q[:, 1]) * out).sum() < 0: F = [f[::-1] for f in F]
-    return join((P, F, U), shells('pelvis', at))
+def shorts(co, faces, suit):
+    """Hips and thighs, grown from his own body: one smooth skin from the belt to above his knees. `suit`: the sculpted suit, which ends under it."""
+    top = lambda x, y: 1.072 - sag(math.atan2(abs(x), -(y + .02)) / math.pi)  # behind the middle of the belt
+    F = [f for f in faces if all(.650 < co[i][2] and abs(co[i][0]) < .215 and co[i][2] < top(*co[i][:2]) for i in f)]; b = bmesh.new(); V = {i: b.verts.new(co[i]) for i in {i for f in F for i in f}}
+    for f in F: b.faces.new([V[i] for i in f])
+    bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-5); line = AXIS[0]; back = float(np.mean([line(z)[0] for z in np.linspace(.70, 1., 9)]))
+    for x in back, -back:  # an edge down the back of each leg, where its picture begins and ends
+        own = [f for f in b.faces if f.calc_center_median().x * x > 0 and f.calc_center_median().y > .02]; bmesh.ops.bisect_plane(b, geom=own + list({e for f in own for e in f.edges} | {v for f in own for v in f.verts}), dist=1e-4, plane_co=(x, 0, 0), plane_no=(1, 0, 0))
+    b.verts.index_update(); b.verts.ensure_lookup_table(); p = np.array([v.co[:] for v in b.verts]); n0 = len(p); rim = np.array([v.is_boundary for v in b.verts]); E = np.array([[v.index for v in e.verts] for e in b.edges]); many = np.bincount(E.ravel(), minlength=n0)[:, None]
+    def even(q): t = np.zeros_like(q); np.add.at(t, E[:, 0], q[E[:, 1]]); np.add.at(t, E[:, 1], q[E[:, 0]]); return t / many
+    first = p
+    cod = step(-np.abs(p[:, 0]), -.085, -.035) * step(-p[:, 1], -.055, -.02) * step(p[:, 2], .79, .82)
+    for i in range(40): k = np.where(rim, 0, np.maximum(.5 * (i < 5), .5 * cod))[:, None]; p = p * (1 - k) + even(p) * k
+    for v, q in zip(b.verts, p): v.co = q
+    b.normal_update(); n = np.array([v.normal[:] for v in b.verts]); F = [[v.index for v in f.verts] for f in b.faces]; b.free()
+    if n[:, 0] @ p[:, 0] < 0: n = -n; F = [f[::-1] for f in F]
+    up = np.full(n0, .011); high = p[:, 2] > .955
+    for i in np.flatnonzero(high):  # over the lower end of the suit
+        h = suit.ray_cast(Vector(p[i] - n[i] * .012), Vector(n[i]), .05); up[i] = max(.011, h[3] - .012 + .004) if h[0] else .011
+    need = up.copy()
+    for _ in range(4): up = np.where(high, np.maximum(up, even(up[:, None])[:, 0]), up); up = up * .5 + even(up[:, None])[:, 0] * .5
+    up = np.maximum(up, need)
+    up += .010 * np.exp(-(p[:, 0] / .040) ** 2 - ((p[:, 2] - .895) / .055) ** 2) * (p[:, 1] < -.05); up = up * step(p[:, 2], .658, .682) - .006 * (1 - step(p[:, 2], .658, .682)); p = p + n * up[:, None]
+    # behind, where a point lies on the unrolled leg is read off before it moved, while that edge is straight
+    turn_ = lambda pts, own: np.array([math.atan2(abs(q[0]) - (back if own and q[1] > c[1] else c[0]), -(q[1] - c[1])) / math.pi for q in pts for c in [line(min(q[2], 1.))]])
+    a, now = turn_(first, True), turn_(p, False); k = step(np.abs(a), .80, .92); a = np.where(k < 1, a * k + now * (1 - k), a); P, G, U = [], [], []; seen = {}
+    for f in F:
+        side = -1 if np.mean([abs(first[i][0]) for i in f]) < back else 1; behind = np.mean([abs(a[i]) for i in f]) > .5; ids = []
+        for i in f:
+            k = float(np.clip(a[i], -1, 1)) if not behind or a[i] * side > 0 else float(side)
+            if (i, k) not in seen: seen[i, k] = len(P); P.append(tuple(p[i])); z = p[i][2]; U.append(uv('leg', k, min(z, 1.0084 + max(z - 1.0084, 0) * .02)))
+            ids.append(seen[i, k])
+        G.append(ids)
+    return P, G, U
+
+
+def hold(co, w, col):
+    """Which joints carry hips and thighs: the crotch and the belt stay with the hips, and the fold runs from the crotch up to the side of the belt."""
+    x, z = np.abs(co[:, 0]), co[:, 2]; far = np.interp(z, [.76, .83, 1.], [-.06, .0, .045]); t = np.clip((x - far) / np.interp(z, [.76, .83, 1.], [.06, .060, .10]), 0, 1); t = t * t * (3 - 2 * t) * (1 - step(z, .925, 1.025)); on = step(z, .72, .78); w = w.copy(); legs = np.zeros_like(w)
+    legs[:, col['hips']] = 1 - t; left = co[:, 0] > 0; legs[left, col['thighL']] = t[left]; legs[~left, col['thighR']] = t[~left]
+    rest = w.copy()  # above the fold only what the thighs pulled goes over to the hips
+    for n in 'LR': rest[:, col['hips']] += rest[:, col['thigh' + n]]; rest[:, col['thigh' + n]] = 0
+    k = step(z, 1.02, 1.05)[:, None]; legs = legs * (1 - k) + rest * k; return w * (1 - on[:, None]) + legs * on[:, None]
 
 
 def tube(tree, line, name, zs, cols, side, most):
@@ -353,7 +360,7 @@ def tube(tree, line, name, zs, cols, side, most):
         bad = np.isnan(radii[i]); radii[i][bad] = np.interp(np.flatnonzero(bad), np.flatnonzero(~bad), radii[i][~bad]) if (~bad).any() else .07
     soft = radii.copy()
     for _ in range(2): soft[1:-1] = (soft[:-2] + 2 * soft[1:-1] + soft[2:]) / 4; soft = (np.roll(soft[:, :-1], 1, 1) + 2 * soft[:, :-1] + np.roll(soft[:, :-1], -1, 1)) / 4; soft = np.concatenate([soft, soft[:, :1]], 1)
-    if name == 'leg': BODY.append(tree)
+    if name == 'leg': AXIS.append(line)
     zs = np.asarray(zs)
     if name == 'leg':  # calves and knees curve as they do in the picture
         hump = lambda mid, wide: np.exp(-((zs - mid) / wide) ** 2)[:, None]; back = step(np.abs(A), .40, .85)[None]; soft = soft + hump(.415, .055) * (.004 + .012 * back) - hump(.555, .035) * .009 * back - hump(.215, .06) * (.002 + .006 * back) + hump(.80, .07) * .005 * (1 - back) * step(A, -.35, -.05)[None]
@@ -364,11 +371,11 @@ def tube(tree, line, name, zs, cols, side, most):
         r = (soft[m, n] * (1 - v) + soft[m, n + 1] * v) * (1 - u) + (soft[m + 1, n] * (1 - v) + soft[m + 1, n + 1] * v) * u + up; t = a * math.pi; c = line(z)
         return c[0] + side * math.sin(t) * r, c[1] - math.cos(t) * r, (z if name == 'leg' else 1.078 + (z - 1.078) * (1 - .22 * float(step(abs(a), .10, .20)))) - drop(a)
     guard = next(q[0] for q in LEG if q[1] is KNEE)
-    if name == 'leg': under = lambda a, z: .006 - .018 * float(step(z, .80, .85) * step(-a, -.14, .02)) - .010 * float(step(z, .90, .95)) - .016 * float(step(inside(np.array(a), np.array(z), guard, span), -.002, .022))  # its top end lies under the hips; behind the guard the knee has room to bend
+    if name == 'leg': under = lambda a, z: .006 - .030 * float(step(z, .715, .74)) - .016 * float(step(inside(np.array(a), np.array(z), guard, span), -.002, .022))  # it ends under the skin of the thighs; behind the guard the knee has room to bend
     else: under = lambda a, z: .007 * float(step(z, 1.052, 1.055) * (1 - step(z, 1.101, 1.104))) - .003 - .012 * (z < 1.051 or z > 1.105)
-    skin = .006 if name == 'leg' else .002; bare = slice(None, None, 2 if name == 'leg' else 1); rows, across = zs[::4 if name == 'leg' else 1], A[bare]; rows = rows[rows < .97]  # the plates carry the detail, so the undersuit can be coarser
+    skin = .006 if name == 'leg' else .002; bare = slice(None, None, 2 if name == 'leg' else 1); rows, across = zs[::4 if name == 'leg' else 1], A[bare]; rows = rows[rows < .745]  # the plates carry the detail, so the undersuit can be coarser
     if name == 'belt': rows = np.array([1.050, 1.0522, 1.0545, 1.056, 1.078, 1.100, 1.1015, 1.1035, 1.106])
-    return join(*([pelvis(BODY[-2:] + [tree])] if name == 'belt' else []), weave([[at(a, z, under(a, z)) for a in across] for z in rows], name, rows, len(across) - 1), shells(name, lambda a, z, up: at(a, z, up + skin)))
+    return join(weave([[at(a, z, under(a, z)) for a in across] for z in rows], name, rows, len(across) - 1), shells(name, lambda a, z, up: at(a, z, up + skin)))
 
 
 # the boot's side view on the sheet: how high its upper reaches along the foot, how wide it is, and how high the sole comes from the heel (0) to the toe (1)

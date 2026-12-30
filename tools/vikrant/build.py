@@ -315,7 +315,13 @@ def follow(co, _):
     return w / w.sum(1, keepdims=True)
 co, w = read(O['Body.003']); collar = step(co[:, 2], 1.42, 1.47)[:, None]  # the collar goes with the neck inside it
 seen['Body.003'] = co, w / np.maximum(w.sum(1, keepdims=True), 1e-9) * (1 - collar) + follow(co, w) * collar
-made.append(weld(make('armour', [(O['Body.003'], None)], armour)))
+for n in 'LR': w = seen['Body.003'][1]; w[:, COL['hips']] += w[:, COL['thigh' + n]]; w[:, COL['thigh' + n]] = 0  # it ends under the belt, which stays with the hips
+gloves = seen['Body.003'][1][:, [i for n, i in COL.items() if 'thigh' not in n and n != 'hips' and n[-1:] in 'LR']].sum(1) > .5  # his hands hang below the belt
+from mathutils.bvhtree import BVHTree
+neckV = BVHTree.FromPolygons([Vector(v) for v in bodyV], [list(p.vertices) for p in body.data.polygons if all(abs(bodyV[i][0]) < .15 and bodyV[i][2] > 1.40 for i in p.vertices)])
+ring_ = bodyV[(abs(bodyV[:, 0]) < .08) & (bodyV[:, 2] > 1.44) & (bodyV[:, 2] < 1.60)]; axis = lambda z: float(np.mean([f(ring_[abs(ring_[:, 2] - z) < .012][:, 1]) for f in (np.min, np.max)])) if z < 1.54 else axis(1.539)
+bare = upper.bare(neckV, axis)  # without its own neck, which the collar replaces
+made.append(weld(make('armour', [(O['Body.003'], None)], armour, keep=lambda c: bare(c) & ((c[:, 2] > .985) | gloves))))
 def drape(co, _):
     w = np.zeros((len(co), len(NAMES)))
     for i, v in enumerate(co):
@@ -329,7 +335,6 @@ me = D.meshes.new('cut'); me.from_pydata(hoodCo.tolist(), [], hoodFaces); me.uv_
 made.append(make('hood', [(cut, None)], hood, weigh=drape)); D.objects.remove(cut)
 
 # legs, belt and boots, wrapped round the body
-from mathutils.bvhtree import BVHTree
 def part(name, pieces, weigh, look=None):
     P_, F_, U_ = [], [], []
     for p, f, u in pieces: F_ += [[i + len(P_) for i in q] for q in f]; P_ += p; U_ += u
@@ -346,18 +351,13 @@ for s_, n, x in SIDES:
     mid = lambda z: [np.interp(z, [a[2], k[2], t[2]], [a[i], k[i], t[i] + (x * .012 if i == 0 else 0)]) for i in (0, 1)] + [z]
     legs.append(plates.tube(near, mid, 'leg', np.linspace(plates.FOOT, plates.TOP, 160), 88, x, .16))
     toe = at('toes_01.' + s_) - a; boots.append(plates.boot(a, (toe[0], toe[1], 0), low, x))
-part('legs', legs, follow)
-neckV = BVHTree.FromPolygons([Vector(v) for v in bodyV], [list(p.vertices) for p in body.data.polygons if all(abs(bodyV[i][0]) < .15 and bodyV[i][2] > 1.40 for i in p.vertices)])
-ring_ = bodyV[(abs(bodyV[:, 0]) < .08) & (bodyV[:, 2] > 1.44) & (bodyV[:, 2] < 1.60)]; axis = lambda z: float(np.mean([f(ring_[abs(ring_[:, 2] - z) < .012][:, 1]) for f in (np.min, np.max)])) if z < 1.54 else axis(1.539)
-part('collar', [plates.collar(neckV, axis)], follow)
+hold = lambda co, _: plates.hold(co, follow(co, _), COL)
+part('legs', legs, hold)
+part('collar', [upper.collar(neckV, axis)], follow, shields)
 def sole(co, w): out = np.zeros_like(w); l = co[:, 0] > 0; out[l, COL['footL']] = 1; out[~l, COL['footR']] = 1; return out
 part('boots', boots, sole)
 suit = O['Body.003']; co, _ = read(suit); waist = BVHTree.FromPolygons([Vector(v) for v in co], [list(p.vertices) for p in suit.data.polygons if all(abs(co[i][0]) < .24 for i in p.vertices)])
-def hold(co, _):  # the middle of the hips stays with the hips when he lifts a leg
-    w = follow(co, _); k = 1 - step(abs(co[:, 0]), .035, .11)
-    for n in 'LR': w[:, COL['hips']] += w[:, COL['thigh' + n]] * k; w[:, COL['thigh' + n]] *= 1 - k
-    return w
-part('belt', [plates.tube(waist, lambda z: [0, -.02, z], 'belt', np.linspace(1.016, 1.108, 14), 96, 1, .3)], hold)
+part('belt', [plates.tube(waist, lambda z: [0, -.02, z], 'belt', np.linspace(1.016, 1.108, 14), 96, 1, .3), plates.shorts(bodyV, [list(p.vertices) for p in body.data.polygons], waist)], hold)
 
 co, w = read(suit); *pads, pull = upper.pieces(BVHTree.FromPolygons([Vector(v) for v in co], [list(p.vertices) for p in suit.data.polygons]), NAMES, co, w)
 part('plates', [pads], lambda co, _: pull, shields)
