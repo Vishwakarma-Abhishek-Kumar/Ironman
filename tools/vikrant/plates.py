@@ -18,33 +18,38 @@ TOP, FOOT = 1.01, .085
 flip = lambda line: [(-p[0], *p[1:]) for p in line]
 both = lambda line, *rest: [(line, *rest), (flip(line), *rest[:2], *[[flip(c) for c in r] for r in rest[2:]])]
 
+def small(plates):  # the knee guard, as large as the picture's
+    at = lambda q: (.135 + (q[0] - .135) * .82, .572 + (q[1] - .572) * .84, *q[2:]); return [([at(q) for q in line], paint, up, *[[[at(q) for q in ridge] for ridge in m] for m in more]) for line, paint, up, *more in plates]
+
+
 # outline (a third number: how far that corner stands out), finish, how far it stands out, ridges. A height of 0 is paint alone; a plate that ends at 1 goes on round the back
 fan = lambda line, up, hub, *to: [[(*line[i], up), hub] for i in to]  # ridges from some corners of an outline to a point within it
 CALF = [(.445, .385), (.50, .425), (.60, .448), (.74, .468), (.85, .468), (.905, .445), (.925, .41), (.88, .368), (.75, .333), (.635, .312), (.55, .325), (.475, .353)]
 JOINT = [(.545 + .085 * math.cos(t), .133 + .0205 * math.sin(t)) for t in np.arange(0, 6.2, math.pi / 5)]
 LEG = [
-    ([(.022, .945), (.075, .965), (.135, 1.004), (.27, 1.006), (.335, .972), (.31, .93), (.262, .872), (.125, .820), (.022, .822), (-.004, .89)], LIGHT, .012, [[(.27, 1.006, .012), (.18, .945, .020), (.115, .870, .020), (.125, .820, .012)], [(.31, .93, .012), (.18, .945, .020)], [(.022, .945, .012), (.115, .870, .020), (.022, .822, .012)]]),  # the long plate on the thigh
-    ([(.50, 1.0), (.575, .985), (.625, .945), (.645, .885), (.60, .822), (.54, .784), (.43, .750), (.335, .764), (.288, .81), (.30, .87), (.34, .93), (.41, .975)], WHITE * .84, .012,
-     [[(.50, 1.0, .012), (.485, .90, .020), (.43, .815, .019), (.43, .750, .012)], [(.645, .885, .012), (.485, .90, .020), (.30, .87, .012)], [(.54, .784, .012), (.43, .815, .019), (.288, .81, .012)]]),  # the shield beside it
+    ([(.045, .945), (.085, .965), (.135, 1.004), (.245, 1.006), (.295, .972), (.275, .93), (.232, .872), (.115, .815), (.040, .820), (.022, .89)], LIGHT, .012, [[(.245, 1.006, .012), (.165, .945, .020), (.110, .870, .020), (.115, .815, .012)], [(.275, .93, .012), (.165, .945, .020)], [(.045, .945, .012), (.110, .870, .020), (.040, .820, .012)]]),  # the long plate on the thigh
+    ([(.50, 1.0), (.565, .985), (.610, .945), (.622, .885), (.575, .822), (.515, .780), (.43, .745), (.355, .762), (.318, .81), (.335, .87), (.37, .93), (.425, .975)], WHITE * .84, .012, [[(.50, 1.0, .012), (.485, .90, .020), (.43, .815, .019), (.43, .745, .012)], [(.622, .885, .012), (.485, .90, .020), (.335, .87, .012)], [(.515, .780, .012), (.43, .815, .019), (.318, .81, .012)]]),  # the shield beside it
     ([(.655, 1.0), (.76, .985), (.78, .962), (.665, .955)], GOLD, .010),
     ([(.010, .817), (.112, .816), (.105, .745), (.15, .717), (.215, .712), (.205, .703), (-.005, .705), (.012, .74)], GOLD, .010), ([(.036, .810), (.088, .810), (.080, .738), (.068, .716), (.036, .716), (.040, .742)], LIGHT, 0), ([(-.085, .772), (-.004, .792), (.000, .738), (-.022, .708), (-.050, .712)], LIGHT, .009),
     # the black armour, a segment for every field between the picture's gaps
-    ([(.11, 1.0), (.060, .970), (.008, .948), (-.014, .920), (-.06, .912), (-.175, .937), (-.18, .98), (-.08, 1.0)], PLATE, .006, []), ([(.33, .985), (.395, .985), (.33, .925), (.285, .90), (.29, .935), (.335, .965)], PLATE, .006), ([(-.075, .902), (-.016, .912), (-.012, .830), (-.008, .800), (-.075, .785), (-.12, .822), (-.105, .86)], PLATE, .007), ([(-.175, .925), (-.088, .893), (-.133, .835), (-.175, .787), (-.27, .762), (-.31, .80), (-.30, .87)], PLATE, .006),
-    ([(-.15, .795), (-.098, .772), (-.062, .704), (-.065, .678), (-.13, .636), (-.28, .642), (-.355, .69), (-.295, .748)], PLATE, .007), ([(-.33, .845), (-.50, .845), (-.505, .787), (-.33, .765), (-.32, .80)], PLATE, .004), ([(-.515, .845), (-.735, .845), (-.735, .787), (-.515, .787)], PLATE, .004), ([(-.31, .752), (-.495, .775), (-.53, .715), (-.49, .643), (-.305, .645), (-.372, .69)], PLATE, .006), ([(-.51, .775), (-.70, .775), (-.735, .71), (-.67, .66), (-.505, .645), (-.545, .715)], PLATE, .007),
+    ([(.33, .985), (.395, .985), (.33, .925), (.285, .90), (.29, .935), (.335, .965)], PLATE, .006), ([(-.075, .862), (-.004, .866), (-.004, .800), (-.075, .785), (-.12, .822)], PLATE, .006), ([(-.135, .835), (-.175, .787), (-.255, .762), (-.29, .79), (-.27, .835), (-.20, .850)], PLATE, .005),
+    ([(-.15, .795), (-.098, .772), (-.062, .704), (-.065, .678), (-.13, .636), (-.28, .642), (-.355, .69), (-.295, .748)], PLATE, .007),
     ([(.126, .812), (.255, .862), (.280, .862), (.267, .805), (.318, .752), (.295, .708), (.225, .718), (.16, .724), (.118, .748)], PLATE, .007), ([(.335, .748), (.43, .735), (.53, .764), (.557, .74), (.542, .685), (.43, .678), (.315, .706)], PLATE, .007),
     ([(.615, .805), (.668, .87), (.675, .928), (.77, .888), (.782, .855), (.74, .792), (.63, .766), (.572, .776)], PLATE, .007), ([(.582, .757), (.63, .755), (.728, .778), (.742, .72), (.69, .696), (.635, .712), (.565, .69)], PLATE, .007),
-    ([(.80, .862), (.892, .886), (.894, .835), (.765, .765), (.757, .785)], PLATE, .007), ([(.752, .752), (.885, .818), (.892, .73), (.85, .705), (.765, .706)], PLATE, .006), ([(.80, .895), (.90, .892), (1, .872), (1, .985), (.80, .985), (.69, .945)], PLATE, .005, []), ([(-.82, .872), (-1, .872), (-1, .985), (-.86, .985), (-.78, .94)], PLATE, .005, []), *both([(.915, .872), (1, .864), (1, .792), (.905, .785)], PLATE, .006), *both([(.905, .777), (1, .783), (1, .710), (.93, .706), (.906, .73)], PLATE, .006),
+    ([(.80, .862), (.892, .886), (.894, .835), (.765, .765), (.757, .785)], PLATE, .007), ([(.752, .752), (.885, .818), (.892, .73), (.85, .705), (.765, .706)], PLATE, .006), ([(.80, .895), (.90, .892), (1, .872), (1, 1.004), (.80, 1.002), (.69, .945)], PLATE, .005, []), ([(-.82, .872), (-1, .872), (-1, 1.004), (-.86, 1.002), (-.78, .94)], PLATE, .005, []), *both([(.915, .872), (1, .864), (1, .792), (.905, .785)], PLATE, .006), *both([(.905, .777), (1, .783), (1, .710), (.93, .706), (.906, .73)], PLATE, .006),
     ([(-.79, .842), (-.89, .862), (-.888, .712), (-.765, .706), (-.76, .78)], PLATE, .006),
     ([(-1, .700), (-.80, .693), (-.70, .652), (-.80, .650), (-1, .670)], PLATE, .009), *[(q, PLATE, .007) for z in (.638, .608, .578) for q in ([(.79, z + .020), (1, z + .024), (1, z), (.80, z - .003)], [(-.79, z + .020), (-1, z + .024), (-1, z), (-.80, z - .003)])], *both([(.80, .567), (1, .570), (1, .520), (.93, .512), (.82, .548)], PLATE, .007),
-    ([(.525, .600), (.56, .614), (.755, .640), (.765, .572), (.70, .560), (.54, .563)], PLATE, .007), ([(-.29, .60), (-.36, .63), (-.70, .642), (-.76, .58), (-.68, .548), (-.36, .528), (-.24, .540)], PLATE, .006),
+    ([(.525, .600), (.56, .614), (.755, .640), (.765, .572), (.70, .560), (.54, .563)], PLATE, .007), 
     ([(.345, .354), (.44, .362), (.50, .333), (.605, .305), (.622, .25), (.585, .205), (.50, .176), (.385, .204), (.365, .27)], PLATE, .007), ([(.330, .352), (.350, .27), (.370, .206), (.20, .200), (.125, .215), (.135, .29), (.20, .345)], PLATE, .006), ([(-.105, .285), (-.16, .345), (-.30, .385), (-.345, .31), (-.32, .24), (-.35, .180), (-.12, .205)], PLATE, .006), ([(-.315, .383), (-.40, .372), (-.52, .316), (-.61, .300), (-.622, .25), (-.585, .205), (-.365, .178), (-.335, .24), (-.360, .31)], PLATE, .007),
     *both([(.652, .302), (.75, .322), (.885, .355), (.885, .285), (.76, .262), (.648, .265)], PLATE, .007), *both([(.648, .258), (.76, .254), (.885, .277), (.87, .205), (.70, .205), (.640, .215)], PLATE, .006), *both([(.905, .335), (1, .325), (1, .268), (.91, .262)], PLATE, .008), *both([(.90, .254), (1, .260), (1, .222), (.895, .218)], PLATE, .006),
     ([(-.045, .672), (-.015, .690), (.035, .699), (.19, .703), (.215, .672), (.13, .662), (-.03, .660)], SLATE, .010),
     ([(.225, .698), (.30, .690), (.41, .668), (.53, .669), (.635, .698), (.69, .688), (.80, .694), (1, .700), (1, .670), (.80, .672), (.72, .664), (.63, .627), (.51, .617), (.43, .645), (.31, .672), (.230, .674)], PLATE, .010), ([(.625 + .018 * math.cos(t), .652 + .0045 * math.sin(t)) for t in np.arange(0, 6, 1.05)], GOLD, 0),
+    *small([
     ([(-.045, .628, .018), (.235, .650, .018), (.375, .606, .006), (.350, .560, .005), (.225, .498, .012), (.065, .490, .013), (-.055, .530, .010), (-.165, .562, .003), (-.150, .586, .005)], KNEE, .014,
      [[(-.045, .628, .018), (.035, .583, .036), (.200, .589, .036), (.235, .650, .018)], [(.200, .589, .036), (.225, .498, .012)], [(.035, .583, .036), (.065, .490, .013)], [(-.165, .562, .003), (.035, .583, .036)], [(.350, .560, .005), (.200, .589, .036)]]),  # the knee
-    ([(.240, .647), (.372, .606), (.348, .561), (.228, .500), (.203, .589)], FACE, 0), ([(.066, .492), (.224, .500), (.200, .586), (.036, .580)], LIGHT * .82, 0),
+    ([(.232, .628), (.325, .600), (.305, .568), (.226, .520), (.203, .589)], FACE, 0), ([(.076, .507), (.215, .514), (.200, .586), (.036, .580)], LIGHT * .82, 0),
     ([(-.045, .628), (.235, .650), (.216, .575), (.040, .568)], GOLD, 0), ([(-.004, .622), (.196, .638), (.178, .602), (.058, .597)], PLATE, 0), ([(.290, .594), (.318, .602), (.338, .592), (.322, .580), (.296, .582)], SLATE, 0),
+    ]),
     ([(-.30, .490), (-.10, .450), (.05, .448), (.12, .462), (.22, .496), (.235, .478), (.19, .455), (.11, .432), (.06, .422), (-.02, .422), (-.09, .434), (-.24, .468)], GOLD, .007),
     ([(-.035, .417), (.02, .413), (.11, .417), (.17, .433), (.165, .402), (.115, .383), (.05, .380), (-.015, .397)], SLATE, .009),
     ([(-.085, .362), (-.03, .372), (.05, .366), (.12, .369), (.185, .392), (.180, .362), (.130, .312), (.115, .298), (-.005, .298), (-.045, .320)], GLASS, .009),
@@ -65,7 +70,7 @@ LEG = [
     *both([(.90, .197), (1, .199), (1, .214), (.925, .211)], GOLD, .008),
     *both(JOINT, np.array((.20, .23, .27)), .018, fan(JOINT, .018, (.545, .133, .023), *range(10))),
 ]
-LIGHTS = [[(.600, .950), (.620, .888), (.583, .832), (.572, .842), (.602, .888), (.585, .942)], [(.303, .852), (.314, .850), (.318, .800), (.306, .802)], [(-.004, .358), (.137, .359), (.110, .302), (.022, .302)], *[way([(.948, .388), (1, .389), (1, .341), (.962, .341)]) for way in (list, flip)]]
+LIGHTS = [('soft', [(.585, .952), (.612, .940), (.622, .885), (.578, .826), (.556, .838), (.590, .888)]), ('soft', [(.322, .862), (.345, .868), (.338, .808), (.352, .770), (.322, .805)]), [(-.004, .358), (.137, .359), (.110, .302), (.022, .302)], *[way([(.948, .388), (1, .389), (1, .341), (.962, .341)]) for way in (list, flip)]]
 # fine seams scored into the black armour
 SEAMS = [[(-.95, .985), (-.95, .71)], [(.95, .985), (.95, .71)], [(.905, .745), (1, .745)], [(.905, .825), (1, .825)], [(-.89, .785), (-.76, .785)], [(-.89, .745), (-.76, .745)], [(.60, .40), (.66, .418), (.63, .445)], [(-.02, .845), (-.10, .83)], [(.62, .85), (.70, .82), (.70, .79)], [(-.44, .70), (-.735, .70)],
     [(.70, .95), (.82, .935), (.88, .985)], [(.82, .935), (.86, .885)], [(-.78, .93), (-.90, .925), (-.95, .87)], [(-.90, .925), (-.88, .985)], [(-.18, .955), (-.09, .945), (-.05, 1.0)], [(-.09, .945), (-.07, .91)], [(.375, .33), (.48, .30), (.60, .29)], [(.48, .30), (.49, .18)], [(.14, .27), (.35, .255)], [(.25, .35), (.24, .20)], [(-.12, .27), (-.33, .285)], [(-.22, .36), (-.21, .19)],
@@ -89,13 +94,19 @@ BOOT = [([(q[0], ahead(q[1]), *q[2:]) for q in line], paint, up, *[[[(q[0], ahea
 # the sole: across, round it from the toe to the heel; upwards, its height
 SOLE = [([(-.215, .022), (-.13, .031), (.13, .031), (.215, .022), (.17, .006), (-.17, .006)], SLATE * .9, .004), *both([(.240, .022), (.365, .022), (.385, .004), (.200, .004)], PLATE, .004), *both([(.395, .018), (.42, .026), (.515, .028), (.545, .018), (.508, .004), (.40, .004)], PLATE, .005),
         *both([(.60, .012), (.65, .034), (.78, .046), (1, .046), (1, .006), (.62, .006)], PLATE, .005)]
+# hips and crotch, one piece: across, from the middle outwards; upwards, its height in front, and on under him and up behind
+COD = PLATE * 1.  # smooth, without the grooves
+PELVIS = [([(-.20, 1.022), (.20, 1.022), (.29, .965), (.27, .885), (.185, .825), (.165, .745), (.19, .690), (-.19, .690), (-.165, .745), (-.185, .825), (-.27, .885), (-.29, .965)], COD, .008, []),
+          *both([(.225, 1.022), (.41, 1.022), (.400, .995), (.315, .960)], PLATE, .006), *both([(.435, 1.022), (.63, 1.022), (.600, .985), (.330, .905), (.322, .945), (.420, .990)], PLATE, .006, []), *both([(.655, 1.022), (.79, 1.022), (.79, .975), (.625, .982)], PLATE, .006),
+          *both([(.610, .972), (.71, .966), (.71, .908), (.400, .850), (.295, .872), (.325, .892)], PLATE, .006, []), *both([(.71, .895), (.71, .862), (.56, .846), (.400, .812), (.220, .775), (.215, .818), (.285, .860), (.400, .839)], PLATE, .005, []),
+          ([(-.19, .678), (.19, .678), (.26, .620), (.33, .555), (.33, .505), (-.33, .505), (-.33, .555), (-.26, .620)], COD, .005, [])]
 # the belt: across, round the waist; upwards, its height before it hangs down to the buckle
-BELT = [*both([(.215, 1.054), (.262, 1.100), (.40, 1.106), (.525, 1.106), (.500, 1.052), (.36, 1.050)], LIGHT * .9, .008, [[(.262, 1.100, .008), (.34, 1.070, .016), (.215, 1.054, .008)], [(.34, 1.070, .016), (.46, 1.086, .016), (.525, 1.106, .008)], [(.46, 1.086, .016), (.500, 1.052, .008)]]), *both([(.40, 1.052), (.500, 1.052), (.520, 1.095), (.465, 1.084)], GOLD, 0),
-        *both([(.518, 1.052), (.545, 1.106), (.755, 1.106), (.728, 1.072), (.745, 1.052)], LIGHT * .9, .008, [[(.545, 1.106, .008), (.60, 1.074, .016), (.518, 1.052, .008)], [(.60, 1.074, .016), (.728, 1.072, .010)]]), *both([(.518, 1.052), (.745, 1.052), (.728, 1.069), (.60, 1.071)], GOLD, 0),
-        *both([(.140, 1.088), (.175, 1.099), (.222, 1.086), (.200, 1.058), (.162, 1.052), (.135, 1.066)], SLATE, .009), *both([(.103, 1.099), (.138, 1.100), (.158, 1.082), (.130, 1.060), (.112, 1.068)], GOLD, .013),
+BELT = [*both([(.200, 1.054), (.245, 1.100), (.40, 1.106), (.575, 1.106), (.550, 1.052), (.36, 1.050)], LIGHT * .9, .008, [[(.245, 1.100, .008), (.34, 1.070, .015), (.200, 1.054, .008)], [(.34, 1.070, .015), (.50, 1.086, .015), (.575, 1.106, .008)], [(.50, 1.086, .015), (.550, 1.052, .008)]]), *both([(.43, 1.052), (.550, 1.052), (.570, 1.095), (.505, 1.084)], GOLD, 0),
+        *both([(.568, 1.052), (.595, 1.106), (.755, 1.106), (.728, 1.072), (.745, 1.052)], LIGHT * .9, .008, [[(.595, 1.106, .008), (.64, 1.074, .015), (.568, 1.052, .008)], [(.64, 1.074, .015), (.728, 1.072, .010)]]), *both([(.568, 1.052), (.745, 1.052), (.728, 1.069), (.64, 1.071)], GOLD, 0),
+        *both([(.140, 1.088), (.170, 1.099), (.212, 1.088), (.190, 1.058), (.160, 1.052), (.135, 1.066)], SLATE, .009), *both([(.103, 1.099), (.138, 1.100), (.158, 1.082), (.130, 1.060), (.112, 1.068)], GOLD, .013),
         ([(-.092, 1.104), (-.052, 1.088), (.052, 1.088), (.092, 1.104), (.050, 1.034), (-.050, 1.034)], LIGHT * .95, .017, [[(-.052, 1.088, .017), (-.030, 1.066, .023), (-.050, 1.034, .017)], [(.052, 1.088, .017), (.030, 1.066, .023), (.050, 1.034, .017)], [(-.030, 1.066, .023), (.030, 1.066, .023)]]), *both([(.098, 1.096), (.122, 1.076), (.074, 1.029), (.055, 1.032)], WHITE, .021),
         *both([(.91, 1.080), (.82, 1.108), (.740, 1.076), (.765, 1.054), (.87, 1.041)], WHITE, .014, [[(.82, 1.108, .014), (.83, 1.072, .019), (.87, 1.041, .014)], [(.740, 1.076, .014), (.83, 1.072, .019)]]), *both([(1, 1.098), (.925, 1.098), (.957, 1.034), (1, 1.032)], FACE, .015), *both([(.920, 1.094), (.885, 1.082), (.935, 1.028), (.952, 1.031)], WHITE, .018)]
-sag = lambda a: np.interp(np.abs(a), [0, .05, .20, .50, .80, .95, 1], [.060, .058, .030, .004, .010, .038, .042])  # how far the belt hangs
+sag = lambda a: np.interp(np.abs(a), [0, .05, .20, .50, .80, .95, 1], [.070, .067, .044, .010, .010, .036, .040])  # how far the belt hangs
 
 
 def inside(a, z, outline, span):
@@ -155,7 +166,7 @@ def near(a, z, line, span):
 def draw(a, z, plates, lights=(), span=SPAN, seams=(), art=None):
     """Colour, fine relief, metal, roughness and light, for a grid of points a, z. The plates' own height is in their mesh."""
     art = np.zeros(a.shape) if art is None else art; grain = .5 + .5 * np.sin(z * 1500) * np.sin(a * span * 1500)
-    color = DARK * .05 * (np.exp(.3 * art) * (.94 + .12 * grain))[..., None]; high = np.zeros(a.shape); metal = np.ones(a.shape); rough = np.full(a.shape, .55); glow = np.zeros(a.shape)
+    color = DARK * .05 * (np.exp(.3 * art) * (.94 + .12 * grain))[..., None]; high = np.zeros(a.shape); metal = np.ones(a.shape); rough = np.full(a.shape, .97); glow = np.zeros(a.shape)
     def patch(line, more):  # only the part of the picture a line can reach
         u, v = [p[0] for p in line], [p[1] for p in line]; lo, hi = min(u), max(u)
         i, j = np.flatnonzero((z[:, 0] > min(v) - more) & (z[:, 0] < max(v) + more)), np.flatnonzero((a[0] > lo - more / span) & (a[0] < hi + more / span)); return np.s_[i[0]:i[-1] + 1, j[0]:j[-1] + 1] if len(i) and len(j) else np.s_[:0, :0]
@@ -168,24 +179,26 @@ def draw(a, z, plates, lights=(), span=SPAN, seams=(), art=None):
         c = paint * (np.exp((.20 if dark else .12) * np.clip(art[s], -.8, .45)) * (1 - bright) * (.84 + .16 * step(d, .002, .020)) * (1 + brush[s]))[..., None] + (np.exp(-((d - .0006) / .0009) ** 2) * (.12 if dark else 0))[..., None]; c = c * (1 - edge[..., None]) + rim * edge[..., None]
         worn = np.max([np.exp(-(near(a[s], z[s], q, span) / .0007) ** 2) for q in more[0]] + [0 * d], 0) if more and more[0] else 0 * d; c = c * (tones(a[s], z[s], outline, more[0], span, .42 if dark else .15) if more and more[0] else np.ones(d.shape))[..., None]; c = c * (1 + (.7 if dark else .25) * worn)[..., None]
         color[s] = (color[s] * (1 - .65 * gap[..., None])) * (1 - on) + c * on; o = on[..., 0]
-        panel = np.exp(-((d - .0085) / .0007) ** 2) * (dark and up > 0 and d.max(initial=0) > .0155); c = 0; color[s] = color[s] * (1 - .6 * panel + 1.0 * np.exp(-((d - .0101) / .0005) ** 2) * (panel.max(initial=0) > 0))[..., None]; black[s] = black[s] * (1 - o) + o * dark
+        panel = np.exp(-((d - .0085) / .0007) ** 2) * (paint is PLATE and up > 0 and d.max(initial=0) > .0155); c = 0; color[s] = color[s] * (1 - .6 * panel + 1.0 * np.exp(-((d - .0101) / .0005) ** 2) * (panel.max(initial=0) > 0))[..., None]; black[s] = black[s] * (1 - o) + o * dark
         high[s] = high[s] * (1 - o) - .0004 * bright * o * 4 - .0007 * panel + (0 if cool else .0011) * edge * o * np.clip(1 - np.abs(d / wide - .5) * 2, 0, 1); metal[s] = metal[s] * (1 - o) + (1 if dark else .95) * o
         rough[s] = rough[s] * (1 - o) + ((.42 if dark else .30 if paint is GOLD else .36) - .06 * edge + .04 * np.abs(brush[s]) / .035 * .5 + .05 * np.clip(-art[s], 0, 1)) * o; glow[s] = glow[s] * (1 - o) + (.07 * o * (1 - edge) if paint is GLASS else 0)
     for line in seams:  # grooves, in the black alone
         s = patch(line, .008); d = near(a[s], z[s], line, span); on = black[s]; groove = (1 - step(d, .0005, .0014)) * on; lip = np.exp(-((d - .0021) / .0006) ** 2) * on
         color[s] = color[s] * (1 - .8 * groove + 1.3 * lip)[..., None]; high[s] -= .0009 * groove
     for line in lights:
+        if line[0] == 'soft':  # a wash of blue over the silver
+            s = patch(line[1], .012); d = inside(a[s], z[s], line[1], span); on = step(d, -.006, .006) * (1 - black[s]) * .85; color[s] = color[s] * (1 - on[..., None]) + np.array((.05, .22, .75)) * on[..., None]; glow[s] = np.maximum(glow[s], .30 * on ** 2); continue
         s = patch(line, .008); d = inside(a[s], z[s], line, span); rim = step(d, -.0026, -.0016); lit = step(d, -.0012, .0022); core = step(d, .0015, .0095) ** 1.4; spill = .10 * np.exp(-np.maximum(-d, 0) / .003)
         color[s] = color[s] * (1 - rim[..., None]) + GLASS * rim[..., None]; color[s] = color[s] * (1 - lit[..., None]) + (np.array((.02, .10, .45)) + np.array((.45, .62, .40)) * core[..., None]) * lit[..., None]; glow[s] = np.maximum(glow[s], np.maximum(spill, lit * (.20 + .72 * core))); metal[s] = metal[s] * (1 - lit)
     return color, high, metal, rough, glow
 
 
 # where each part lies in the one picture they share: across from u0 to u1, upwards from v0 to v1 over z0 to z1
-AREAS = {'leg': (LEG, LIGHTS, SPAN, (0, .70), (0, 1), (FOOT, TOP)), 'boot': (BOOT, [], .15, (.71, 1), (0, .42), (-.10, .255)), 'sole': (SOLE, [], .40, (.71, 1), (.43, .55), (0, .072)),
-         'belt': (BELT, [[(1, 1.073), (.988, 1.071), (.990, 1.054), (1, 1.052)]], .42, (.71, 1), (.56, .84), (1.015, 1.11)), 'plain': ([], [], .1, (.71, 1), (.86, 1), (0, 1))}
+AREAS = {'leg': (LEG, LIGHTS, SPAN, (0, .70), (0, 1), (FOOT, TOP)), 'boot': (BOOT, [], .15, (.71, 1), (0, .36), (-.10, .255)), 'sole': (SOLE, [], .40, (.71, 1), (.37, .47), (0, .072)),
+         'belt': (BELT, [[(1, 1.073), (.988, 1.071), (.990, 1.054), (1, 1.052)]], .42, (.71, 1), (.48, .58), (1.015, 1.11)), 'plain': ([], [], .1, (.71, 1), (.96, 1), (0, 1)), 'pelvis': (PELVIS, [], .16, (.71, 1), (.59, .95), (.48, 1.07))}
 
 
-FOLD = {'boot', 'sole', 'belt'}  # both halves share one picture, twice as fine
+FOLD = {'boot', 'sole', 'belt', 'pelvis'}  # both halves share one picture, twice as fine
 
 
 def sheet(size=2048):
@@ -199,6 +212,7 @@ def sheet(size=2048):
         a, z = np.meshgrid(np.linspace(0 if name in FOLD else -1, 1, m), np.linspace(z0, z1, n)); c, h, me, r, g = draw(a, z, plates, lights, span, SEAMS if name == 'leg' else [], art)
         if name == 'sole':  # rubber, with a bright line along its upper edge
             lip = np.exp(-((z - np.interp((round_(a) + .084) / LONG, *BRIM) * .93 + .0025) / .0009) ** 2); c = c * (1 - lip[..., None]) + WHITE * .7 * lip[..., None]
+        if name == 'leg': r = np.minimum(r + .45 * step(-a, .22, .34) * (1 - step(-a, .82, .92)) * (c.max(2) < .12), 1)  # no light glances off the insides of his legs
         out[i, j], high[i, j], metal[i, j], rough[i, j], glow[i, j] = c, h, me, r, g
     return np.clip(out, 0, 1), high * size / 1024, metal, rough, np.clip(glow, 0, 1)
 
@@ -288,6 +302,36 @@ def weave(rings, name, zs, cols):
     return P, F, U
 
 
+BODY = []  # his two legs, which the hips are fitted over
+
+
+def pelvis(trees, rows=24, cols=14):
+    """Briefs of armour from the belt down, under him and up behind, over the open lower edge of the sculpted suit."""
+    S = np.linspace(1.065, .485, 59); X = np.linspace(-.14, .14, 29); mid = Vector((0, -.012, .87)); R = np.full((59, 29), np.nan)
+    def way(s): t = min(max((.87 - s) / .25, 0), 1) * math.pi; return Vector((0, -math.cos(t), -math.sin(t))), Vector((0, mid.y, .87 + max(s - .87, 0) + max(.62 - s, 0))), math.sin(t)
+    for i, s in enumerate(S):
+        d, c, under = way(s)
+        for k, x in enumerate(X):
+            if under > .3 and abs(x) > .025: continue
+            hits = [t.ray_cast(c + Vector((x, 0, 0)) + d * .25, -d, .25) for t in trees]; R[i, k] = max([.25 - h[3] for h in hits if h[0]], default=np.nan)
+        ok = ~np.isnan(R[i])
+        if ok.any(): R[i] = np.interp(X, X[ok], R[i][ok]) - (np.maximum(np.abs(X) - .025, 0) ** 2 * 4 if under > .3 else 0)
+    ok = ~np.isnan(R[:, 14]); R = np.stack([np.interp(np.arange(59), np.flatnonzero(ok), q[ok]) for q in R.T], 1); most = R.copy()
+    for _ in range(6): R[1:-1] = (R[:-2] + 2 * R[1:-1] + R[2:]) / 4; R[:, 1:-1] = (R[:, :-2] + 2 * R[:, 1:-1] + R[:, 2:]) / 4; R = np.maximum(R, most - .004)
+    def at(a, s, up):
+        i, k = np.clip((1.065 - s) / .01, 0, 57.999), np.clip((a * .16 + .14) / .01, 0, 27.999); m, n = int(i), int(k); u, v = i - m, k - n; d, c, _ = way(s)
+        q = c + d * float((R[m, n] * (1 - v) + R[m, n + 1] * v) * (1 - u) + (R[m + 1, n] * (1 - v) + R[m + 1, n + 1] * v) * u + up + .009); return q.x + a * .16, q.y, q.z
+    P, F, U = [], [], []; zs = np.linspace(1.034, .492, rows + 1)
+    for i, s in enumerate(zs):
+        w = np.interp(s, [.49, .62, .662, .70, .745, .787, .828, .845, .862, .90], [.058, .054, .042, .035, .033, .040, .074, .105, .130, .130]) / .16
+        for k in range(cols + 1): a = w * (2 * k / cols - 1); P.append(at(a, s, -.014 if k in (0, cols) or i in (0, rows) else 0)); U.append(uv('pelvis', a, s))
+    for i in range(rows):
+        for k in range(cols): j = i * (cols + 1) + k; F.append([j, j + 1, j + cols + 2, j + cols + 1])
+    V = np.array(P); Q = V[np.array(F)]; out = np.array([way(s)[0] for s in (zs[1:] + zs[:-1]) / 2]).repeat(cols, 0)
+    if (np.cross(Q[:, 2] - Q[:, 0], Q[:, 3] - Q[:, 1]) * out).sum() < 0: F = [f[::-1] for f in F]
+    return join((P, F, U), shells('pelvis', at))
+
+
 def tube(tree, line, name, zs, cols, side, most):
     """Wraps the body from its own axis outwards. `line(z)`: the axis; `most`: how far to look."""
     plates, lights, span = AREAS[name][:3]; A = np.linspace(-1, 1, cols + 1); radii = np.full((len(zs), cols + 1), np.nan)
@@ -309,6 +353,7 @@ def tube(tree, line, name, zs, cols, side, most):
         bad = np.isnan(radii[i]); radii[i][bad] = np.interp(np.flatnonzero(bad), np.flatnonzero(~bad), radii[i][~bad]) if (~bad).any() else .07
     soft = radii.copy()
     for _ in range(2): soft[1:-1] = (soft[:-2] + 2 * soft[1:-1] + soft[2:]) / 4; soft = (np.roll(soft[:, :-1], 1, 1) + 2 * soft[:, :-1] + np.roll(soft[:, :-1], -1, 1)) / 4; soft = np.concatenate([soft, soft[:, :1]], 1)
+    if name == 'leg': BODY.append(tree)
     zs = np.asarray(zs)
     if name == 'leg':  # calves and knees curve as they do in the picture
         hump = lambda mid, wide: np.exp(-((zs - mid) / wide) ** 2)[:, None]; back = step(np.abs(A), .40, .85)[None]; soft = soft + hump(.415, .055) * (.004 + .012 * back) - hump(.555, .035) * .009 * back - hump(.215, .06) * (.002 + .006 * back) + hump(.80, .07) * .005 * (1 - back) * step(A, -.35, -.05)[None]
@@ -317,19 +362,19 @@ def tube(tree, line, name, zs, cols, side, most):
     def at(a, z, up):  # above the smoothed body; a plate knows nothing of the seam at the back
         i = np.clip(np.interp(z, zs, np.arange(len(zs))), 0, len(zs) - 1.001); k = np.clip((a + 1) / 2 * cols, 0, cols - .001); m, n = int(i), int(k); u, v = i - m, k - n
         r = (soft[m, n] * (1 - v) + soft[m, n + 1] * v) * (1 - u) + (soft[m + 1, n] * (1 - v) + soft[m + 1, n + 1] * v) * u + up; t = a * math.pi; c = line(z)
-        return c[0] + side * math.sin(t) * r, c[1] - math.cos(t) * r, z - drop(a)
+        return c[0] + side * math.sin(t) * r, c[1] - math.cos(t) * r, (z if name == 'leg' else 1.078 + (z - 1.078) * (1 - .22 * float(step(abs(a), .10, .20)))) - drop(a)
     guard = next(q[0] for q in LEG if q[1] is KNEE)
-    if name == 'leg': under = lambda a, z: .006 - .010 * float(step(z, .90, .95)) - .016 * float(step(inside(np.array(a), np.array(z), guard, span), -.002, .022))  # its top end lies under the hips; behind the guard the knee has room to bend
+    if name == 'leg': under = lambda a, z: .006 - .018 * float(step(z, .80, .85) * step(-a, -.14, .02)) - .010 * float(step(z, .90, .95)) - .016 * float(step(inside(np.array(a), np.array(z), guard, span), -.002, .022))  # its top end lies under the hips; behind the guard the knee has room to bend
     else: under = lambda a, z: .007 * float(step(z, 1.052, 1.055) * (1 - step(z, 1.101, 1.104))) - .003 - .012 * (z < 1.051 or z > 1.105)
-    skin = .006 if name == 'leg' else .002; bare = slice(None, None, 2 if name == 'leg' else 1); rows, across = zs[::3 if name == 'leg' else 1], A[bare]; rows = rows[rows < .97]  # the plates carry the detail, so the undersuit can be coarser
+    skin = .006 if name == 'leg' else .002; bare = slice(None, None, 2 if name == 'leg' else 1); rows, across = zs[::4 if name == 'leg' else 1], A[bare]; rows = rows[rows < .97]  # the plates carry the detail, so the undersuit can be coarser
     if name == 'belt': rows = np.array([1.050, 1.0522, 1.0545, 1.056, 1.078, 1.100, 1.1015, 1.1035, 1.106])
-    return join(weave([[at(a, z, under(a, z)) for a in across] for z in rows], name, rows, len(across) - 1), shells(name, lambda a, z, up: at(a, z, up + skin)))
+    return join(*([pelvis(BODY[-2:] + [tree])] if name == 'belt' else []), weave([[at(a, z, under(a, z)) for a in across] for z in rows], name, rows, len(across) - 1), shells(name, lambda a, z, up: at(a, z, up + skin)))
 
 
 # the boot's side view on the sheet: how high its upper reaches along the foot, how wide it is, and how high the sole comes from the heel (0) to the toe (1)
 MID, HALF, LONG = .0845, .1685, .337  # the foot's middle, half its length, and all of it
 HIGH = [-.083, -.079, -.070, -.056, -.040, -.02, .04, .070, .098, .120, .148, .180, .210, .235, .247, .252], [.046, .076, .104, .128, .140, .150, .160, .152, .132, .108, .088, .073, .061, .050, .041, .028]
-WIDE = [-.083, -.079, -.066, -.045, 0, .05, .10, .15, .185, .212, .234, .246, .252], [.013, .025, .036, .042, .044, .044, .050, .053, .048, .039, .027, .016, .005]
+WIDE = [-.083, -.079, -.066, -.045, 0, .05, .10, .15, .185, .212, .234, .246, .252], [.013, .025, .036, .042, .044, .044, .049, .049, .042, .032, .020, .011, .004]
 BRIM = [0, .20, .30, .45, .70, .86, 1], [.054, .054, .040, .033, .029, .031, .034]
 round_ = lambda b: MID + HALF * np.sign(np.cos(b * math.pi)) * np.abs(np.cos(b * math.pi)) ** .8  # how far along the foot, going round it from the toe
 

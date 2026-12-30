@@ -15,11 +15,12 @@ function load(path) {
   return files.get(path);
 }
 
-const LIGHT = /_light$/;
+const LIGHT = /_light$/, CLOTH = /^(hood|cowl)$/;
 // What can be on his head, and which of it shows: a point is reached by the hood or the helmet when `far`,
 // from 0 at the collar to 1 at the brow, is less than how far that has come (see draw()).
 const HEAD = {
   hood: { cut: 'far > hood', shows: (hood) => hood > 0 },
+  cowl: { cut: 'far > cowl', shows: (hood, helmet, cowl) => cowl > 0 }, // the wide hood, over the helmet
   helmet: { cut: 'far > helmet', shows: (hood, helmet) => helmet > 0 },
   hair: { cut: 'far < helmet', shows: (hood, helmet) => helmet < 1 },
   hairFree: { cut: 'far < hood || far < helmet', shows: (hood, helmet) => hood < 1 && helmet < 1 },
@@ -27,7 +28,7 @@ const HEAD = {
 };
 const DRAW = 1.1; // seconds to put either on
 // up the back of the neck, over the crown and down to the brow, while the cloth comes down over the shoulders
-const FAR = `uniform float hood, helmet; varying vec3 vAt;
+const FAR = `uniform float hood, helmet, cowl; varying vec3 vAt;
 float farOn(vec3 p) {
   float a = atan(0.03 - p.z, 1.74 - p.y);
   return mix(0.4 * clamp((1.66 - p.y) / 0.34, 0.0, 1.0), min(1.0, 0.1 + 0.18 * (a < 0.0 ? a + 6.2832 : a)), smoothstep(1.6, 1.7, p.y));
@@ -38,14 +39,12 @@ float farOn(vec3 p) {
 function draw(m, part, come) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, come);
-    // the cloth stands off him where it is just passing, and opens wide, up to a point, to lie over the helmet
-    const roll = part === 'hood' ? `float d = (farOn(position) - hood) / 0.09; transformed += objectNormal * 0.022 * exp(-d * d);
-float over = clamp(helmet, 0.0, 1.0) * smoothstep(1.5, 1.72, position.y), top = smoothstep(1.72, 1.93, position.y);
-transformed += over * vec3(position.x * mix(0.62, 0.05, top), 0.075 * top * (1.0 - min(1.0, abs(position.x) * 6.0)) + 0.02 * top, (position.z - 0.05) * 0.38 + 0.012);` : '';
-    // under the hood the helmet is a dark one, and inside of the cloth there is no light
+    // the cloth stands off him where it is just passing; the wide hood does so anyway
+    const roll = CLOTH.test(part) ? `float d = (farOn(position) - ${part}) / 0.09; transformed += objectNormal * ${part === 'hood' ? 0.022 : 0.003} * exp(-d * d);` : '';
+    // under the wide hood the helmet is a dark one, and inside of the cloth there is no light
     const shade = part === 'helmet' ? `float most = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), hue = 1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)) / max(most, 0.001);
-diffuseColor.rgb *= mix(1.0, mix(0.07, 0.6, smoothstep(0.3, 0.55, hue)), clamp(hood, 0.0, 1.0)); // the silver goes black, its gold edges stay` : '';
-    const inside = part === 'hood' ? 'if (!gl_FrontFacing) outgoingLight *= 0.12;' : '';
+diffuseColor.rgb *= mix(1.0, mix(0.16, 0.38, smoothstep(0.3, 0.55, hue)), clamp(cowl, 0.0, 1.0)); // the silver goes black, its gold edges stay` : '';
+    const inside = CLOTH.test(part) ? 'if (!gl_FrontFacing) outgoingLight *= 0.12;' : '';
     const edge = part === 'helmet' ? 'totalEmissiveRadiance += vec3(0.1, 0.5, 1.6) * smoothstep(0.05, 0.0, helmet - farOn(vAt));' : '';
     s.vertexShader = FAR + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = position; ${roll}`);
     s.fragmentShader = FAR + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nfloat far = farOn(vAt); if (${HEAD[part].cut}) discard;`)
@@ -72,14 +71,14 @@ export async function loadHero(path) {
   });
 
   const materials = new Map(), meshes = [], fingers = {};
-  const come = { hood: { value: 0 }, helmet: { value: 0 } }, on = { hood: 0, helmet: 0 };
+  const come = { hood: { value: 0 }, helmet: { value: 0 }, cowl: { value: 0 } }, on = { hood: 0, helmet: 0, cowl: 0 };
   let wears = 'bare', light = false;
   const show = () => {
     for (const m of meshes) {
-      m.visible = LIGHT.test(m.name) === (light && m.userData.twin) && (HEAD[m.userData.part]?.shows(on.hood, on.helmet) ?? true);
+      m.visible = LIGHT.test(m.name) === (light && m.userData.twin) && (HEAD[m.userData.part]?.shows(on.hood, on.helmet, on.cowl) ?? true);
     }
   };
-  const puts = (name) => name === wears || wears === 'stealth hood'; // which is both
+  const puts = (name) => name === wears || (wears === 'stealth hood' && name !== 'hood');
   const step = (most) => {
     for (const name in on) {
       const to = +puts(name);
@@ -116,7 +115,7 @@ export async function loadHero(path) {
             const m = materials.get(key);
             m.color.setRGB(0.5, 0.58, 0.7); m.emissiveMap = m.map; m.emissive.setRGB(0.55, 0.66, 0.8);
           }
-          if (part.startsWith('hair')) materials.get(key).color.setScalar(2.2); // its strands show
+          if (part.startsWith('hair')) materials.get(key).color.setScalar(0.8); // as deep as on his sheet
           if (part === 'hood') materials.get(key).color.setRGB(0.027, 0.0175, 0.0125); // dark brown cloth
           if (HEAD[part]) draw(materials.get(key), part, come);
         }
@@ -135,7 +134,7 @@ export async function loadHero(path) {
     /** Calls fn(joint, point) with every point, seen from the joint that pulls it most. */
     points(fn) {
       for (const m of meshes) {
-        if (LIGHT.test(m.name) || /^(hood|hairHood|helmet)/.test(m.name)) continue;
+        if (LIGHT.test(m.name) || /^(hood|hairHood|helmet|cowl)/.test(m.name)) continue;
         const { position, skinIndex, skinWeight } = m.geometry.attributes;
         for (let i = 0; i < position.count; i++) {
           let most = 0;
@@ -153,7 +152,7 @@ export async function loadHero(path) {
     },
     /** 'bare', 'hood', 'helmet' or 'stealth hood': put on, or taken off, in the time that follows; or at once. */
     head(name, now) { wears = name; if (now) step(1); },
-    tick(dt) { if (on.hood !== +puts('hood') || on.helmet !== +puts('helmet')) step(dt / DRAW); },
+    tick(dt) { if (Object.keys(on).some((name) => on[name] !== +puts(name))) step(dt / DRAW); },
     dressing: (suit, audio) => createDressing(suit, meshes, audio),
     light(on) { if (on !== light) { light = on; show(); } },
     get triangles() { return meshes.reduce((n, m) => n + (m.visible ? m.geometry.index.count / 3 : 0), 0); },

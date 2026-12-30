@@ -1,4 +1,4 @@
-# SKYFORGE
+# VIKRANT
 
 A browser flight-combat game built with Three.js and Vite: walk and fly an armoured suit through an endless city. The designed centre, about 3 km across, has an old town, parkland, a harbour and a river; beyond it, new blocks are generated as you fly.
 
@@ -57,6 +57,4 @@ Free Flight, Ring Rush, Drone Siege, Street Patrol. The Hangar plays Vikrant's s
 
 ## Credits
 
-Sky images, textures and street furniture models: [Poly Haven](https://polyhaven.com), CC0. Other audio and code are generated in this project.
-
-**Before publishing:** read [public/models/CREDITS.md](public/models/CREDITS.md). The Iron Man model is non-commercial only (CC BY-NC-SA 4.0), and the Hulkbuster's author and licence are unknown, so it is for private use only.
+Created by Abhishek Kumar. The full list, with licences, is the "Credits & copyright" page in the game (`#credits` in [index.html](index.html)); the sound sources are in [public/sounds/SOURCES.md](public/sounds/SOURCES.md) and the model's in [public/models/CREDITS.md](public/models/CREDITS.md). When you add an asset, add it there.

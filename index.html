@@ -14,7 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,500;0,600;0,700;1,700;1,800;1,900&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet" />
-  <link rel="preload" as="image" href="/assets/site/hero.webp" />
+  <link rel="preload" as="image" href="/assets/site/city.webp" media="(orientation: landscape)" />
+  <link rel="preload" as="image" href="/assets/site/city-tall.webp" media="(orientation: portrait)" />
   <link rel="stylesheet" href="/src/style.css" />
   <link rel="stylesheet" href="/src/menu.css" />
 </head>
@@ -23,7 +24,7 @@
   <canvas id="view"></canvas>
   <canvas id="overlay"></canvas>
 
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0c8"/><stop offset=".45" stop-color="#e5b768"/><stop offset="1" stop-color="#9a6526"/></linearGradient></defs></svg>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".45" stop-color="#ffc940"/><stop offset="1" stop-color="#ee9212"/></linearGradient></defs></svg>
 
   <!-- PHONES AND TABLETS, HELD UPRIGHT -->
   <section id="turn" aria-hidden="true">
@@ -36,74 +37,97 @@
 
   <!-- LOADING -->
   <section id="loading" class="screen show waits">
-    <div class="hero-art" aria-hidden="true"><div class="hero-pic"><img src="/assets/site/hero.webp" alt="" /><i class="core-glow"></i></div></div>
-    <div class="load-box">
+    <div class="hero-art" aria-hidden="true"><div class="hero-pic"><picture><source media="(orientation: portrait)" srcset="/assets/site/city-tall.webp" /><img src="/assets/site/city.webp" alt="" /></picture><img class="ship" src="/assets/site/ship.webp" alt="" /><i class="core-glow"></i></div></div>
+    <div class="load-box title">
       <h1 class="logo" aria-label="VIKRANT"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
+      <p class="cry">Rise. Fight. Protect.</p>
+      <i class="flare"></i>
       <p class="motto">Stronger. Smarter. Braver.</p>
-      <button class="btn primary fly enter" id="btnEnter">ENTER</button>
+      <div class="lit"><button class="btn primary fly enter" id="btnEnter">ENTER</button></div>
       <div class="load-bar"><i id="loadFill"></i></div>
       <p id="loadText">STARTING UP</p>
     </div>
+    <p class="made">Forged by <b>Abhishek Kumar</b> <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer" aria-label="console.log_starlord on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><path d="M17.2 6.8h.01"/></svg>@console.log_starlord</a></p>
   </section>
 
   <!-- LANDING PAGE: the poster -->
   <section id="menu" class="screen">
-    <div class="hero" id="hero">
-      <div class="hero-art" aria-hidden="true"><div class="hero-pic"><img src="/assets/site/hero.webp" alt="" /><i class="core-glow"></i></div></div>
-      <div class="hero-top">
+    <div class="hero-art" aria-hidden="true"><div class="hero-pic"><picture><source media="(orientation: portrait)" srcset="/assets/site/city-tall.webp" /><img src="/assets/site/city.webp" alt="" /></picture><img class="ship" src="/assets/site/ship.webp" alt="" /><i class="core-glow"></i></div></div>
+    <header class="site-top">
+      <div class="logo" aria-hidden="true"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></div>
+      <nav class="site-nav" aria-label="Main">
+        <span class="chip here" aria-current="page">Home</span>
+        <button type="button" data-open="controls">Gameplay</button>
+        <button type="button" data-manual="Combat">Powers</button>
+        <button type="button" data-hangar>Character</button>
+        <button type="button" data-open="stats">Records</button>
+      </nav>
+      <button class="chip icon" id="btnSound" title="Sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+      <button class="chip icon" id="btnFull" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button class="chip play" data-fly>PLAY NOW <span aria-hidden="true">→</span></button>
+    </header>
+    <div class="hero">
+      <p class="motto"><span>Stronger.</span> <span>Smarter.</span> <span>Braver.</span></p>
+      <div class="title">
         <h1 class="logo" aria-label="VIKRANT"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
-        <p class="motto"><span>Stronger.</span> <span>Smarter.</span> <span>Braver.</span></p>
+        <p class="cry">Rise. Fight. Protect.</p>
+        <i class="flare"></i>
+        <p class="lead">Step into a vibrant world and<br />become the ultimate hero.</p>
       </div>
-      <div class="hero-go">
-        <button class="btn primary fly" id="btnFly">FLY NOW</button>
+      <div class="hero-go lit">
+        <button class="btn primary fly" data-fly>PLAY NOW <span aria-hidden="true">→</span></button>
       </div>
     </div>
-    <header class="menu-nav">
+    <div class="deck"><section class="cut" aria-label="Rank and powers">
+    <div class="menu-nav">
       <div class="pilot">
         <div class="pilot-row"><span>Level <b id="pilotLevel">1</b></span><span id="pilotXp">0 XP</span></div>
         <div class="xpbar"><i id="xpFill"></i></div>
       </div>
-      <button class="chip" id="btnHangar"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 4 3 7 8 8 5-1 8-4 8-8V7Z"/></svg><span>Hangar</span></button>
+      <button class="chip" data-hangar><svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 4 3 7 8 8 5-1 8-4 8-8V7Z"/></svg><span>Hangar</span></button>
       <button class="chip" data-open="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg><span>Records</span></button>
       <button class="chip" data-open="controls"><svg viewBox="0 0 24 24"><path d="M4 5h7v15H4zM13 5h7v15h-7z"/></svg><span>Manual</span></button>
       <button class="chip" data-open="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
-      <button class="chip icon" id="btnSound" title="Sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
-      <button class="chip icon" id="btnFull" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-    </header>
-    <section class="powers cut" aria-label="Powers">
+    </div>
       <div class="block-head"><h2>Powers</h2></div>
       <div class="power-row" id="powerRow">
-        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="14" cy="24" r="8"/><circle cx="14" cy="24" r="3" fill="#fff"/><path d="M26 24h18M27 16l12-5M27 32l12 5"/></svg><b>Palm Bolts</b><small>Left click</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M28 4 12 27h11l-4 17 17-24H25Z" fill="#e4f6ff"/></svg><b>Palm Bolts</b><small>Left click</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 42 14v20L24 44 6 34V14Z"/><circle cx="24" cy="24" r="7" fill="#dff0ff"/></svg><b>Core Beam</b><small>Key 1</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5" fill="#fff"/><path d="M24 4v6M24 38v6M4 24h6M38 24h6M10 10l4 4M34 34l4 4M38 10l-4 4M14 34l-4 4"/></svg><b>Returning Disc</b><small>Key 2</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 5c14 4 20 12 20 19s-6 15-20 19M16 5v38M6 24h36M37 19l5 5-5 5"/></svg><b>Splitting Bow</b><small>Key 3</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 42 25 25"/><circle cx="32" cy="17" r="11"/><path d="M24 9c6 4 10 10 16 16M21 17c5 2 9 6 11 11M32 6c2 5 6 9 11 11"/></svg><b>Mace</b><small>Key X</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4v24M14 19l10 11 10-11M6 42h36M12 36l-5-4M36 36l5-4"/></svg><b>Dive Slam</b><small>Key E</small></button>
       </div>
-    </section>
+    </section></div>
     <nav class="missions" id="modeList" aria-label="Missions"></nav>
+    <p class="made">Forged by <b>Abhishek Kumar</b> <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer" aria-label="console.log_starlord on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><path d="M17.2 6.8h.01"/></svg>@console.log_starlord</a><button type="button" data-open="credits">Credits &amp; copyright</button></p>
   </section>
 
-  <!-- HANGAR -->
+  <!-- HANGAR: the suit gallery -->
   <section id="hangar" class="screen">
-    <header class="topbar">
+    <header class="g-top">
       <button class="chip" id="hangarBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
-      <div class="hangar-title">HANGAR</div>
+      <h2 class="hangar-title">Suit Gallery</h2>
+      <div class="purse">
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7Z" fill="#2f86ff" stroke="#bfe6ff"/><path d="M12 6l5 6-5 6-5-6Z" fill="#a9dcff" stroke="none"/></svg><b id="hXp"></b></span>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#f2a01c" stroke="#ffe08a"/><path d="m12 6 1.8 3.8 4.2.5-3.1 2.9.8 4.1-3.700-2-3.700 2 .8-4.1L6 10.3l4.2-.5Z" fill="#fff0b8" stroke="none"/></svg><b id="hLevel"></b></span>
+      </div>
     </header>
-    <div class="suit-info">
-      <p class="spec-tag"><span id="hClass"></span></p>
-      <h2 id="hName"></h2>
-      <p class="desc" id="hDesc"></p>
-      <div class="statlist" id="hStats"></div>
-      <dl class="figures" id="hNumbers"></dl>
-      <p class="credit" id="hCredit"></p>
-    </div>
-    <p id="hTitle" aria-live="polite"></p>
-    <div class="stage-bar">
+    <div class="g-suits">
+      <div class="suit-card" aria-current="true"><div class="cut"></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M0 0H24V24Z" fill="#ffc65a" stroke="none"/><path d="m11.5 7 2.5 2.5L19 4.5" stroke="#2a1500" stroke-width="2.2"/></svg><b>Vikrant</b></div>
       <button class="chip" id="hSuitUp">SKIP SUIT-UP</button>
       <button class="chip" id="hHood">HEAD: BARE</button>
-      <p class="drag-hint mono" id="hHint">DRAG TO ROTATE</p>
     </div>
+    <div class="g-info"><section class="suit-info" aria-label="Suit">
+      <h2 id="hName"></h2>
+      <p class="sub">The Ultimate Protector</p>
+      <p class="about" id="hDesc"></p>
+      <div class="statlist" id="hStats"></div>
+      <h3>Special power</h3>
+      <button type="button" class="special" data-manual="Combat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v7c0 5 3.5 8 8 10 4.5-2 8-5 8-10V5Z"/><circle cx="12" cy="11.5" r="3"/></svg><b>Ward Field</b><small>A field that soaks up three hits.</small></button>
+      <div class="lit"><button class="btn primary fly" data-fly>SELECT SUIT <span aria-hidden="true">→</span></button></div>
+    </section></div>
+    <p id="hTitle" aria-live="polite"></p>
   </section>
 
   <!-- HUD -->
@@ -275,6 +299,59 @@
           <span><kbd>H</kbd> close</span>
           <span class="touch-note">Hold the phone sideways</span>
         </footer>
+      </div>
+    </div>
+
+    <div class="modal" id="credits">
+      <div class="panel manual" role="dialog" aria-labelledby="creditsTitle">
+        <header class="manual-head">
+          <div><p class="eyebrow">VIKRANT</p><h2 id="creditsTitle">CREDITS &amp; COPYRIGHT</h2></div>
+          <button class="arrow" data-close aria-label="Close the credits">×</button>
+        </header>
+        <div class="manual-body credits" tabindex="0">
+          <section><p class="spec-tag"><span>Forged by</span></p><dl>
+            <div><dt>Creator</dt><dd><b>Abhishek Kumar</b></dd></div>
+            <div><dt>Instagram</dt><dd><a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer">@console.log_starlord</a></dd></div>
+            <div><dt>Role</dt><dd>Game design and development, artwork, the character Vikrant, his suit and his 3D model</dd></div>
+          </dl></section>
+          <section><p class="spec-tag"><span>Copyright</span></p><p class="note">© 2026 Abhishek Kumar. All rights reserved.</p><p class="note">This covers the original parts of VIKRANT: its code, design, writing, artwork, characters and 3D model. Please don’t copy, sell, re-upload or reuse them without written permission. To ask, message <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer">@console.log_starlord</a>. Screenshots, videos and streams of the game are welcome; a credit is appreciated.</p><p class="note">The work of others listed below is not covered by this notice. It belongs to its creators, or is in the public domain, and keeps its own licence.</p></section>
+          <section><p class="spec-tag"><span>Music</span></p><dl>
+            <div><dt>Title theme</dt><dd>“Indian Trap Beat” by <b>9JackJack8</b>, from <a href="https://pixabay.com/music/" target="_blank" rel="noopener noreferrer">Pixabay</a>, used under the <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Pixabay Content License</a></dd></div>
+          </dl></section>
+          <section><p class="spec-tag"><span>Sound effects</span></p><p class="note">The game’s sounds are cut, cleaned and joined from these sources. All of them are free for any use.</p><dl>
+            <div><dt>Engines, jets, weapons, crashes, weather and crowds</dt><dd>Cut and mixed from the <a href="https://archive.org/details/SSE_Library_VEHICLES" target="_blank" rel="noopener noreferrer">SSE</a>, <a href="https://archive.org/details/GOLD_TAPE_41_Motorcycles" target="_blank" rel="noopener noreferrer">Gold Tape</a> and <a href="https://archive.org/details/Red_Library_Motorcycles" target="_blank" rel="noopener noreferrer">Red Library</a> collections at the Internet Archive, <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0 1.0</a></dd></div>
+            <div><dt>Paharganj bazaar, Delhi</dt><dd><a href="https://archive.org/details/aporee_56000_64025" target="_blank" rel="noopener noreferrer">Field recording</a> by <b>Jean-François Cavro</b>, <a href="https://creativecommons.org/publicdomain/mark/1.0/" target="_blank" rel="noopener noreferrer">public domain</a></dd></div>
+            <div><dt>Traffic, Puducherry</dt><dd><a href="https://archive.org/details/aporee_60151_69088" target="_blank" rel="noopener noreferrer">Field recording</a> by <b>Jean-François Cavro</b>, <a href="https://creativecommons.org/publicdomain/mark/1.0/" target="_blank" rel="noopener noreferrer">public domain</a></dd></div>
+            <div><dt>Auto rickshaw, Delhi</dt><dd><a href="https://archive.org/details/aporee_51430_58685" target="_blank" rel="noopener noreferrer">Field recording</a> by <b>Piotrek Zyla</b>, <a href="https://creativecommons.org/publicdomain/mark/1.0/" target="_blank" rel="noopener noreferrer">public domain</a></dd></div>
+            <div><dt>Rajiv Chowk metro, Delhi</dt><dd><a href="https://archive.org/details/aporee_52841_60373" target="_blank" rel="noopener noreferrer">Field recording</a> by <b>Piotrek Zyla</b>, <a href="https://creativecommons.org/publicdomain/mark/1.0/" target="_blank" rel="noopener noreferrer">public domain</a></dd></div>
+          </dl></section>
+          <section><p class="spec-tag"><span>Skies, surfaces and street models</span></p><p class="note">All from <a href="https://polyhaven.com" target="_blank" rel="noopener noreferrer">Poly Haven</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0 1.0</a>.</p><dl>
+            <div><dt>Greg Zaal</dt><dd><a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener noreferrer">Kloofendal 48d Partly Cloudy</a>, <a href="https://polyhaven.com/a/kloppenheim_02_puresky" target="_blank" rel="noopener noreferrer">Kloppenheim 02</a>, <a href="https://polyhaven.com/a/studio_small_03" target="_blank" rel="noopener noreferrer">Studio Small 03</a></dd></div>
+            <div><dt>Sergej Majboroda</dt><dd><a href="https://polyhaven.com/a/industrial_sunset_02_puresky" target="_blank" rel="noopener noreferrer">Industrial Sunset 02</a></dd></div>
+            <div><dt>Jarod Guest</dt><dd>Sky edits of the three outdoor skies</dd></div>
+            <div><dt>Rob Tuytel</dt><dd><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener noreferrer">Asphalt 02</a>, <a href="https://polyhaven.com/a/metal_plate" target="_blank" rel="noopener noreferrer">Metal Plate</a></dd></div>
+            <div><dt>Charlotte Baglioni</dt><dd><a href="https://polyhaven.com/a/concrete_tile_facade" target="_blank" rel="noopener noreferrer">Concrete Tile Facade</a></dd></div>
+            <div><dt>James Ray Cock</dt><dd><a href="https://polyhaven.com/a/planter_box_01" target="_blank" rel="noopener noreferrer">Planter Box 01</a>, <a href="https://polyhaven.com/a/utility_box_01" target="_blank" rel="noopener noreferrer">Utility Box 01</a></dd></div>
+            <div><dt>Amal Kumar</dt><dd><a href="https://polyhaven.com/a/concrete_road_barrier_02" target="_blank" rel="noopener noreferrer">Concrete Road Barrier 02</a></dd></div>
+            <div><dt>MP</dt><dd><a href="https://polyhaven.com/a/covered_car" target="_blank" rel="noopener noreferrer">Covered Car</a></dd></div>
+            <div><dt>Gonçalo Felício</dt><dd><a href="https://polyhaven.com/a/fire_hydrant" target="_blank" rel="noopener noreferrer">Fire Hydrant</a></dd></div>
+            <div><dt>GurJas Studios</dt><dd><a href="https://polyhaven.com/a/metal_trash_can" target="_blank" rel="noopener noreferrer">Metal Trash Can</a></dd></div>
+            <div><dt>Stuart Attenborrow</dt><dd><a href="https://polyhaven.com/a/modular_street_seating" target="_blank" rel="noopener noreferrer">Modular Street Seating</a></dd></div>
+            <div><dt>Rico Cilliers</dt><dd><a href="https://polyhaven.com/a/shrub_03" target="_blank" rel="noopener noreferrer">Shrub 03</a></dd></div>
+            <div><dt>Josh Dean</dt><dd><a href="https://polyhaven.com/a/street_lamp_01" target="_blank" rel="noopener noreferrer">Street Lamp 01</a></dd></div>
+            <div><dt>Raunox</dt><dd><a href="https://polyhaven.com/a/water_manhole_cover" target="_blank" rel="noopener noreferrer">Water Manhole Cover</a></dd></div>
+          </dl></section>
+          <section><p class="spec-tag"><span>Fonts</span></p><dl>
+            <div><dt>Exo 2</dt><dd>Designed by <b>Natanael Gama</b>, <a href="https://openfontlicense.org/" target="_blank" rel="noopener noreferrer">SIL Open Font License 1.1</a></dd></div>
+            <div><dt>Inter</dt><dd>Designed by <b>Rasmus Andersson</b>, <a href="https://openfontlicense.org/" target="_blank" rel="noopener noreferrer">SIL Open Font License 1.1</a></dd></div>
+          </dl></section>
+          <section><p class="spec-tag"><span>Software</span></p><dl>
+            <div><dt><a href="https://threejs.org" target="_blank" rel="noopener noreferrer">three.js</a></dt><dd>Copyright © 2010-2026 three.js authors, MIT License</dd></div>
+            <div><dt><a href="https://meshoptimizer.org" target="_blank" rel="noopener noreferrer">meshoptimizer</a></dt><dd>Copyright © 2016-2026 Arseny Kapoulkine, MIT License</dd></div>
+          </dl></section>
+          <details><summary>The MIT License, in full</summary><p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:</p><p>The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p><p>THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p></details>
+          <section><p class="spec-tag"><span>Please note</span></p><p class="note">VIKRANT is a work of fiction. Its people and events are invented, and any likeness to real people is a coincidence. Real places appear only as inspiration.</p><p class="note">Names, logos and trademarks of others belong to their owners. Their mention here is a credit, and does not mean they endorse this game.</p><p class="note">Is your work here with a wrong credit, or without one? Message <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer">@console.log_starlord</a> and it will be put right.</p></section>
+        </div>
       </div>
     </div>
 

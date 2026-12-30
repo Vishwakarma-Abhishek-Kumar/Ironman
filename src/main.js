@@ -5,7 +5,7 @@ import { AudioSys } from './core/audio.js';
 import { Game } from './game/game.js';
 import { MODES, DIFFICULTY } from './game/modes.js';
 import { MANUAL as KEY_MANUAL, TOUCH_MANUAL } from './game/controls.js';
-import { SUITS, deriveStats } from './suits/suits.js';
+import { SUITS } from './suits/suits.js';
 import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
 import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
@@ -80,7 +80,7 @@ function setupRenderer() {
 // In play the game minds its own pace: when frames run long, what is far off thins out a step at a time, and
 // only after that is the resolution eased down: on High and Medium never below the page's own (100%) on a
 // scaled display. What a device settled on is remembered, so that its next flight starts out smooth.
-const PACE_KEY = 'skyforge.pace';
+const PACE_KEY = 'vikrant.pace';
 const recall = () => { try { const [q, level] = JSON.parse(localStorage.getItem(PACE_KEY)); return q === settings.quality ? level : 0; } catch { return 0; } };
 const pace = new Pace(recall());
 let preparing = false; // nothing is drawn while new shaders are built
@@ -185,6 +185,12 @@ function showKeys() {
   $('hudKeys').hidden = !settings.showKeys;
 }
 
+const MODE_ICONS = {
+  free: '<path d="M21 3 3 10l6 3 3 7Z M9 13l5-4"/>',
+  race: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5"/>',
+  siege: '<path d="M12 2 4 5v7c0 5 3.5 8 8 10 4.5-2 8-5 8-10V5Z M12 7.5l1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4Z"/>',
+  patrol: '<path d="M7 3h10v6a5 5 0 0 1-10 0Z M7 5H3c0 4 1.5 6 4.5 6 M17 5h4c0 4-1.5 6-4.5 6 M12 14v4 M8 21h8 M9 18h6"/>',
+};
 function renderModeList() {
   const list = $('modeList');
   list.innerHTML = '';
@@ -193,7 +199,7 @@ function renderModeList() {
     b.className = 'mode-card';
     b.style.setProperty('--pic', `url("${asset(m.id)}")`);
     const best = bestText(m);
-    b.innerHTML = `<i></i><span class="mc-text"><b>${m.name.toLowerCase()}</b><small>${best || m.short}</small></span>`;
+    b.innerHTML = `<i></i><span class="mc-text"><svg viewBox="0 0 24 24" aria-hidden="true">${MODE_ICONS[m.id]}</svg><b>${m.name.toLowerCase()}</b><small>${best || m.short}</small></span>`;
     b.addEventListener('mouseenter', () => audio.hover());
     b.addEventListener('click', () => openBriefing(m));
     list.appendChild(b);
@@ -231,14 +237,11 @@ function goMenu() {
 // ---------------- Hangar ----------------
 function renderHangar() {
   const s = currentSuit;
-  $('hClass').textContent = s.cls;
   $('hName').textContent = s.name;
   $('hDesc').textContent = s.desc;
-  $('hCredit').textContent = s.credit;
-  const d = deriveStats(s);
   $('hStats').innerHTML = barsHtml(s);
-  $('hNumbers').innerHTML = [['Top speed', `${Math.round(d.maxSpeed * 3.6)} km/h`], ['Armor points', d.maxHp], ['Energy cells', d.maxEnergy], ['Bolt damage', Math.round(d.boltDamage)]]
-    .map(([k, v]) => `<div><dt>${k}</dt><dd class="mono">${v}</dd></div>`).join('');
+  $('hXp').textContent = `${profile.xp.toLocaleString()} XP`;
+  $('hLevel').textContent = `Level ${pilotLevel(profile.xp).level}`;
 }
 /** Back to the loading bar if the shaders are not there yet, and on with `then` once they are. */
 function whenWarm(then) {
@@ -484,14 +487,14 @@ function bindUI() {
   document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openModal(b.dataset.open)));
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { closeModal(b.closest('.modal').id); audio.click(); }));
   document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'pause' && m.id !== 'results') closeModal(m.id); }));
-  $('btnHangar').addEventListener('click', () => goHangar());
-  $('btnFly').addEventListener('click', () => { selectedMode = MODES[0]; launch(); });
-  $('powerRow').addEventListener('click', (e) => { if (e.target.closest('button')) { manualTab = MANUAL.findIndex((p) => p.tab === 'Combat'); openModal('controls'); } });
+  document.querySelectorAll('[data-hangar]').forEach((b) => b.addEventListener('click', () => goHangar()));
+  document.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => { selectedMode = MODES[0]; launch(); }));
+  document.querySelectorAll('[data-manual], #powerRow button').forEach((b) => b.addEventListener('click', () => { manualTab = MANUAL.findIndex((p) => p.tab.startsWith(b.dataset.manual || 'Combat')); openModal('controls'); }));
   // the hero leans a little after the mouse
   $('menu').addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
-    $('hero').style.setProperty('--mx', (e.clientX / innerWidth - 0.5).toFixed(3));
-    $('hero').style.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
+    $('menu').style.setProperty('--mx', (e.clientX / innerWidth - 0.5).toFixed(3));
+    $('menu').style.setProperty('--my', (e.clientY / innerHeight - 0.5).toFixed(3));
   });
   $('hangarBack').addEventListener('click', () => { goMenu(); audio.click(); });
   $('hSuitUp').addEventListener('click', () => { if (hangar.show) hangar.stopSuitUp(); else hangar.playSuitUp(); audio.click(); });
@@ -594,6 +597,7 @@ function frame(now) {
     hangar.active = true;
     hangar.update(dt);
     if (state === 'hangar') {
+      $('hangar').classList.toggle('suiting', !!hangar.show);
       const label = hangar.show ? 'SKIP SUIT-UP' : 'REPLAY SUIT-UP';
       if ($('hSuitUp').textContent !== label) $('hSuitUp').textContent = label;
       const title = hangar.show?.caption || '';

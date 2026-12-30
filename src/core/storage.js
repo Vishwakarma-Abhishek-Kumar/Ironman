@@ -1,5 +1,14 @@
-const PKEY = 'skyforge.profile.v1';
-const SKEY = 'skyforge.settings.v1';
+const PKEY = 'vikrant.profile.v1';
+const SKEY = 'vikrant.settings.v1';
+
+// saves made under the game's first name move to the new one, once
+try {
+  for (const old of Object.keys(localStorage).filter((k) => k.startsWith('skyforge.'))) {
+    const key = old.replace('skyforge.', 'vikrant.');
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, localStorage.getItem(old));
+    localStorage.removeItem(old);
+  }
+} catch { /* storage unavailable */ }
 
 const defaultProfile = () => ({
   xp: 0,          // total earned: drives pilot level

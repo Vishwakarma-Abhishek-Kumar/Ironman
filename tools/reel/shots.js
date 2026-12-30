@@ -1,0 +1,41 @@
+// The reel's shots, cut to the theme: 130 beats a minute, four to a bar.
+export const BAR = 4 * 60 / 130;
+export function shots(D) {
+  const { v, ease, mix } = D, g = window.__sf.game, plaza = g.city.plaza;
+  /** Puts the camera beside him: metres to his right, up and ahead, by the way he faces. */
+  const beside = (camera, P, yaw, [r, u, f], [lr, lu, lf], fov) => {
+    const s = Math.sin(yaw), c = Math.cos(yaw), place = (R, U, F) => v(P.pos.x + c * R - s * F, P.pos.y + U, P.pos.z - s * R - c * F);
+    camera.position.copy(place(r, u, f)); camera.up.set(0, 1, 0); camera.lookAt(place(lr, lu, lf)); camera.fov = fov; camera.near = 0.3;
+  };
+  const nobodyHurt = ({ g }) => { g.abilities.harm = () => {}; g.city.people.blast = () => []; g.city.people.strike = () => null; };
+  return {
+    takeoff: { seedNo: 5, at: [plaza.x, 0.98, plaza.z + 10], yaw: 0.6, air: false, seconds: BAR + 0.1,
+      act: (t, k) => { if (t < 0.06) k.tap('Space'); k.hold('Space'); },
+      cam: (t, c, P) => { const k = ease((t - 0.35) / 0.9); beside(c, P, 0.6, [mix(1.3, -0.9, k), mix(-0.45, 2.6, k), mix(3.6, 3.4, k)], [0, mix(0.35, -0.1, k), 0], 60); c.position.y = Math.max(0.45, c.position.y); } },
+    metro: { at: [5.5, 17, 250], yaw: 0, vel: [0, 0, -55], seconds: BAR + 0.1,
+      act: (t, k, P) => { k.hold('KeyW'); if (t > 0.9 && t < 0.94) P.startRoll(-1); },
+      cam: (t, c, P) => { const k = ease(t / BAR); beside(c, P, 0, [mix(3.4, -2.2, k), mix(0.6, 1.5, k), mix(5.2, 4.4, k)], [0, 0.1, -1.5], 58); } },
+    temple: { at: [-130, 40, -215], yaw: 0, vel: [0, 0, -62], seconds: BAR + 0.1,
+      act: (t, k) => k.hold('KeyW'),
+      cam: (t, c, P) => beside(c, P, 0, [mix(2.6, 1.2, t / BAR), mix(1.5, 0.4, t / BAR), -5], [mix(-1.5, -3, t / BAR), 0.6, 6], 62) },
+    bolts: { at: [0, 62, 330], yaw: 0, seconds: BAR + 0.1, set: (s) => { nobodyHurt(s); for (const [x, y, z] of [[-6, 66, 290], [6, 69, 284], [0, 62, 276], [9, 63, 270], [-9, 71, 266], [3, 73, 258], [-3, 66, 250], [7, 67, 244]]) s.drone(x, y, z).hp = 14; },
+      aim: () => g.enemies.list.find((e) => e.alive && e.pos.z < 318) || v(0, 68, 250), act: (t, k) => { k.fire(true); },
+      cam: (t, c, P) => beside(c, P, 0, [0.75, 0.95, -3.6], [0.35, 1.3, 12], 60) },
+    beam: { at: [0, 62, 330], yaw: 0, seconds: BAR + 0.1, set: (s) => { nobodyHurt(s); for (const [x, y, z] of [[0, 65, 292], [3, 66, 280], [-4, 67, 270]]) s.drone(x, y, z, true); },
+      aim: () => g.enemies.list.find((e) => e.alive) || v(0, 66, 250), act: (t, k) => { if (t < 0.02) k.tap('Digit1'); },
+      cam: (t, c, P) => beside(c, P, 0, [mix(-2.6, -1.8, t / BAR), mix(0.2, 0.9, t / BAR), -5.2], [0.2, 0.9, 6], 58) },
+    slam: { at: [plaza.x, 19, plaza.z + 12], yaw: 0, seconds: BAR + 0.1, set: (s) => { nobodyHurt(s); for (const [x, z] of [[-6, 3], [6, 4], [1, 8]]) s.drone(plaza.x + x, 7, plaza.z + 12 + z).hp = 20; },
+      act: (t, k) => { if (t < 0.02) k.tap('KeyE'); },
+      cam: (t, c, P) => { c.position.set(plaza.x + 1.7, 0.9, plaza.z + 4.4); c.up.set(0, 1, 0); c.lookAt(P.pos.x, Math.max(1.35, P.pos.y - 0.4), P.pos.z); c.fov = 62; c.near = 0.2; } },
+    end: { at: [0, 74, 330], yaw: Math.PI * 0.92, seconds: 2 * BAR + 0.6,
+      cam: (t, c, P) => beside(c, P, P.yaw, [mix(0.9, -0.3, t / 4), mix(-0.5, -0.1, t / 4), mix(5.2, 3.7, t / 4)], [0, 0.75, 0], 50) },
+  };
+}
+
+/** The suit-up's own camera, brought closer: the game stands it back on an upright screen. */
+export function suitCam(t, c) {
+  const near = [[0, 0.5], [2.6, 0.42], [3.6, 0.62], [4.3, 0.74], [4.9, 0.95], [5.7, 0.85], [6.4, 0.72], [7.5, 0.6], [8.3, 0.72], [9.2, 0.82], [11.3, 0.8], [11.75, 0.66], [13.9, 0.55]];
+  let i = near.findLastIndex(([at]) => at <= t); const a = near[i], b = near[i + 1] || a, x = b === a ? 0 : (t - a[0]) / (b[0] - a[0]), k = a[1] + (b[1] - a[1]) * x * x * (3 - 2 * x);
+  const d = c.getWorldDirection(c.position.clone()), far = Math.hypot(c.position.x, c.position.z) / Math.hypot(d.x, d.z);
+  c.position.addScaledVector(d, far * (1 - k)); c.position.y = Math.max(0.42, c.position.y);
+}

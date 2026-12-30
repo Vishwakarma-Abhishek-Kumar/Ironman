@@ -10,7 +10,7 @@ import numpy as np
 from mathutils import Vector, Matrix, kdtree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import face, hair as locks, helmet, plates, upper
+import cowl, face, hair as locks, helmet, plates, upper
 
 SRC, OUT = sys.argv[sys.argv.index('--') + 1:][:2]
 import time; began = time.time(); lap = lambda what: print('LAP', what, round(time.time() - began, 1))
@@ -270,6 +270,9 @@ shields = material('armour_plates', picture('plates', c), normal=picture('plates
 c, h, m, k, g = helmet.sheet()
 visor = material('armour_helmet', picture('helmet', c), normal=picture('helmet_n', bumps(blur(h, 1), 5.), True), glow=picture('helmet_glow', g), surface=picture('helmet_s', np.stack([np.ones_like(m), k, m], 2), True))
 
+c, h = cowl.sheet()
+cloth = material('cowl', picture('cowl', c), normal=picture('cowl_n', bumps(blur(h, 1), 2.), True), rough=.92); next(x for x in cloth.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Specular IOR Level'].default_value = .1
+
 # ---- the parts -----------------------------------------------------------------------------------
 O = D.objects
 body = O['Body.006']; made = []
@@ -350,7 +353,11 @@ part('collar', [plates.collar(neckV, axis)], follow)
 def sole(co, w): out = np.zeros_like(w); l = co[:, 0] > 0; out[l, COL['footL']] = 1; out[~l, COL['footR']] = 1; return out
 part('boots', boots, sole)
 suit = O['Body.003']; co, _ = read(suit); waist = BVHTree.FromPolygons([Vector(v) for v in co], [list(p.vertices) for p in suit.data.polygons if all(abs(co[i][0]) < .24 for i in p.vertices)])
-part('belt', [plates.tube(waist, lambda z: [0, -.02, z], 'belt', np.linspace(1.016, 1.108, 14), 96, 1, .3)], follow)
+def hold(co, _):  # the middle of the hips stays with the hips when he lifts a leg
+    w = follow(co, _); k = 1 - step(abs(co[:, 0]), .035, .11)
+    for n in 'LR': w[:, COL['hips']] += w[:, COL['thigh' + n]] * k; w[:, COL['thigh' + n]] *= 1 - k
+    return w
+part('belt', [plates.tube(waist, lambda z: [0, -.02, z], 'belt', np.linspace(1.016, 1.108, 14), 96, 1, .3)], hold)
 
 co, w = read(suit); *pads, pull = upper.pieces(BVHTree.FromPolygons([Vector(v) for v in co], [list(p.vertices) for p in suit.data.polygons]), NAMES, co, w)
 part('plates', [pads], lambda co, _: pull, shields)
@@ -361,6 +368,16 @@ centre = Vector((0, -.02, 1.67)); onto, _ = read(body)
 scalp = [list(p.vertices) for p in body.data.polygons if all(onto[i][2] > 1.5 and abs(onto[i][0]) < .12 for i in p.vertices)]
 skull = BVHTree.FromPolygons([Vector(v) for v in onto], scalp)
 part('helmet', helmet.pieces(skull), onhead, visor)  # the game shows it instead of hair and hood
+# the stealth hood is made on the finished man, so it is not stood up again: only his soles are not on the floor yet
+floor_ = min(v.co.z for m in made if m.name == 'boots' for v in m.data.vertices); wornV, wornF, stand_ = [], [], stand
+for m in made:
+    if m.name in ('armour', 'plates', 'collar'): wornF += [[i + len(wornV) for i in p.vertices] for p in m.data.polygons]; wornV += [v.co - Vector((0, 0, floor_)) for v in m.data.vertices]
+worn = BVHTree.FromPolygons(wornV, wornF); stand = lambda co, w: co
+for tail, much in (('', ()), ('_light', (60, 22, True))):
+    P_, F_, U_, pull = cowl.pieces(worn, *much); W_ = np.zeros((len(P_), len(NAMES)))
+    for k, a in pull.items(): W_[:, COL[k]] = a
+    part('cowl' + tail, [([(x, y, z + floor_) for x, y, z in P_], [f[::-1] for f in F_], U_)], lambda co, _: W_, cloth)
+stand = stand_
 sheet = pixels_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hair.png'))
 hair = material('hair', picture('hair', locks.paint(onto, scalp, sheet)), rough=1, clip=True, sided=True)
 next(x for x in hair.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Specular IOR Level'].default_value = 0  # its shine is painted: grey light stays off black hair
@@ -392,7 +409,10 @@ lap('light')
 low = min((v.co.z for m in made if m.name.startswith('boots') for v in m.data.vertices))
 lift = Vector((0, 0, -low))
 for m in made:
-    for v in m.data.vertices: v.co += lift
+    for v in m.data.vertices:
+        v.co += lift
+        rise, out = min(1, max(0, (v.co.z - 1.595) / .065)), min(1, max(0, (.2 - abs(v.co.x)) / .08))  # head and neck, not the shoulders
+        v.co.x *= 1 + .09 * rise * rise * (3 - 2 * rise) * out  # as wide as on his sheet (see match.js)
 arm = D.armatures.new('joints'); bones = D.objects.new('joints', arm); new.objects.link(bones)
 bpy.context.view_layer.objects.active = bones; bpy.ops.object.mode_set(mode='EDIT')
 for k in NAMES: e = arm.edit_bones.new(k); e.head = Vector(Q[k]) + lift; e.tail = e.head + Vector((0, 0, .05))
