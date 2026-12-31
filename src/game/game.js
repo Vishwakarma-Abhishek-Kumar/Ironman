@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { City, HALF, topAt } from '../world/city.js';
 import { ViewRoom } from './viewRoom.js';
-import { loadHDR, SKY_FILES } from '../world/assets.js';
+import { loadHDR, SKY_FILES, SKY_LIGHT } from '../world/assets.js';
 import { Sky, Rain, TIME_PRESETS } from '../world/sky.js';
 import { FX } from './fx.js';
 import { FlightFx } from './flightFx.js';
@@ -42,7 +42,8 @@ const _c = new THREE.Color();
 const NOTHING = new Set();
 const _from = new THREE.Vector3();
 
-import { applyEnvironment } from '../world/lighting.js';
+import { Picker } from './picker.js';
+import { applyEnvironment, fetchSkies } from '../world/lighting.js';
 import { makeStudioEnv } from '../core/studio.js';
 
 export class Game {
@@ -71,7 +72,7 @@ export class Game {
   async init(progress) {
     const s = this.scene;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    s.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    s.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: SKY_LIGHT }).texture;
     pmrem.dispose();
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 0.8);
@@ -120,6 +121,7 @@ export class Game {
     this.errands = new Errands(this); // first, so that an open menu gets the number keys
     this.driving = new Driving(this);
     this.flightFx = new FlightFx(this);
+    this.picker = new Picker(this);
     this.moves = [this.errands, this.maneuvers, this.tricks, this.melee, this.abilities];
     // a raised guard takes its share of a hit first, and the ward only counts what gets through
     this.player.absorb = (amount, from) => {
@@ -146,6 +148,7 @@ export class Game {
   }
 
   applyEnvironment() { applyEnvironment(this); }
+  fetchSkies() { return fetchSkies(this); }
 
   applyQuality() {
     const q = this.settings.quality;
@@ -312,6 +315,7 @@ export class Game {
     this.net.before(this.input);
     const D = this.driving;
     D.before(dt, this.input);
+    this.picker.before(this.input, P.alive && !caught && !D.active && !this.freezePlayer);
     for (const move of this.moves) move.before(dt, caught ? this.bound : D.active ? D.seat : this.input);
     if (this.freezePlayer) {
       P.vel.set(0, 0, 0);
@@ -402,6 +406,7 @@ export class Game {
 
     if (!this.backstage) this.audio.engine(P.alive ? P.thrust : 0, this.driving.active ? 0 : P.speed, P.boosting, P.alive, P.grounded); // a car has its own wind
     if (!this.backstage) this.streetSound.update(dt);
+    this.picker.show(!this.input.isTouch && P.alive && !this.driving.active && !this.net.caught);
     if (this.hud) this.hud.update(this, dt);
   }
 

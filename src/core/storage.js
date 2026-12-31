@@ -32,6 +32,7 @@ const defaultSettings = (weak) => ({
   showFps: false,
   showKeys: true,
   head: 'bare', // Vikrant's: or 'hood', 'helmet' or 'stealth hood'
+  power: 'beams', // the one the right mouse button uses
   muted: false,
 });
 

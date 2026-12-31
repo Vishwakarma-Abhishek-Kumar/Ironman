@@ -118,7 +118,7 @@ export class Abilities {
   // Input and movement, ahead of the player's own update
   // ------------------------------------------------------------
   before(dt, input) {
-    const G = this.game, P = G.player;
+    const G = this.game, P = G.player, use = (power, ...keys) => input.hit(`Power:${power}`, ...keys); // see picker.js
     for (const k in this.cd) this.cd[k] -= dt;
     this.recoverT -= dt; this.strikeT -= dt; this.burstT -= dt; this.throwT -= dt;
     this.gunT = input.fire && !this.carrying ? GUN_HOLD : this.gunT - dt;
@@ -129,27 +129,28 @@ export class Abilities {
     if (this.slam) this.stepSlam(dt, input);
     else if (this.reel) this.stepReel(dt, input);
 
-    if (input.hit('Digit5') && this.spend('ward')) { this.wardT = 3.2; this.wardHits = 3; this.wardFlash = 1; G.audio.chime(); }
+    if (use('ward', 'Digit5') && this.spend('ward')) { this.wardT = 3.2; this.wardHits = 3; this.wardFlash = 1; G.audio.chime(); }
 
     // one new move at a time, and none while another has hold of the suit
     if (!this.locked && !(G.tricks?.locked || G.maneuvers?.locked || G.melee?.move)) {
       const full = this.carrying;
-      if (input.hit('KeyE')) { if (full) this.drop(); else this.startSlam(); }
-      else if (input.hit('KeyT')) { if (!full) this.lift(); else if (this.car.t >= 0.45) this.throwCar(); }
-      else if (input.hit('KeyQ')) this.shockRing();
-      else if (hero && input.hit('Digit2')) { if (!full) this.arsenal.startDisc(); }
-      else if (input.hit('Digit2') && this.spend('salvo')) { this.queue = SALVO; this.queueT = 0; this.marks = this.markTargets(); }
+      if (full && input.hit('KeyE')) this.drop();
+      else if (use('slam')) { if (full) this.drop(); else this.startSlam(); }
+      else if (use('carthrow', 'KeyT')) { if (!full) this.lift(); else if (this.car.t >= 0.45) this.throwCar(); }
+      else if (use('shockring')) this.shockRing();
+      else if (hero && use('disc', 'Digit2')) { if (!full) this.arsenal.startDisc(); }
+      else if (!hero && use('salvo', 'Digit2') && this.spend('salvo')) { this.queue = SALVO; this.queueT = 0; this.marks = this.markTargets(); }
       else if (full) { /* the rest need a free hand */ }
-      else if (input.hit('Digit1') && this.spend('corebeam')) { this.core = { t: 0 }; G.audio.charge(0.25); }
-      else if (input.hit('Digit4') && this.spend('sweep')) this.startSweep();
-      else if (input.hit('Digit6')) this.startGrapple();
-      else if (input.hit('KeyX')) { if (hero) this.arsenal.startMace(); else this.fracture(); }
+      else if (use('corebeam', 'Digit1') && this.spend('corebeam')) { this.core = { t: 0 }; G.audio.charge(0.25); }
+      else if (use('sweep', 'Digit4') && this.spend('sweep')) this.startSweep();
+      else if (use('grapple', 'Digit6')) this.startGrapple();
+      else if (use(hero ? 'mace' : 'fracture', 'KeyX')) { if (hero) this.arsenal.startMace(); else this.fracture(); }
     }
 
     const hands = !this.locked && !this.carrying && !G.melee?.move; // RMB is melee's follow-up then
-    if (hero) this.arsenal.holdBow(dt, input.down('Digit3'), hands && !this.arsenal.locked);
-    const jets = hands && !hero && input.down('Digit3') && P.energy > (this.jetsOn ? 0.2 : 4);
-    const beams = hands && !jets && !this.arsenal.pose && !!input.mouseAlt && P.energy > 0.2;
+    if (hero) this.arsenal.holdBow(dt, input.down('Power:bow', 'Digit3'), hands && !this.arsenal.locked);
+    const jets = hands && !hero && input.down('Power:jets', 'Digit3') && P.energy > (this.jetsOn ? 0.2 : 4);
+    const beams = hands && !jets && !this.arsenal.pose && input.down('Power:beams') && P.energy > 0.2;
     if (jets && !this.jetsOn) G.audio.missile();
     if (beams && !this.beamsOn) G.audio.zap();
     this.jetsOn = jets; this.beamsOn = beams;
@@ -196,6 +197,14 @@ export class Abilities {
     this.queue = 0;
     this.arsenal.cancel();
     if (this.carrying) this.drop();
+  }
+
+  /** For the display: how much of its wait is left, 1 to 0, and whether there is too little energy for it. */
+  stateOf(move) {
+    const P = this.game.player;
+    if (!COST[move]) return { wait: 0, poor: P.energy <= 4 }; // beams and jets use it up as they go
+    const slot = move === 'shockring' || move === 'slam' ? 'burst' : move;
+    return { wait: clamp(this.cd[slot] / COST[move][1], 0, 1), poor: P.energy < this.costOf(move) };
   }
 
   costOf(move) { return COST[move][0] * this.game.player.thrift; }
@@ -502,7 +511,7 @@ export class Abilities {
   stepReel(dt, input) {
     const P = this.game.player, r = this.reel;
     r.t += dt;
-    if (!input.down('Digit6')) { this.reel = null; this.cd.grapple = COST.grapple[1]; return; } // let go and coast
+    if (!input.down('Power:grapple', 'Digit6')) { this.reel = null; this.cd.grapple = COST.grapple[1]; return; } // let go and coast
     P.grounded = false;
     _a.subVectors(r.stop, P.pos);
     const d = _a.length();

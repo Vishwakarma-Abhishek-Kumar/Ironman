@@ -101,7 +101,36 @@ export async function check(rate = 30) {
   test('dodge', () => { street(); hold('KeyA'); tap('KeyL'); return g.melee.move?.kind === 'dodge'; });
   test('backroll', () => { street(); hold('KeyS'); tap('KeyL'); const began = g.melee.move?.kind === 'backroll'; frame(30); return began; });
 
-  test('beams', () => { air(); input.mouseAlt = true; frame(4); return g.abilities.beamsOn; });
+  // the mouse: turn the wheel to a power, then press the right button
+  const pick = (power) => { for (let i = 0; i < 20 && g.picker.picked !== power; i++) { input.scroll = 1; frame(); } return g.picker.picked === power; };
+  const right = (n = 1) => { input.mouseAlt = input.altPressed = true; frame(n); };
+  const letGo = () => { input.mouseAlt = false; frame(); };
+  const A = g.abilities;
+  test('beams', () => { air(); pick('beams'); right(4); const on = A.beamsOn; letGo(); return on && !A.beamsOn; });
+  test('mouse corebeam', () => { air(); pick('corebeam'); right(); const on = !!A.core; letGo(); frame(45); return on; });
+  test('mouse disc', () => { air(); pick('disc'); right(); letGo(); frame(12); const on = !!A.arsenal.flying; frame(100); return on; });
+  test('mouse bow', () => { air(); pick('bow'); right(20); const on = A.arsenal.pose === 'bow'; letGo(); frame(2); return on && A.arsenal.arrows.length > 0; });
+  test('mouse sweep', () => { air(); pick('sweep'); right(); const on = !!A.sweeping; letGo(); frame(60); return on; });
+  test('mouse mace', () => { street(); pick('mace'); right(); const on = A.arsenal.pose === 'mace'; letGo(); frame(40); return on; });
+  test('mouse slam', () => { place(0, foot + 30, 50); pick('slam'); place(0, foot + 30, 50); right(); const on = !!A.slam; letGo(); frame(90); return on && !A.slam; });
+  test('mouse shockring', () => { air(); A.cd.burst = 0; pick('shockring'); right(); letGo(); return A.cd.burst > 0; });
+  test('mouse ward', () => { air(); pick('ward'); right(); letGo(); return A.wardHits > 0; });
+  test('mouse grapple', () => {
+    pick('grapple'); place(wall.x - 40, 14, wall.z, { yaw: -Math.PI / 2 }); A.cd.grapple = 0; frame(3); right();
+    const began = !!A.reel; frame(10); const held = !!A.reel; letGo(); return began && held;
+  });
+  test('mouse carthrow', () => {
+    pick('carthrow'); A.cd.carthrow = 0; street(); frame(2);
+    const c = city.traffic.cars.find((car) => !car.hidden && Math.abs(car.axis === 'x' ? car.s : car.line) < 600);
+    place(c.axis === 'x' ? c.s : c.line, foot, (c.axis === 'x' ? c.line : c.s) + 7, { grounded: true }); right(); letGo();
+    const lifted = A.carrying; pick('ward'); frame(20); right(); letGo(); frame(30); // whatever is picked, it throws
+    return lifted && !A.carrying;
+  });
+  test('E punches', () => { air(); const e = drone(7); input.pressed.add('KeyE'); hold('KeyE'); frame(30); free(); return !e.alive || e.hp < e.maxHp; });
+  test('Q blocks', () => { air(); input.pressed.add('KeyQ'); hold('KeyQ'); frame(20); const hp = P.hp; P.damage(20, P.pos.clone()); free(); return P.hp < hp && P.hp > hp - 10; });
+  test('Q dodges', () => { street(); hold('KeyA'); tap('KeyQ'); return g.melee.move?.kind === 'dodge'; });
+  test('S+Q rolls back', () => { street(); hold('KeyS'); tap('KeyQ'); const k = g.melee.move?.kind; frame(30); return k === 'backroll'; });
+  for (const k in A.cd) A.cd[k] = 0;
   test('corebeam', () => { air(); tap('Digit1'); const began = !!g.abilities.core; frame(45); return began; });
   test('disc', () => { air(); tap('Digit2'); frame(12); const out = !!g.abilities.arsenal.flying; frame(100); return out && !g.abilities.arsenal.flying; }); // thrown at nothing, it comes back
   test('bow', () => { air(); hold('Digit3'); frame(20); const drawn = g.abilities.arsenal.pose === 'bow'; free(); frame(2); return drawn && g.abilities.arsenal.arrows.length > 0; });
@@ -111,9 +140,9 @@ export async function check(rate = 30) {
     place(wall.x - 40, 14, wall.z, { yaw: -Math.PI / 2 }); frame(3); tap('Digit6');
     const began = !!g.abilities.reel; hold('Digit6'); frame(10); return began;
   });
-  test('shockring', () => { air(); tap('KeyQ'); frame(3); return g.abilities.cd.burst > 0; });
+  test('shockring', () => { air(); tap('Power:shockring'); frame(3); return g.abilities.cd.burst > 0; });
   test('mace', () => { street(); frame(2); tap('KeyX'); const began = g.abilities.arsenal.pose === 'mace'; frame(40); return began && !g.abilities.arsenal.swing; });
-  test('slam', () => { place(0, foot + 30, 50); tap('KeyE'); const began = !!g.abilities.slam; frame(90); return began && !g.abilities.slam; });
+  test('slam', () => { place(0, foot + 30, 50); g.abilities.cd.burst = 0; tap('Power:slam'); const began = !!g.abilities.slam; frame(90); return began && !g.abilities.slam; });
   test('carthrow', () => {
     street(); frame(2);
     const c = city.traffic.cars.find((car) => !car.hidden && Math.abs(car.axis === 'x' ? car.s : car.line) < 600);
@@ -146,7 +175,7 @@ export async function sheet() {
     ['free fall', () => { place(RIVER, 140, 52); tap('KeyF'); frame(20); }],
     ['air brake', () => { place(RIVER, 250, 52, { vel: [0, 0, -70] }); hold('KeyW'); frame(2); P.vel.set(0, 0, -70); free(); frame(6); }],
     ['air dash', () => { air(); tap('KeyB'); frame(4); }],
-    ['twin beams', () => { air(); input.mouseAlt = true; frame(8); }],
+    ['twin beams', () => { air(); hold('Power:beams'); frame(8); }],
     ['core beam', () => { air(); tap('Digit1'); frame(14); }],
     ['bow', () => { air(); hold('Digit3'); frame(12); }],
     ['ward', () => { air(); tap('Digit5'); frame(8); }],

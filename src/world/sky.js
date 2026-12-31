@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/util.js';
+import { SKY_LIGHT } from './assets.js';
 
 export const TIME_PRESETS = {
   dusk: {
@@ -343,8 +344,7 @@ export function dayEnvironment(renderer) {
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(geometry, material));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  // as big as the ones made from the photographs: another size would have every shader in the city built again
-  const texture = pmrem.fromScene(scene, 0, 0.1, 100, { size: 512 }).texture;
+  const texture = pmrem.fromScene(scene, 0, 0.1, 100, { size: SKY_LIGHT }).texture;
   pmrem.dispose();
   geometry.dispose();
   material.dispose();

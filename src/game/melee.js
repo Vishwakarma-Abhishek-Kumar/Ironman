@@ -56,7 +56,7 @@ export class Melee {
     this.chain = 0; this.chainT = 0; this.restT = 0;
     this.guarding = false; this.guardW = 0; this.parryT = 0; this.parryCd = 0; this.sweepT = 0;
     this.safe = 0; this.time = 0; this.preSpeed = 0;
-    this.holdJ = this.holdW = this.holdS = false;
+    this.holdJ = this.holdW = this.holdS = this.punchE = this.guardQ = false;
   }
 
   /** True while a move has the suit: the game blanks movement input. */
@@ -80,22 +80,29 @@ export class Melee {
     if (g.tricks?.locked || g.maneuvers?.locked || g.abilities?.locked) { this.move = null; this.guarding = false; return; }
     this.preSpeed = P.speed;
     if (P.powerless) this.move = null;
-    this.holdJ = input.down('KeyJ');
+    // E and Q are the easy keys, J, K and L the old ones. E is only a punch if it was not used on a shop first,
+    // nor to put a car down; Q is a dodge with a direction, and otherwise the guard.
+    const tapE = input.hit('KeyE') && !g.abilities.carrying, tapQ = input.hit('KeyQ');
+    const lean = tapQ && (input.down('KeyA', 'ArrowLeft') !== input.down('KeyD', 'ArrowRight') || (P.grounded && input.down('KeyS', 'ArrowDown')));
+    this.punchE = tapE || (this.punchE && input.down('KeyE'));
+    this.guardQ = (tapQ && !lean) || (this.guardQ && input.down('KeyQ'));
+    const punch = tapE || input.hit('KeyJ');
+    this.holdJ = this.punchE || input.down('KeyJ');
     this.holdW = input.down('KeyW', 'ArrowUp');
     this.holdS = input.down('KeyS', 'ArrowDown');
 
     // guard: punches can be broken off into it, the other moves cannot
-    if (input.hit('KeyK') && (!this.move || this.move.punch)) {
+    if ((input.hit('KeyK') || (tapQ && !lean)) && (!this.move || this.move.punch)) {
       this.move = null; this.chain = 0; this.chainT = 0;
       if (this.parryCd <= 0) this.parryT = PARRY; // hammering K does not hold the window open
       this.parryCd = 0.45;
     }
-    this.guarding = !this.move && (input.down('KeyK') || this.parryT > 0);
+    this.guarding = !this.move && (this.guardQ || input.down('KeyK') || this.parryT > 0);
 
-    if (input.hit('KeyL') && !this.guarding && (!this.move || this.move.punch)) this.evade(input);
+    if ((lean || input.hit('KeyL')) && !this.guarding && (!this.move || this.move.punch)) this.evade(input);
 
-    if (input.hit('KeyJ') && this.move?.punch) this.move.queued = true;
-    if (!this.move && !this.guarding && this.restT <= 0 && (this.holdJ || input.hit('KeyJ'))) this.strike();
+    if (punch && this.move?.punch) this.move.queued = true;
+    if (!this.move && !this.guarding && this.restT <= 0 && (this.holdJ || punch)) this.strike();
 
     const m = this.move;
     if (!m) return;
@@ -107,7 +114,7 @@ export class Melee {
       m.kind = 'uppercut'; m.dmg = HITS.uppercut.dmg;
     } else if (m.kind === 'flip' && !m.fired && (input.hit('Digit2') || input.altPressed)) {
       m.fired = true; m.fireT = m.t;
-      input.pressed.delete('Digit2'); input.altPressed = false; input.mouseAlt = false; // no salvo or beams as well
+      input.pressed.delete('Digit2'); input.altPressed = false; // no salvo as well
       this.followup(m.target);
     } else if (m.kind === 'backroll' && m.t > m.end * 0.45 && input.down('Space')) {
       this.move = null;

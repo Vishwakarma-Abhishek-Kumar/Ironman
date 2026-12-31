@@ -15,7 +15,31 @@ let request = 0; // drops a photo sky that arrives after the settings have chang
 // sky.js. The hemisphere light is warm too, as from lit walls across the street, so shade keeps its colours.
 const FILM = { sun: 0xffd09a, sunI: 7.8, hemiSky: 0xe2d0c4, hemiGround: 0xa07e62, hemiI: 2.45, env: 0.64 };
 
+/** The photographed sky these settings call for; null for clear daytime, which is drawn. */
+const photoOf = (st) => (st.time === 'day' && st.weather === 'clear' ? null : SKY_FILES[st.time] ? st.time : 'dusk');
+
+/**
+ * Puts on the sky and the light the settings ask for. What is there stays until a photographed sky has
+ * arrived, and then all of it changes at once. Only at the very start is there nothing to keep: the drawn sky fills in.
+ */
 export function applyEnvironment(game) {
+  const ticket = ++request, time = photoOf(game.settings);
+  if (!time || !game.dressed) dress(game);
+  if (!time) return;
+  loadHDR(game.renderer, SKY_FILES[time]).then((sky) => {
+    if (ticket !== request) return;
+    dress(game);
+    if (sky) applyPhotoSky(game, sky, time);
+  });
+}
+
+/** Fetches the skies of dusk and night ahead, so that the first change to them is as quick as the next. */
+export async function fetchSkies(game) {
+  for (const time of ['dusk', 'night']) await loadHDR(game.renderer, SKY_FILES[time]);
+}
+
+function dress(game) {
+  game.dressed = true;
   const st = game.settings;
   const p = TIME_PRESETS[st.time] || TIME_PRESETS.dusk;
   game.sky.apply(p);
@@ -52,7 +76,6 @@ export function applyEnvironment(game) {
   game.city.lampMat.color.set(0xffc985).multiplyScalar(p.night > 0.3 ? 2.4 : 0.9);
   game.city.lights.setOn(st.time === 'night');
   game.sky.setVeil(null);
-  const ticket = ++request;
   if (film) {
     dayEnv ||= dayEnvironment(game.renderer);
     game.sky.mesh.visible = true;
@@ -61,10 +84,8 @@ export function applyEnvironment(game) {
     game.onSky?.();
     return;
   }
-  game.sky.mesh.visible = true; // until the photo arrives
+  game.sky.mesh.visible = true; // applyPhotoSky puts the photograph in its place
   game.scene.background = null;
-  const time = SKY_FILES[st.time] ? st.time : 'dusk';
-  loadHDR(game.renderer, SKY_FILES[time]).then((sky) => { if (sky && ticket === request) applyPhotoSky(game, sky, time); });
 }
 
 /** Swaps the procedural sky for the photographed one and matches sun + haze to it. */

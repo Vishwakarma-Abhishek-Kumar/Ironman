@@ -83,6 +83,12 @@ function soften(tex) {
   tex.needsUpdate = true;
 }
 
+/**
+ * How big the light of every sky is made, whatever the size of its picture. It is written into the shader of
+ * every surface: a sky of another size has the whole city's built again, and the page stands still for 15 seconds.
+ */
+export const SKY_LIGHT = 512;
+
 const hdrCache = new Map();
 export function loadHDR(renderer, file) {
   if (!hdrCache.has(file)) {
@@ -90,7 +96,11 @@ export function loadHDR(renderer, file) {
       tex.mapping = THREE.EquirectangularReflectionMapping;
       const sun = findSun(tex);
       const pmrem = new THREE.PMREMGenerator(renderer);
-      const env = pmrem.fromEquirectangular(tex).texture;
+      let env;
+      if (Object.values(SKY_FILES).includes(file)) {
+        const around = new THREE.Scene(); around.background = tex;
+        env = pmrem.fromScene(around, 0, 0.1, 100, { size: SKY_LIGHT }).texture;
+      } else env = pmrem.fromEquirectangular(tex).texture; // the suit's own
       pmrem.dispose();
       if (file === SKY_FILES.dusk) soften(tex); // only what is seen: the light and reflections come from the photo as it was
       const horizon = horizonOf(tex), seen = file === SKY_FILES.dusk || file === SKY_FILES.day;

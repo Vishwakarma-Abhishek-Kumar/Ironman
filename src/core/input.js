@@ -45,6 +45,17 @@ export class Input {
       if (e.button === 0) { this.mouseFire = true; this.fireTap = true; }
       if (e.button === 2) { this.mouseAlt = true; this.altPressed = true; }
     });
+    // Not passive: with Ctrl held, to come down, the wheel would otherwise zoom the page. A mouse sends about 100
+    // for a notch and a touchpad a stream of small amounts, so they are added up.
+    this.scroll = this.scrolled = this.scrollAt = 0;
+    window.addEventListener('wheel', (e) => {
+      if (!this.enabled || this.isTouch) return;
+      e.preventDefault();
+      this.scrolled += e.deltaY * (e.deltaMode ? 33 : 1);
+      if (Math.abs(this.scrolled) < 50 || e.timeStamp - this.scrollAt < 60) return;
+      this.scroll += Math.sign(this.scrolled);
+      this.scrolled = 0; this.scrollAt = e.timeStamp;
+    }, { passive: false });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseFire = false;
       if (e.button === 2) this.mouseAlt = false;
@@ -142,12 +153,12 @@ export class Input {
         if (k === 'down') this.keepBoost(false); // he cannot land while he boosts
         if (k === 'fire' || k === 'beams' || key === 'Digit1') turnBy(e.changedTouches[0]); // the thumb that shoots aims as well
         if (key) { this.keys.add(key); this.pressed.add(key); } // the same as the key on a keyboard
-        if (k === 'beams') { this.mouseAlt = true; this.altPressed = true; }
+        if (k === 'beams') { this.keys.add('Power:beams'); this.altPressed = true; }
         b.classList.add('active');
         if (k === 'missile') this.pressed.add('TouchMissile');
         if (k === 'roll') this.pressed.add('TouchRoll');
       }, { passive: false });
-      const up = (e) => { e.preventDefault(); if (k) this.t[k] = false; if (key) this.keys.delete(key); if (k === 'beams') this.mouseAlt = false; b.classList.remove('active');
+      const up = (e) => { e.preventDefault(); if (k) this.t[k] = false; if (key) this.keys.delete(key); if (k === 'beams') this.keys.delete('Power:beams'); b.classList.remove('active');
         if (k === 'boost') this.keepBoost(e.type === 'touchend' && e.timeStamp - boostAt < 250 && !this.boostOn); // a tap keeps it on, a second one or a hold ends it
       };
       b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
@@ -175,7 +186,9 @@ export class Input {
   get rollRight() { return this.hit('TouchRoll'); }
 
   keepBoost(on) { this.boostOn = on; this.boostButton?.classList.toggle('on', on); }
+  /** Notches of the mouse wheel since last asked: down is more than 0. */
+  takeScroll() { const n = this.scroll; this.scroll = 0; return n; }
   takeLook() { const x = this.lookX, y = this.lookY; this.lookX = 0; this.lookY = 0; return [x, y]; }
   endFrame() { this.pressed.clear(); this.altPressed = false; this.fireTap = false; }
-  reset() { this.keepBoost(false); this.moved = false; this.keys.clear(); this.pressed.clear(); this.lookX = this.lookY = 0; this.mouseFire = this.mouseAlt = this.fireTap = false; Object.keys(this.t).forEach((k) => (this.t[k] = typeof this.t[k] === 'number' ? 0 : false)); }
+  reset() { this.keepBoost(false); this.moved = false; this.keys.clear(); this.pressed.clear(); this.lookX = this.lookY = this.scroll = this.scrolled = 0; this.mouseFire = this.mouseAlt = this.fireTap = false; Object.keys(this.t).forEach((k) => (this.t[k] = typeof this.t[k] === 'number' ? 0 : false)); }
 }

@@ -109,7 +109,9 @@ export class Errands {
     BAG_KEYS.forEach((keys, i) => { if (input.hit(...keys)) this.use(i); });
     // both keys do other things as well: they only count here when there is something to use, or to drive
     const key = this.target?.kind === 'drive' ? 'KeyF' : 'KeyE';
-    if (input.hit(key) && (this.act || (this.target && this.usable()))) { input.pressed.delete(key); this.press(); }
+    // in a fight E is a fist, whatever shop he stands at
+    const fight = key === 'KeyE' && !this.act && this.game.enemies.list.some((e) => e.alive && e.pos.distanceTo(P.pos) < 12);
+    if (!fight && input.hit(key) && (this.act || (this.target && this.usable()))) { input.pressed.delete(key); this.press(); }
   }
 
   press() {

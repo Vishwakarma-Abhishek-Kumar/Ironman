@@ -651,7 +651,11 @@ async function boot() {
     text.textContent = 'FAILED TO START: WEBGL REQUIRED';
     return;
   }
-  warming = game.warmUp().catch((err) => console.error(err)).then(() => { warming = null; });
+  warming = game.warmUp().catch((err) => console.error(err)).then(() => {
+    warming = null;
+    // while the menu is open: in flight it would be felt. A small device is spared the memory until it asks for them
+    if (state === 'menu' && settings.quality !== 'low') game.fetchSkies();
+  });
   hangar.setSuit(currentSuit);
   showHead();
   showKeys();
