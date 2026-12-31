@@ -373,5 +373,15 @@
   <div id="toast"></div>
 </div>
 <script type="module" src="/src/main.js"></script>
+<!-- Cloudflare Web Analytics: counts visits, on the published site only, once the page has loaded -->
+<script>
+  if (location.protocol === 'https:') addEventListener('load', () => {
+    const s = document.createElement('script');
+    s.type = 'module';
+    s.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+    s.dataset.cfBeacon = '{"token": "e865bcdc05ce445f929b39c79ef1f378"}';
+    document.body.append(s);
+  });
+</script>
 </body>
 </html>
