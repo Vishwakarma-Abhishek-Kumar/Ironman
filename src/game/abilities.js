@@ -19,11 +19,11 @@ const _c = new THREE.Color();
 
 // [energy, seconds before it can be used again]; shock ring and dive slam share `burst`
 const COST = {
-  corebeam: [18, 8], salvo: [14, 5], sweep: [24, 10], ward: [20, 9], grapple: [5, 0.5],
+  corebeam: [18, 8], salvo: [14, 5], sweep: [24, 10], ward: [20, 9], grapple: [0, 0.5],
   disc: [12, 3], bow: [10, 1.6], mace: [18, 6], // Vikrant's, in place of salvo, jets and fracture
   shockring: [22, 3.6], slam: [24, 3.6], fracture: [16, 6], carthrow: [14, 6],
 };
-const BEAM_DRAIN = 9, JET_DRAIN = 12, REEL_DRAIN = 2.5; // energy a second
+const BEAM_DRAIN = 9, JET_DRAIN = 12; // energy a second
 const TICK = 0.12; // how often a held beam or flame does its harm
 const REACH = 155; // grapple line
 const SALVO = 6;
@@ -121,7 +121,7 @@ export class Abilities {
     const G = this.game, P = G.player;
     for (const k in this.cd) this.cd[k] -= dt;
     this.recoverT -= dt; this.strikeT -= dt; this.burstT -= dt; this.throwT -= dt;
-    this.gunT = input.fire && !this.carrying && P.energy >= 0.5 ? GUN_HOLD : this.gunT - dt;
+    this.gunT = input.fire && !this.carrying ? GUN_HOLD : this.gunT - dt;
     P.gunUp = this.gunT > 0 && !G.melee?.move;
     if (!P.alive || P.powerless || G.freezePlayer) { this.cancel(); return; }
 
@@ -153,8 +153,8 @@ export class Abilities {
     if (jets && !this.jetsOn) G.audio.missile();
     if (beams && !this.beamsOn) G.audio.zap();
     this.jetsOn = jets; this.beamsOn = beams;
-    if (jets) P.energy = Math.max(0, P.energy - JET_DRAIN * dt);
-    if (beams) P.energy = Math.max(0, P.energy - BEAM_DRAIN * dt);
+    if (jets) P.energy = Math.max(0, P.energy - JET_DRAIN * P.thrift * dt);
+    if (beams) P.energy = Math.max(0, P.energy - BEAM_DRAIN * P.thrift * dt);
   }
 
   // ------------------------------------------------------------
@@ -198,10 +198,10 @@ export class Abilities {
     if (this.carrying) this.drop();
   }
 
-  costOf(move) { return COST[move][0]; }
+  costOf(move) { return COST[move][0] * this.game.player.thrift; }
 
   spend(move) {
-    const P = this.game.player, [energy, cool] = COST[move];
+    const P = this.game.player, energy = this.costOf(move), cool = COST[move][1];
     const slot = move === 'shockring' || move === 'slam' ? 'burst' : move;
     if (this.cd[slot] > 0) return false;
     if (P.energy < energy) { this.game.flashSub('LOW POWER'); return false; }
@@ -502,8 +502,7 @@ export class Abilities {
   stepReel(dt, input) {
     const P = this.game.player, r = this.reel;
     r.t += dt;
-    if (!input.down('Digit6') || P.energy <= 0.2) { this.reel = null; this.cd.grapple = COST.grapple[1]; return; } // let go and coast
-    P.energy = Math.max(0, P.energy - REEL_DRAIN * dt);
+    if (!input.down('Digit6')) { this.reel = null; this.cd.grapple = COST.grapple[1]; return; } // let go and coast
     P.grounded = false;
     _a.subVectors(r.stop, P.pos);
     const d = _a.length();

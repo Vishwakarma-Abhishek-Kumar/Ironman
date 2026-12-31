@@ -92,7 +92,7 @@ export class Hud {
     }
 
     const power = P.netted ? '' : P.powerless ? (P.overWater ? 'NO POWER · DRIFTING ASHORE' : 'NO POWER · EMERGENCY LANDING')
-      : P.energy <= 0 ? 'NO POWER TO BOOST · COLLECT THE BLUE CELLS'
+      : P.energy <= 0 ? 'NO POWER FOR WEAPONS · COLLECT THE BLUE CELLS'
       : P.energy < S.maxEnergy * 0.25 ? 'LOW POWER · COLLECT THE BLUE CELLS' : '';
     if (this.cache.pw !== power) {
       this.cache.pw = power;

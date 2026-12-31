@@ -323,8 +323,7 @@ export class Game {
     }
     for (const move of this.moves) move.after(dt);
     this.net.after(dt);
-    // a tapped BOOST ends with his power, or it would eat every cell he picks up
-    if (this.input.boostOn && (P.energy <= 0 || !P.alive || D.active || P.netted)) this.input.keepBoost(false);
+    if (this.input.boostOn && (!P.alive || D.active || P.netted)) this.input.keepBoost(false);
   }
 
   update(rawDt) {
@@ -510,10 +509,9 @@ export class Game {
     // a shot asked for is held the few frames it takes the arm to come up, so that a tap still fires
     if (inp.fire) this.pending = true;
     else if (this.abilities.gunT <= 0) this.pending = false;
-    if (this.pending && this.abilities.armed && this.fireCd <= 0 && P.energy >= 0.5 && !this.abilities.carrying) {
+    if (this.pending && this.abilities.armed && this.fireCd <= 0 && !this.abilities.carrying) {
       this.pending = false;
       this.fireCd = P.stats.fireRate;
-      P.energy = Math.max(0, P.energy - 0.4);
       this.abilities.kick = 1;
       const origin = P.model.palms[1].getWorldPosition(new THREE.Vector3()); // the right palm, every time
       const dir = aim.point.clone().sub(origin).normalize();
@@ -526,7 +524,7 @@ export class Game {
     }
     if (inp.missile && this.missileCd <= 0 && P.energy >= 6) {
       this.missileCd = 2.4;
-      P.energy -= 6;
+      P.energy -= 6 * P.thrift;
       // out of the shoulder, alternating sides, with a small hop before it settles on its course
       const k = P.def.build.scale;
       this.missileSide = -(this.missileSide || -1);

@@ -5,8 +5,6 @@ import { clamp, damp, angleDiff } from '../core/util.js';
 import { CEILING } from '../world/city.js';
 import { blobShadow } from '../world/people.js';
 
-// power used per second with Shift held: in the air, and on foot
-const BOOST_DRAIN = 9.8, SPRINT_DRAIN = 4.9;
 const HOVER_Y = -0.35; // where the soles ride over water, which lies at -1.2
 const SPRAY = new THREE.Vector3();
 const JUMP = 10.5, GRAVITY = 22; // two and a half metres up
@@ -150,16 +148,12 @@ export class Player {
     const sc = this.def.build.scale;
     const foot = 0.98 * sc;
 
-    // Power: only boosting and sprinting use it up, besides the weapons, and only what is collected puts it back.
-    // At zero he still walks and flies, but no faster.
+    // Power: only the special weapons use it up (abilities.js), and only what is collected puts it back.
     this.boostLock -= dt;
     if (this.grounded) this.powerless = false;
     else if (this.netted) this.powerless = true; // a net brings him down
-    this.boosting = input.boost && this.energy > 0 && !this.grounded && !this.leap && !this.powerless && this.boostLock <= 0;
-    const run = input.boost && this.energy > 0;
-    const sprinting = run && (this.grounded || this.leap) && Math.hypot(F, St) > 0.05;
-    const thrift = this.perk?.kind === 'thrift' ? 0.65 : 1;
-    this.energy = Math.max(0, this.energy - (this.boosting ? BOOST_DRAIN : sprinting ? SPRINT_DRAIN : 0) * thrift * dt);
+    this.boosting = input.boost && !this.grounded && !this.leap && !this.powerless && this.boostLock <= 0;
+    const run = input.boost;
 
     this.rollCd -= dt;
     if (this.rollT > 0) this.rollT -= dt;
@@ -401,11 +395,14 @@ export class Player {
     this.aloft = 0;
   }
 
+  /** What the special weapons draw, as a share of their full cost. */
+  get thrift() { return this.perk?.kind === 'thrift' ? 0.65 : 1; }
+
   /** A barrel roll, -1 to the left or 1 to the right. False if it cannot start. */
   startRoll(dir) {
-    if (!this.alive || this.grounded || this.powerless || this.rollCd > 0 || this.energy < 6) return false;
+    if (!this.alive || this.grounded || this.powerless || this.rollCd > 0) return false;
     this.rollDir = dir;
-    this.rollT = 0.55; this.rollCd = 0.9; this.energy -= 6;
+    this.rollT = 0.55; this.rollCd = 0.9;
     this.vel.x += Math.cos(this.yaw) * dir * 38;
     this.vel.z -= Math.sin(this.yaw) * dir * 38;
     this.audio.roll();

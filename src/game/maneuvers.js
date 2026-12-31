@@ -69,7 +69,7 @@ export class Maneuvers {
     this.held = moving;
     const yawRate = this.lastYaw === null || dt <= 0 ? 0 : angleDiff(this.lastYaw, P.yaw) / dt;
     this.lastYaw = P.yaw;
-    this.y0 = P.pos.y; this.e0 = P.energy;
+    this.y0 = P.pos.y;
     if (!P.alive || g.freezePlayer) { this.cancel(); return; }
 
     if (input.hit('KeyG')) { this.toPier(); return; }
@@ -119,7 +119,7 @@ export class Maneuvers {
     const P = this.game.player;
     // roofs only: on the ground of a hill, W + Shift is an ordinary run
     const feet = P.pos.y - footOf(P), roof = feet > LAUNCH_ROOF && feet > this.game.city.hillAt(P.pos.x, P.pos.z) + 2;
-    const ready = P.grounded && !this.kneel && roof && forward > 0.5 && boost && P.energy > 0;
+    const ready = P.grounded && !this.kneel && roof && forward > 0.5 && boost;
     if (!ready) { this.charge = 0; return; }
     if (!this.charge) this.game.audio.charge(LAUNCH_HOLD);
     this.charge += dt;
@@ -215,10 +215,9 @@ export class Maneuvers {
 
   startDash() {
     const g = this.game, P = g.player;
-    if (this.off || this.kneel || this.busy || P.grounded || P.powerless || g.dashCd > 0 || P.energy < 5) return;
+    if (this.off || this.kneel || this.busy || P.grounded || P.powerless || g.dashCd > 0) return;
     this.cancel();
     g.dashCd = DASH_CD;
-    P.energy -= 5;
     const dir = P.lookDir(new THREE.Vector3());
     // skimming the ground, a dash stays level instead of diving into it
     if (dir.y < 0 && P.pos.y - footOf(P) - g.city.heightAt(P.pos.x, P.pos.z, P.pos.y) < 3) dir.setY(0).normalize();
@@ -251,10 +250,9 @@ export class Maneuvers {
 
   startClimb() {
     const g = this.game, P = g.player;
-    if (this.climb || this.busy || P.powerless || P.energy < 6 || P.pos.y > CLOUD_TOP - 20) return;
+    if (this.climb || this.busy || P.powerless || P.pos.y > CLOUD_TOP - 20) return;
     if (!this.openSky()) { g.flashSub?.('NO ROOM OVERHEAD'); return; }
     this.cancel();
-    P.energy -= 6;
     P.grounded = false;
     this.climb = { v: 40 };
     P.shake = Math.min(1.5, P.shake + 0.6);
@@ -326,7 +324,6 @@ export class Maneuvers {
     const wet = g.city.waterAt(P.pos.x, P.pos.z, this.y0 - foot);
     const floor = wet ? WATER_Y : g.city.heightAt(P.pos.x, P.pos.z, this.y0);
     const y = this.y0 + this.fallV * dt;
-    P.energy = Math.max(P.energy, this.e0); // jets that are off draw nothing
     if (y > floor + foot && !(P.grounded && !wet)) {
       P.pos.y = Math.min(y, CEILING);
       P.vel.y = this.fallV;
