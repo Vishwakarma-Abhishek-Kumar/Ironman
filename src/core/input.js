@@ -18,6 +18,7 @@ export class Input {
     this.enabled = false;
     this.isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches;
     this.t = { mx: 0, my: 0, up: false, down: false, boost: false, fire: false, missile: false, roll: false, steer: 0, gas: false, brake: false, hand: false, horn: false };
+    this.boostOn = false; // the BOOST button was tapped, and goes on by itself
     this.onLockChange = null;
 
     window.addEventListener('keydown', (e) => {
@@ -114,17 +115,21 @@ export class Input {
     window.addEventListener('touchmove', (e) => {
       for (const t of e.changedTouches) {
         if (t.identifier === stickId) move(t);
-        if (t.identifier === lookId) { this.lookX += (t.clientX - lx) * 1.6; this.lookY += (t.clientY - ly) * 1.6; lx = t.clientX; ly = t.clientY; }
+        const from = looks.get(t.identifier);
+        if (from) { this.lookX += (t.clientX - from.x) * 1.6; this.lookY += (t.clientY - from.y) * 1.6; turnBy(t); }
       }
     }, { passive: false });
-    window.addEventListener('touchend', (e) => { for (const t of e.changedTouches) { if (t.identifier === stickId) end(); if (t.identifier === lookId) lookId = null; } });
-    window.addEventListener('touchcancel', () => { end(); lookId = null; });
+    window.addEventListener('touchend', (e) => { for (const t of e.changedTouches) { if (t.identifier === stickId) end(); looks.delete(t.identifier); } });
+    window.addEventListener('touchcancel', () => { end(); looks.clear(); });
 
-    let lookId = null, lx = 0, ly = 0;
+    const looks = new Map(); // the fingers that turn the view, and where each was last
+    const turnBy = (t) => looks.set(t.identifier, { x: t.clientX, y: t.clientY });
     look.addEventListener('touchstart', (e) => {
-      const t = e.changedTouches[0]; lookId = t.identifier; lx = t.clientX; ly = t.clientY; e.preventDefault();
+      turnBy(e.changedTouches[0]); e.preventDefault();
     }, { passive: false });
 
+    this.boostButton = root.querySelector('.tb.boost');
+    let boostAt = 0;
     const tray = root.querySelector('#powerTray'), opener = root.querySelector('#btnPowers');
     opener.addEventListener('click', () => { tray.hidden = !tray.hidden; opener.ariaExpanded = !tray.hidden; opener.classList.toggle('on', !tray.hidden); });
     root.querySelectorAll('.tb').forEach((b) => {
@@ -133,13 +138,18 @@ export class Input {
       b.addEventListener('touchstart', (e) => {
         e.preventDefault(); e.stopPropagation();
         if (k) this.t[k] = true;
+        if (k === 'boost') boostAt = e.timeStamp;
+        if (k === 'down') this.keepBoost(false); // he cannot land while he boosts
+        if (k === 'fire' || k === 'beams' || key === 'Digit1') turnBy(e.changedTouches[0]); // the thumb that shoots aims as well
         if (key) { this.keys.add(key); this.pressed.add(key); } // the same as the key on a keyboard
         if (k === 'beams') { this.mouseAlt = true; this.altPressed = true; }
         b.classList.add('active');
         if (k === 'missile') this.pressed.add('TouchMissile');
         if (k === 'roll') this.pressed.add('TouchRoll');
       }, { passive: false });
-      const up = (e) => { e.preventDefault(); if (k) this.t[k] = false; if (key) this.keys.delete(key); if (k === 'beams') this.mouseAlt = false; b.classList.remove('active'); };
+      const up = (e) => { e.preventDefault(); if (k) this.t[k] = false; if (key) this.keys.delete(key); if (k === 'beams') this.mouseAlt = false; b.classList.remove('active');
+        if (k === 'boost') this.keepBoost(e.type === 'touchend' && e.timeStamp - boostAt < 250 && !this.boostOn); // a tap keeps it on, a second one or a hold ends it
+      };
       b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
     });
   }
@@ -151,7 +161,7 @@ export class Input {
   get strafe() { return (this.down('KeyD', 'ArrowRight') ? 1 : 0) - (this.down('KeyA', 'ArrowLeft') ? 1 : 0) + this.t.mx; }
   get vertical() { return (this.down('Space') || this.t.up ? 1 : 0) - (this.down('KeyC', 'ControlLeft', 'ControlRight') || this.t.down ? 1 : 0); }
   get jump() { return this.hit('Space'); }
-  get boost() { return this.down('ShiftLeft', 'ShiftRight') || this.t.boost; }
+  get boost() { return this.down('ShiftLeft', 'ShiftRight') || this.t.boost || this.boostOn; }
   get fire() { return this.mouseFire || this.fireTap || this.t.fire; }
   /** How hard a free cursor resting at the window's edge turns the view, -1 to 1 each way: [across, down]. */
   get edgeTurn() {
@@ -164,7 +174,8 @@ export class Input {
   get rollLeft() { return false; }
   get rollRight() { return this.hit('TouchRoll'); }
 
+  keepBoost(on) { this.boostOn = on; this.boostButton?.classList.toggle('on', on); }
   takeLook() { const x = this.lookX, y = this.lookY; this.lookX = 0; this.lookY = 0; return [x, y]; }
   endFrame() { this.pressed.clear(); this.altPressed = false; this.fireTap = false; }
-  reset() { this.moved = false; this.keys.clear(); this.pressed.clear(); this.lookX = this.lookY = 0; this.mouseFire = this.mouseAlt = this.fireTap = false; Object.keys(this.t).forEach((k) => (this.t[k] = typeof this.t[k] === 'number' ? 0 : false)); }
+  reset() { this.keepBoost(false); this.moved = false; this.keys.clear(); this.pressed.clear(); this.lookX = this.lookY = 0; this.mouseFire = this.mouseAlt = this.fireTap = false; Object.keys(this.t).forEach((k) => (this.t[k] = typeof this.t[k] === 'number' ? 0 : false)); }
 }

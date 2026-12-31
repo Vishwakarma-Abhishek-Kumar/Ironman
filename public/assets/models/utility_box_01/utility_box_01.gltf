@@ -67,19 +67,19 @@
   ],
   "images": [
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "utility_box_01_nor_gl",
-      "uri": "textures/utility_box_01_nor_gl_1k.jpg"
+      "uri": "textures/utility_box_01_nor_gl_512.webp"
     },
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "utility_box_01_diff",
-      "uri": "textures/utility_box_01_diff_1k.jpg"
+      "uri": "textures/utility_box_01_diff_1k.webp"
     },
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "utility_box_01_metal-utility_box_01_rough",
-      "uri": "textures/utility_box_01_arm_1k.jpg"
+      "uri": "textures/utility_box_01_arm_512.webp"
     }
   ],
   "accessors": [

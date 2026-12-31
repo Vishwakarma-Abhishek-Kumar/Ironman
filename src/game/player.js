@@ -3,6 +3,7 @@ import { buildSuit } from '../suits/model.js';
 import { deriveStats } from '../suits/suits.js';
 import { clamp, damp, angleDiff } from '../core/util.js';
 import { CEILING } from '../world/city.js';
+import { blobShadow } from '../world/people.js';
 
 // power used per second with Shift held: in the air, and on foot
 const BOOST_DRAIN = 9.8, SPRINT_DRAIN = 4.9;
@@ -36,6 +37,9 @@ export class Player {
     this.perk = null; // { kind, t } from something bought on foot
     this.studio = null; // the Hangar's reflections, which the armour wears in play too
     this.gloss = 0.9;
+    this.shade = new THREE.Mesh(...blobShadow()); // under his feet, where the sun's shadow is too coarse to join on to them
+    this.shade.scale.setScalar(1.25);
+    scene.add(this.shade);
   }
 
   setHead(wears) { this.head = wears; this.model?.setHead(wears); }
@@ -65,7 +69,7 @@ export class Player {
     this.rollT = 0; this.rollDir = 1; this.rollCd = 0;
     this.perk = null; this.netted = this.leap = false;
     this.lastHit = -10; this.powerless = false; this.boostLock = 0; this.boosting = false; this.thrust = 0; this.gunUp = false;
-    this.hurt = 0; this.shake = 0; this.time = 0;
+    this.hurt = 0; this.shake = 0; this.time = 0; this.aloft = 0; this.fell = 0; // how hard he last came down, to 1
     this.distance = 0; this.topSpeed = 0;
     this.bodyYaw = yaw; this.walkPhase = 0; this.stride = 0; this.running = false;
     const fy = 0.98 * this.def.build.scale;
@@ -114,6 +118,7 @@ export class Player {
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.groundAmt = damp(this.groundAmt, 1, 7, dt);
     this.syncModel(dt);
+    this.shade.visible = false; // the vehicle has its own
   }
 
   update(dt, input, city, settings) {
@@ -358,12 +363,16 @@ export class Player {
   }
 
   syncModel(dt, F = 0, St = 0) {
+    if (dt > 0) this.touchDown(dt);
     const m = this.model;
     m.root.position.copy(this.pos);
     m.root.rotation.y = this.bodyYaw + Math.PI;
     const yawRate = dt > 0 ? angleDiff(this.prevYaw ?? this.yaw, this.yaw) / dt : 0;
     this.prevYaw = this.yaw;
     const g = this.groundAmt;
+    this.shade.visible = this.grounded && m.root.visible;
+    this.shade.position.set(this.pos.x, this.pos.y - 0.98 * this.def.build.scale + 0.03, this.pos.z);
+    this.shade.material.opacity = 0.55 * g;
     const hoverLean = F * 0.18 * (1 - g);
     const flyPitch = Math.PI / 2 - 0.1 - this.pitch * 0.95;
     const targetPitch = hoverLean * (1 - this.fly) + clamp(flyPitch, 0.1, 2.9) * this.fly + (this.running ? 0.12 : 0.02) * g * this.stride;
@@ -375,7 +384,21 @@ export class Player {
     if (this.rollT > 0) spin = this.rollDir * (1 - this.rollT / 0.55) * Math.PI * 2;
     m.bank.rotation.z = this.bankAngle + spin;
     m.setFlamesVisible(this.alive && g < 0.5 && !this.leap);
-    m.animate(this.time, dt, this.fly, this.alive ? this.thrust : 0, this.boosting ? 1 : 0, St, { ground: g, phase: this.walkPhase, stride: this.stride, run: this.running });
+    m.animate(this.time, dt, this.fly, this.alive ? this.thrust : 0, this.boosting ? 1 : 0, St, { ground: g, phase: this.walkPhase, stride: this.stride, run: this.running, fell: this.fell });
+  }
+
+  /** Dust and a thud under his boots when he has been off the ground for a while. */
+  touchDown(dt) {
+    if (!this.grounded || !this.alive) { this.aloft += dt; this.fell = clamp(-this.vel.y / 18, 0.15, 1); return; }
+    if (this.aloft > 0.35) {
+      const force = this.fell, y = this.pos.y - 0.98 * this.def.build.scale + 0.2;
+      this.audio.land(force);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * 6.283, v = 2.5 + 4 * force;
+        this.fx.smoke.puff(SPRAY.set(this.pos.x + Math.cos(a) * 0.4, y, this.pos.z + Math.sin(a) * 0.4), Math.cos(a) * v, 0.6, Math.sin(a) * v, 0.45, 0.6 + Math.random() * 0.4, 0.3, 1 + force, 0.4 * force + 0.1, 0.3);
+      }
+    }
+    this.aloft = 0;
   }
 
   /** A barrel roll, -1 to the left or 1 to the right. False if it cannot start. */

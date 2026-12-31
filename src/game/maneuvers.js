@@ -19,6 +19,7 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _q = { x: 0, y: 0, z: 0 };
+const RING = new THREE.Color(0.5, 0.75, 1.1); // the air giving way
 
 const footOf = (P) => 0.98 * P.def.build.scale;
 /** Moves joint.rotation[axis] towards `to` by the weight w. */
@@ -120,6 +121,7 @@ export class Maneuvers {
     const feet = P.pos.y - footOf(P), roof = feet > LAUNCH_ROOF && feet > this.game.city.hillAt(P.pos.x, P.pos.z) + 2;
     const ready = P.grounded && !this.kneel && roof && forward > 0.5 && boost && P.energy > 0;
     if (!ready) { this.charge = 0; return; }
+    if (!this.charge) this.game.audio.charge(LAUNCH_HOLD);
     this.charge += dt;
     P.shake = Math.max(P.shake, 0.2 * Math.min(1, this.charge / LAUNCH_HOLD));
     if (this.charge < LAUNCH_HOLD - 1e-6) return;
@@ -132,6 +134,7 @@ export class Maneuvers {
     P.vel.copy(_d).multiplyScalar(Math.max(60, P.stats.maxSpeed));
     P.shake = Math.min(1.5, P.shake + 0.9);
     this.dust(P.pos.y - footOf(P), 26, 9);
+    this.ring(P.pos.y - footOf(P), 9);
     this.sparks(30);
     this.game.audio.boom(0.7);
     this.game.audio.missile();
@@ -224,6 +227,7 @@ export class Maneuvers {
     this.noBrake = DASH_TIME + 0.4;
     P.shake = Math.min(1.5, P.shake + 0.35);
     this.sparks(24);
+    g.fx.ring(P.pos, 6, RING, 0.4, dir, P.vel);
     g.audio.roll();
   }
 
@@ -255,6 +259,7 @@ export class Maneuvers {
     this.climb = { v: 40 };
     P.shake = Math.min(1.5, P.shake + 0.6);
     this.dust(P.pos.y - footOf(P), 18, 7);
+    this.ring(P.pos.y - footOf(P), 11);
     g.audio.missile();
   }
 
@@ -376,6 +381,8 @@ export class Maneuvers {
     P.shake = Math.min(1.5, P.shake + 1.1);
     this.w.kneel = 0.7; // hit the pose at once
     this.dust(floor, 36, 11);
+    this.ring(floor, 12);
+    g.fx.rubble(_p.set(P.pos.x, floor, P.pos.z), 16, 11, 0.45);
     g.audio.crash();
     g.audio.boom(0.5);
   }
@@ -504,6 +511,12 @@ export class Maneuvers {
     const P = this.game.player;
     _p.set(P.pos.x, P.pos.y - footOf(P) * 0.8, P.pos.z);
     this.game.fx.sparks(_p, _c.set(P.def.colors.glow).multiplyScalar(2.5), n);
+  }
+
+  /** The air pushed out of the way, as a ring at height y. */
+  ring(y, size) {
+    const P = this.game.player;
+    this.game.fx.ring(_p.set(P.pos.x, y + 0.25, P.pos.z), size, RING, 0.5);
   }
 
   /** A ring of puffs thrown outwards at height y: dust, spray or cloud. */

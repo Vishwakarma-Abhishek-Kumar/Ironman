@@ -2,20 +2,12 @@ import * as THREE from 'three';
 import { glowColor, lerp } from '../core/util.js';
 import { loadHero } from './hero.js';
 import { humanGait } from './gait.js';
+import { plume, flameMaterial } from './jet.js';
+import { finishArmour } from './armour.js';
 
 // The joint groups below are the skeleton that walking, flying and firing drive; hero.js ties the body to them.
 
-function flameGeo(r, len) {
-  const g = new THREE.ConeGeometry(r, len, 16, 5, true);
-  g.rotateX(Math.PI);
-  g.translate(0, -len / 2, 0);
-  // bright at the nozzle and gone by the tip: under additive blending black is clear
-  const p = g.attributes.position, shade = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) shade.fill((1 - THREE.MathUtils.clamp(-p.getY(i) / len, 0, 1)) ** 1.6, i * 3, i * 3 + 3);
-  g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
-  return g;
-}
-const handFlame = flameGeo(0.03, 0.34), handCore = flameGeo(0.012, 0.18), bootFlame = flameGeo(0.05, 0.6), bootCore = flameGeo(0.02, 0.32);
+const handFlame = plume(0.04, 0.36), handCore = plume(0.018, 0.22), bootFlame = plume(0.066, 0.62), bootCore = plume(0.03, 0.38);
 
 const SIDES = [[1, 'L'], [-1, 'R']];
 
@@ -30,8 +22,8 @@ const standInMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: 
 export function buildSuit(def) {
   const glow = def.colors.glow;
   const mats = {
-    flame: new THREE.MeshBasicMaterial({ color: glowColor(glow, 1.6), vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    flameCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.6), vertexColors: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
+    flame: flameMaterial(glowColor(glow, 1.15), false),
+    flameCore: flameMaterial(glowColor(glow, 1.3), true),
   };
   const group = (parent) => { const g = new THREE.Group(); parent.add(g); return g; };
 
@@ -63,7 +55,7 @@ export function buildSuit(def) {
     legs.push({ side, n, hip, knee, ankle, boot });
   }
 
-  let hero = null, human = null, wears = 'bare', dead = false;
+  let hero = null, human = null, shine = null, wears = 'bare', dead = false;
   const soles = []; // points under the feet that must stay above the floor
   const point = new THREE.Vector3(), inRoot = new THREE.Matrix4();
   function standOnSoles(ground) {
@@ -108,12 +100,13 @@ export function buildSuit(def) {
       soles.push([l.ankle, feet['foot' + l.n].filter((_, i) => i % 6 === 0)]);
       l.boot.position.y = -hero.at['foot' + l.n].y;
     }
+    shine = finishArmour(hero.armour());
     hero.head(wears, true);
     for (const n of ['L', 'R']) hero.curl(n, 0.95);
   }
 
   const api = {
-    root, bank, body, palms, mats, def, fly: 0,
+    root, bank, body, palms, mats, def, fly: 0, charge: 0,
     joints: { arms, legs, torso, head, hips }, // for moves that pose the suit, after animate()
     ready: loadHero(def.hero).then((loaded) => { if (dead) loaded.dispose(); else attachHero(loaded); })
       .catch((err) => console.error('Armour failed to load', def.id, err)),
@@ -167,14 +160,18 @@ export function buildSuit(def) {
         l.ankle.rotation.y = s * 0.1 * g; // toes turned out a little, as people stand
       }
       hero?.tick(dt);
-      if (hero) (human ||= humanGait({ arms, legs, torso, head, hips }, body))(t, dt, { g, st, ph, running: run, fly, strafe });
+      if (hero) (human ||= humanGait({ arms, legs, torso, head, hips }, body))(t, dt, { g, st, ph, running: run, fly, strafe, fell: walk?.fell ?? 0 });
       standOnSoles(g);
       for (const f of flames) {
         const flick = 0.85 + Math.random() * 0.3;
-        const len = f.kind === 'hand' ? (0.3 + thrust * 0.6) * (1 - fly * 0.4) + boost * 0.6 : 0.4 + thrust * 1.1 + boost * 1.8;
+        const len = f.kind === 'hand' ? (0.3 + thrust * 0.6) * (1 - fly * 0.4) + boost * 0.6 : 0.6 + thrust * 1 + boost * 1.7;
         f.mesh.scale.set(1 + boost * 0.3, Math.max(0.05, len * flick), 1 + boost * 0.3);
       }
-      mats.flame.opacity = 0.45 + thrust * 0.25 + boost * 0.2;
+      for (const m of [mats.flame, mats.flameCore]) { m.uniforms.uTime.value = t; m.uniforms.uPower.value = 0.95 + thrust * 0.25 + boost * 0.3; }
+      if (shine) {
+        const d = shine.uPower, to = Math.max(api.charge, boost * 0.6, thrust * 0.2);
+        shine.uBeat.value = t; d.value += (to - d.value) * (1 - Math.exp(-(to > d.value ? 14 : 3) * dt)); // quick to flare, slow to fade
+      }
     },
     /** Fewer triangles, where that does not show: asked for in every frame, with whether it may. */
     light(on) { hero?.light(on); },

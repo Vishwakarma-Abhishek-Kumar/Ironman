@@ -10,7 +10,7 @@ import numpy as np
 from mathutils import Vector, Matrix, kdtree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cowl, face, hair as locks, helmet, plates, upper
+import cowl, ears, face, hair as locks, helmet, hood as cloak, plates, upper
 
 SRC, OUT = sys.argv[sys.argv.index('--') + 1:][:2]
 import time; began = time.time(); lap = lambda what: print('LAP', what, round(time.time() - began, 1))
@@ -257,7 +257,7 @@ dull = step(.20 - skinP.mean(2), 0, .08); skin = material('skin', picture('skin'
 hood = material('hood', None, tint=(.030, .029, .032), rough=.9, sided=True)
 strands = pixels('Hair_Depth', (945, 1024)); a = np.clip(strands[..., 3:] * 1.5, 0, 1); tone = .03 + .05 * strands[..., :1]
 lash = material('lash', picture('lash', np.concatenate([tone * [1, .84, .72], a], 2)[::2, ::2]), rough=.5, clip=True, sided=True)
-iris, wet = face.eye(); eye = material('eye', picture('eye', iris), surface=picture('eye_s', np.stack([np.ones_like(wet), np.full_like(wet, .4), wet], 2), True))
+iris, wet, dull = face.eye(); eye = material('eye', picture('eye', iris), surface=picture('eye_s', np.stack([np.ones_like(wet), dull, wet], 2), True))
 
 lap('pictures')
 c, h, m, k, g = plates.sheet()
@@ -290,7 +290,8 @@ def raised(o):
         d = nrm[same].mean(0); co[same] += d / max(np.linalg.norm(d), 1e-6) * (up[same].mean() * far[same].mean())
     seen[o.name] = co, w
 raised(O['Body.003'])
-made.append(weld(make('skin', [(body, None)], skin, keep=lambda c: c[:, 2] > 1.47)))
+asWas = read(body); seen[body.name] = ears.gone(asWas[0]), asWas[1]  # all else is still measured on the head with its first ears
+made.append(weld(make('skin', [(body, None)], skin, keep=lambda c: c[:, 2] > 1.47))); seen[body.name] = asWas
 
 
 def onhead(co, w): out = np.zeros_like(w); out[:, COL['head']] = 1; return out
@@ -326,13 +327,13 @@ def drape(co, _):
     w = np.zeros((len(co), len(NAMES)))
     for i, v in enumerate(co):
         for _, k, d in tree.find_n(v, 24): w[i] += bodyW[k] / (d + .02)
-    w /= w.sum(1, keepdims=True)
-    for n in 'LR': w[:, COL['chest']] += w[:, COL['upperArm' + n]] * .55; w[:, COL['upperArm' + n]] *= .45
-    up = step(co[:, 2], 1.50, 1.60); w[:, COL['chest']] += w[:, COL['head']] * (1 - up); w[:, COL['head']] *= up
-    return w
+    return cloak.weigh(w / w.sum(1, keepdims=True), co[:, 2], COL)
 big = O['Apricot Pullover Hoodie']; hoodCo, _ = read(big); hoodFaces = [list(p.vertices) for p in big.data.polygons]
-me = D.meshes.new('cut'); me.from_pydata(hoodCo.tolist(), [], hoodFaces); me.uv_layers.new(name='UVMap'); cut = D.objects.new('cut', me); new.objects.link(cut); thin(weld(cut), .16)
-made.append(make('hood', [(cut, None)], hood, weigh=drape)); D.objects.remove(cut)
+def cloth_(name, faces, work):
+    me = D.meshes.new('cut'); me.from_pydata(hoodCo.tolist(), [], faces); me.uv_layers.new(name='UVMap'); cut = D.objects.new(name + 'Cut', me); new.objects.link(cut); work(weld(cut))
+    o = make(name, [(cut, None)], hood, weigh=drape, place=lambda _, co: np.full((len(co), 2), float(name == 'scarf'))); D.objects.remove(cut); return o  # the game tells them apart by this
+upperCloth, scarf = cloak.split(hoodCo, hoodFaces)
+upperCloth, scarf = cloth_('hood', upperCloth, lambda o: thin(o, .16)), cloth_('scarf', scarf, lambda o: thin(cloak.hem(o), .4))
 
 # legs, belt and boots, wrapped round the body
 def part(name, pieces, weigh, look=None):
@@ -343,6 +344,8 @@ def part(name, pieces, weigh, look=None):
     o = make(name, [(D.objects.new(name + '0', me), None)], look or steel, weigh=weigh)
     b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-5); b.to_mesh(o.data); b.free(); made.append(o)
 import bmesh
+lobes = material('ears', picture('ears', ears.paint(pixels_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ear.png')), face.sample)[::-1] * [.925, .89, .855]), rough=.84); next(x for x in lobes.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Specular IOR Level'].default_value = .1
+part('skinEars', ears.pieces(), onhead, lobes)
 legs, boots = [], []
 low = bodyV[:, 2].min()
 for s_, n, x in SIDES:
@@ -361,6 +364,16 @@ part('belt', [plates.tube(waist, lambda z: [0, -.02, z], 'belt', np.linspace(1.0
 
 co, w = read(suit); *pads, pull = upper.pieces(BVHTree.FromPolygons([Vector(v) for v in co], [list(p.vertices) for p in suit.data.polygons]), NAMES, co, w)
 part('plates', [pads], lambda co, _: pull, shields)
+
+# the hood goes round his jaw and the scarf over the hood and the suit
+def shape(*names):
+    V, F = [], []
+    for o in made:
+        if o.name in names: F += [[i + len(V) for i in p.vertices] for p in o.data.polygons]; V += [v.co[:] for v in o.data.vertices]
+    return V, F
+him = shape('skin'); cloak.fit(upperCloth, scarf, him, shape('armour'), shape('armour', 'plates', 'collar'))
+with bpy.context.temp_override(object=upperCloth, active_object=upperCloth, selected_objects=[upperCloth, scarf], selected_editable_objects=[upperCloth, scarf]): bpy.ops.object.join()
+made.append(upperCloth)
 
 # locks of hair that would come through the hood go away while it is up
 cover = BVHTree.FromPolygons([Vector(v) for v in hoodCo], hoodFaces)
@@ -383,17 +396,19 @@ hair = material('hair', picture('hair', locks.paint(onto, scalp, sheet)), rough=
 next(x for x in hair.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Specular IOR Level'].default_value = 0  # its shine is painted: grey light stays off black hair
 for tail, gap, wide in (('', .0078, .0165), ('_light', .0118, .024)):
     pts, quads, uvs = locks.grow(onto, scalp, gap, wide)
-    out = np.zeros(len(pts) // 33, bool); flat = pts.copy()
+    extra, more, uvs_, own = locks.wisps(bool(tail)); own = np.r_[np.repeat(np.arange(len(pts) // (3 * locks.N)), 3 * locks.N), own + len(pts) // (3 * locks.N)]; lock = np.arange(len(own)) < len(pts)
+    quads = quads + [[k + len(pts) for k in f] for f in more]; uvs = uvs + uvs_; pts = np.concatenate([pts, extra])
+    out = np.zeros(own.max() + 1, bool); flat = pts.copy()
     for i, v in enumerate(pts):
         d = Vector(v) - centre; hit = cover.ray_cast(centre, d.normalized(), d.length + .011)
         if hit[0] is None: continue
-        out[i // 33] = True; bone = skull.ray_cast(centre, d.normalized())  # pressed down by the hood, but not into his head
+        out[own[i]] = True; bone = skull.ray_cast(centre, d.normalized())  # pressed down by the hood, but not into his head
         flat[i] = centre + d.normalized() * max(hit[3] - .011, min(d.length, bone[3] + .002) if bone[0] else 0)
     me = D.meshes.new('grown'); me.from_pydata(pts.tolist(), [], quads); layer = me.uv_layers.new(name='UVMap').data
     for p in me.polygons:
         for l in p.loop_indices: layer[l].uv = uvs[me.loops[l].vertex_index]
-    grown = D.objects.new('grown' + tail, me); through = np.repeat(out, 33)
-    for name, pick in (('hair', ~through), ('hairFree', through), ('hairHood', through)):
+    grown = D.objects.new('grown' + tail, me); through = out[own]
+    for name, pick in (('hair', ~through), ('hairFree', through), ('hairHood', through & lock)):  # no fine curls under the hood
         if name == 'hairHood': me.vertices.foreach_set('co', flat.ravel()); seen.pop(grown.name, None)
         o = make(name + tail, [(grown, None)], hair, keep=lambda c: pick, weigh=onhead)
         o.data.normals_split_custom_set_from_vertices([(lambda o_: (o_ + v.normal * (.8 if v.normal.dot(o_) > 0 else -.8)).normalized())((v.co - Vector((0, -.01, 1.66 + Q['head'][2] - P['head'][2]))).normalized()) for v in o.data.vertices]); made.append(o)

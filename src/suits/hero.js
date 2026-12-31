@@ -22,6 +22,7 @@ const HEAD = {
   hood: { cut: 'far > hood', shows: (hood) => hood > 0 },
   cowl: { cut: 'far > cowl', shows: (hood, helmet, cowl) => cowl > 0 }, // the wide hood, over the helmet
   helmet: { cut: 'far > helmet', shows: (hood, helmet) => helmet > 0 },
+  skinEars: { cut: 'far < helmet', shows: (hood, helmet) => helmet < 1 }, // the helmet is closer to him than they are
   hair: { cut: 'far < helmet', shows: (hood, helmet) => helmet < 1 },
   hairFree: { cut: 'far < hood || far < helmet', shows: (hood, helmet) => hood < 1 && helmet < 1 },
   hairHood: { cut: 'far > hood || far < helmet', shows: (hood, helmet) => hood > 0 && helmet < 1 },
@@ -39,15 +40,19 @@ float farOn(vec3 p) {
 function draw(m, part, come) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, come);
-    // the cloth stands off him where it is just passing; the wide hood does so anyway
-    const roll = CLOTH.test(part) ? `float d = (farOn(position) - ${part}) / 0.09; transformed += objectNormal * ${part === 'hood' ? 0.022 : 0.003} * exp(-d * d);` : '';
-    // under the wide hood the helmet is a dark one, and inside of the cloth there is no light
+    // the cloth stands off him where it is just passing, but not the scarf and at his throat, where folds would cross; the wide hood does so anyway
+    const roll = CLOTH.test(part) ? `float d = (farOn(position) - ${part}) / 0.09; transformed += objectNormal * ${part === 'hood' ? '0.022 * (1.0 - vScarf) * smoothstep(1.66, 1.78, position.y)' : '0.003'} * exp(-d * d);` : '';
+    // under the wide hood the helmet is a dark one, and inside of the cloth there is no light; both sides of the scarf are seen
     const shade = part === 'helmet' ? `float most = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), hue = 1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)) / max(most, 0.001);
 diffuseColor.rgb *= mix(1.0, mix(0.16, 0.38, smoothstep(0.3, 0.55, hue)), clamp(cowl, 0.0, 1.0)); // the silver goes black, its gold edges stay` : '';
-    const inside = CLOTH.test(part) ? 'if (!gl_FrontFacing) outgoingLight *= 0.12;' : '';
+    const inside = CLOTH.test(part) ? `if (!gl_FrontFacing) outgoingLight *= ${part === 'hood' ? 'mix(0.12, 1.0, vScarf)' : '0.12'};` : '';
     const edge = part === 'helmet' ? 'totalEmissiveRadiance += vec3(0.1, 0.5, 1.6) * smoothstep(0.05, 0.0, helmet - farOn(vAt));' : '';
-    s.vertexShader = FAR + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = position; ${roll}`);
-    s.fragmentShader = FAR + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nfloat far = farOn(vAt); if (${HEAD[part].cut}) discard;`)
+    // the hood presses his ears to his head
+    const press = part === 'skinEars' ? 'transformed.x -= sign(position.x) * max(abs(position.x) - 0.074, 0.0) * 0.6 * clamp(hood, 0.0, 1.0);' : '';
+    s.vertexShader = (part === 'hood' ? 'varying float vScarf;\n' : '') + FAR + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = position; ${part === 'hood' ? 'vScarf = uv.x; ' : ''}${roll}${press}`);
+    // on the chest the scarf of the hood lies over the armour: there it counts as a little nearer than it is, or plates would come through
+    if (part === 'hood') s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - 0.016 * smoothstep(1.63, 1.59, position.y) / length(mvPosition.xyz)), 1.0);');
+    s.fragmentShader = (part === 'hood' ? 'varying float vScarf;\n' : '') + FAR + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nfloat far = ${part === 'hood' ? 'vScarf > 0.5 ? 0.35 * clamp((1.72 - vAt.y) / 0.4, 0.0, 1.0) : ' : ''}farOn(vAt); if (${HEAD[part].cut}) discard;`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${shade}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${edge}`)
       .replace('#include <opaque_fragment>', `${inside}\n#include <opaque_fragment>`);
@@ -111,7 +116,7 @@ export async function loadHero(path) {
           materials.set(key, o.material.clone());
           if (o.material.name.startsWith('armour')) materials.get(key).metalness = 0.5; // pure metal is black wherever it has nothing to mirror
           if (o.material.name === 'armour') materials.get(key).roughness = 1.35; // the black between the plates is satin
-          if (part === 'skin') { // light and shade are in his picture already, so half of it shows whatever the lamps do; the tint is measured on the reference
+          if (part.startsWith('skin')) { // light and shade are in his picture already, so half of it shows whatever the lamps do; the tint is measured on the reference
             const m = materials.get(key);
             m.color.setRGB(0.5, 0.58, 0.7); m.emissiveMap = m.map; m.emissive.setRGB(0.55, 0.66, 0.8);
           }

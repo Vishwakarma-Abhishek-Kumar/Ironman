@@ -214,6 +214,7 @@ export class Dash {
     } else if (k === 'gas' || k === 'brake') {
       this.split = (this.knob.gas.getBoundingClientRect().left + this.knob.brake.getBoundingClientRect().right) / 2;
     } else if (k === 'missile') this.input.pressed.add('TouchMissile');
+    else if (k === 'fire') { this.aimX = e.clientX; this.aimY = e.clientY; }
     this.fingers.set(e.pointerId, k);
     this.hold(k, 1);
     try { b.setPointerCapture(e.pointerId); } catch { /* the finger is already up again */ }
@@ -223,6 +224,8 @@ export class Dash {
     const k = this.fingers.get(e.pointerId);
     if (!k) return;
     if (k === 'steer') { if (this.grip && e.pointerId === this.gripId) this.v = pull(this.grip, e.clientX - this.cx, e.clientY - this.cy, this.how.round); return; }
+    // the thumb that shoots aims as well, as in flight (input.js)
+    if (k === 'fire') { this.input.lookX += (e.clientX - this.aimX) * 1.6; this.input.lookY += (e.clientY - this.aimY) * 1.6; this.aimX = e.clientX; this.aimY = e.clientY; return; }
     // a thumb may roll from one pedal to the other without coming up
     if (k !== 'gas' && k !== 'brake') return;
     const over = e.clientX > this.split + 8 ? 'gas' : e.clientX < this.split - 8 ? 'brake' : k;

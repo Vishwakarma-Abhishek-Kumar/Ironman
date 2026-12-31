@@ -79,7 +79,7 @@ function setupRenderer() {
 
 // In play the game minds its own pace: when frames run long, what is far off thins out a step at a time, and
 // only after that is the resolution eased down: on High and Medium never below the page's own (100%) on a
-// scaled display. What a device settled on is remembered, so that its next flight starts out smooth.
+// scaled display, unless even 30 a second would slip. What a device settled on is remembered, so that its next flight starts out smooth.
 const PACE_KEY = 'vikrant.pace';
 const recall = () => { try { const [q, level] = JSON.parse(localStorage.getItem(PACE_KEY)); return q === settings.quality ? level : 0; } catch { return 0; } };
 const pace = new Pace(recall());
@@ -89,10 +89,9 @@ function keepPace(seconds) {
   if (pace.frame(seconds)) applyPace(true);
 }
 function applyPace(keep) {
-  pace.hold = settings.quality === 'low';
   game.struggling = pace.fine < 1;
   game.city?.ease(pace.far);
-  const max = maxPixelRatio(), min = settings.quality === 'low' ? max * 0.75 : max > 1 ? 1 : max * 0.8, next = min + (max - min) * pace.fine;
+  const max = maxPixelRatio(), min = settings.quality === 'low' ? max * 0.75 : max > 1 ? 1 : max * 0.8, next = (min + (max - min) * pace.fine) * pace.sharp;
   if (Math.abs(next - renderer.getPixelRatio()) > 0.001) { renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight, false); }
   if (keep) try { localStorage.setItem(PACE_KEY, JSON.stringify([settings.quality, pace.level])); } catch { /* private window */ }
 }
@@ -295,7 +294,7 @@ function launch() {
   if (!whenWarm(launch)) return;
   state = 'playing';
   audio.theme.stop(); // out there it is the city that is heard
-  pace.steady = false; // it may only have been something else keeping the computer busy
+  pace.release();
   input.reset();
   input.enabled = true;
   showScreen('hud');

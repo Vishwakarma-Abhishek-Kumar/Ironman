@@ -5,6 +5,7 @@ import { ViewRoom } from './viewRoom.js';
 import { loadHDR, SKY_FILES } from '../world/assets.js';
 import { Sky, Rain, TIME_PRESETS } from '../world/sky.js';
 import { FX } from './fx.js';
+import { FlightFx } from './flightFx.js';
 import { Player } from './player.js';
 import { Projectiles, Enemies, surfacePoint } from './combat.js';
 import { Pickups, RingCourse, createMode, DIFFICULTY } from './modes.js';
@@ -21,6 +22,7 @@ import { StreetSound } from './streetSound.js';
 import { createFinish } from '../world/finish.js';
 import { createShade } from '../world/shade.js';
 import { createRush } from '../world/rush.js';
+import { createFocus } from '../world/focus.js';
 import { setUltra, setPlain } from '../world/ultra.js';
 import { Mirror } from '../world/mirror.js';
 import { SIGHT } from '../world/sight.js';
@@ -28,6 +30,7 @@ import { photographTrees } from '../world/vegetation.js';
 import { damp, clamp, rand, lerp } from '../core/util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const NO_AIR = { amount: 0 };
 const SHADOW_HALF = 120; // metres of shadow to each side of the player
 const _f = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -92,13 +95,14 @@ export class Game {
     photographTrees(this.renderer);
 
     this.fx = new FX(s);
+    this.fx.wet = (p) => this.city.waterAt(p.x, p.z, p.y);
     this.proj = new Projectiles(s, this.fx, this.audio);
     this.enemies = new Enemies(s, this.fx, this.audio);
     this.pickups = new Pickups(s);
     this.rings = new RingCourse(s);
     this.player = new Player(s, this.fx, this.audio);
     // the armour keeps the studio reflections it was chosen with
-    loadHDR(this.renderer, 'studio_small_03_2k.hdr').then((sky) => this.player.setStudio(sky ? sky.env : makeStudioEnv(this.renderer)));
+    loadHDR(this.renderer, 'studio_small_03_1k.hdr').then((sky) => this.player.setStudio(sky ? sky.env : makeStudioEnv(this.renderer)));
 
     this.wrecks = this.proj.wrecks = new Wrecks(this);
     this.net = new Net(this);
@@ -115,6 +119,7 @@ export class Game {
     this.abilities = new Abilities(this);
     this.errands = new Errands(this); // first, so that an open menu gets the number keys
     this.driving = new Driving(this);
+    this.flightFx = new FlightFx(this);
     this.moves = [this.errands, this.maneuvers, this.tricks, this.melee, this.abilities];
     // a raised guard takes its share of a hit first, and the ward only counts what gets through
     this.player.absorb = (amount, from) => {
@@ -135,7 +140,8 @@ export class Game {
     this.proj.onPlayerHit = () => { if (this.hud) this.hud.damageFlash(); };
     this.proj.onBlast = (at) => { const near = 1 - at.distanceTo(this.player.pos) / 70; if (near > 0) this.player.shake = Math.max(this.player.shake, near * 1.1); };
 
-    await loadHDR(this.renderer, SKY_FILES[this.settings.time] || SKY_FILES.dusk);
+    const { time, weather } = this.settings;
+    if (time !== 'day' || weather !== 'clear') await loadHDR(this.renderer, SKY_FILES[time] || SKY_FILES.dusk); // a clear day has a drawn sky
     this.applyEnvironment();
   }
 
@@ -194,13 +200,16 @@ export class Game {
     this.enemies.spawnDrone(ahead(6, 8, -30), true, this.diff);
     this.rings.build(this.player.pos, this.player.yaw, 3, 8, this.city);
     this.fx.explosion(ahead(0, 3, -20), 1);
+    this.fx.rubble(ahead(0, 0, -20), 1, 1);
     this.wrecks.prime(ahead);
     this.net.prime();
     this.driving.prime(ahead);
-    (this.rush ||= createRush(this.renderer)).render(this.camera, null, /high|ultra/.test(this.settings.quality) ? 7 : 4);
+    for (const flight of [false, true]) (this.rush ||= createRush(this.renderer)).render(this.camera, null, /high|ultra/.test(this.settings.quality) ? 7 : 4, null, flight);
     this.city.waves.prime(this.renderer, this.player.pos);
     this.backstage = true; // nobody is flying yet: the city keeps quiet
     try { this.update(1 / 30); } finally { this.backstage = false; }
+    this.flightFx.prime(this.player.pos);
+    this.closeUp = 1; // and the lens
   }
 
   /** Builds the shaders of what stage() has set out. The graphics card may take half a minute the first time: the menu is open meanwhile. */
@@ -239,6 +248,8 @@ export class Game {
     this.pickups.clear();
     this.rings.clear();
     this.fx.clear();
+    this.flightFx.clear();
+    this.closeUp = 0; // 1 as he lands a dive slam or falls: Ultra's lens then holds on him alone
     this.city.waves.clear();
     this.wrecks.reset();
     this.shield.reset();
@@ -312,6 +323,8 @@ export class Game {
     }
     for (const move of this.moves) move.after(dt);
     this.net.after(dt);
+    // a tapped BOOST ends with his power, or it would eat every cell he picks up
+    if (this.input.boostOn && (P.energy <= 0 || !P.alive || D.active || P.netted)) this.input.keepBoost(false);
   }
 
   update(rawDt) {
@@ -367,6 +380,8 @@ export class Game {
     this.city.update(dt, this.clock, this.player.pos);
     this.city.conceal(SIGHT.eye, P.pos, this.sunDir, SHADOW_HALF, this.settings.quality === 'ultra');
     this.city.waves.update(dt, { player: P, camera: this.camera, city: this.city, renderer: this.renderer, rain: this.settings.weather === 'rain' });
+    this.flightFx.update(dt);
+    this.closeUp = this.player.alive ? Math.max(0, this.closeUp - dt * 1.1) : Math.min(1, this.closeUp + dt * 0.8);
     this.fx.update(dt);
     // Low, and a struggling device on any setting, draws the suit with fewer triangles while the camera is some way off
     P.model?.light?.((this.settings.quality === 'low' || this.city.far < 0.9) && this.camera.position.distanceTo(P.pos) > 2.8 * P.def.build.scale);
@@ -440,8 +455,8 @@ export class Game {
   computeAim() {
     const cam = this.camera;
     cam.getWorldDirection(_camDir);
-    // with one thumb on the wheel, a shot finds its mark from further off
-    let best = null, bestDot = Math.cos(THREE.MathUtils.degToRad(this.driving.active && this.input.isTouch ? 9 : 4.5));
+    // a thumb is less exact than a mouse: by touch, a shot finds its mark from further off
+    let best = null, bestDot = Math.cos(THREE.MathUtils.degToRad(this.input.isTouch ? 9 : 4.5));
     let lock = null, lockDot = Math.cos(THREE.MathUtils.degToRad(15));
     for (const e of this.enemies.list) {
       if (!e.alive) continue;
@@ -544,12 +559,13 @@ export class Game {
     scene.matrixWorldAutoUpdate = true;
   }
 
-  /** High and Ultra: the glow and vignette, laid over the frame just drawn; Ultra's corner shade and lit air under them. */
+  /** High and Ultra: the glow and vignette, laid over the frame just drawn, with the corner shade under them; and Ultra's lit air and lens. */
   finishFrame(camera = this.camera) {
     const q = this.settings.quality;
     if (q !== 'high' && q !== 'ultra') { this.blur(camera, 4); return; }
-    if (q === 'ultra') {
-      this.shade ||= createShade(this.renderer);
+    this.shade ||= createShade(this.renderer);
+    if (q === 'high') this.shade.render(camera, this.sun, NO_AIR);
+    else {
       const { time, weather } = this.settings, lit = this.airGlow ||= { color: new THREE.Color(), way: this.sunDir, amount: 0 };
       // screen colours, as the haze is; no brighter than the glow pass lets by
       if (time === 'night') lit.color.setRGB(0.3, 0.37, 0.52); else if (time === 'dusk') lit.color.setRGB(0.88, 0.6, 0.42); else lit.color.setRGB(0.94, 0.76, 0.5);
@@ -557,16 +573,17 @@ export class Game {
       // the shadow map is not kept up from high above
       lit.amount = (time === 'night' ? 0.35 : 1) * (weather === 'clear' ? 1 : 0.4) * clamp((255 - this.player.pos.y) / 80, 0, 1);
       this.shade.render(camera, this.sun, lit);
+      if (this.closeUp > 0.02 && camera === this.camera) (this.focus ||= createFocus(this.renderer)).render(camera, camera.position.distanceTo(this.player.pos), this.closeUp, this.shade.depths);
     }
     this.blur(camera, 7);
     this.glow ||= createFinish(this.renderer);
     this.glow.render();
   }
 
-  /** The street rushing past while he drives fast, on every setting; a machine that is struggling goes without. */
+  /** The street rushing past while he drives fast, on every setting, and the city while he flies fast, on all but Low; a machine that is struggling goes without. */
   blur(camera, looks) {
-    const motion = camera === this.camera && !this.struggling && this.driving.motion;
-    if (motion) (this.rush ||= createRush(this.renderer)).render(camera, motion, looks, this.settings.quality === 'ultra' ? this.shade.depths : null);
+    const motion = camera === this.camera && !this.struggling && (this.driving.motion || (this.settings.quality !== 'low' && this.flightFx.motion));
+    if (motion) (this.rush ||= createRush(this.renderer)).render(camera, motion, looks, /high|ultra/.test(this.settings.quality) ? this.shade.depths : null);
   }
 
   resize(w, h) {

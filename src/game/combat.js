@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bodied } from './glow.js';
 import { segPointDist, rand, glowColor, damp } from '../core/util.js';
 import { HALF, PITCH, N, CORE, deckAt, laneOf } from '../world/city.js';
 import { MachineKit, animate } from './machines.js';
@@ -51,7 +52,9 @@ export class Projectiles {
     this.scene = scene; this.fx = fx; this.audio = audio;
     this.list = [];
     this.pool = new Map();
-    this.boltGeo = new THREE.BoxGeometry(0.22, 0.22, 3.2);
+    this.boltGeo = new THREE.SphereGeometry(0.13, 8, 8).scale(1, 1, 13);
+    this.boltHalo = new THREE.SphereGeometry(0.42, 10, 8).scale(1, 1, 5);
+    this.halos = new Map();
     this.eBoltGeo = new THREE.SphereGeometry(0.55, 10, 8).scale(1, 1, 2.6);
     this.missileGeo = missileGeometry();
     this.missileMat = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -69,6 +72,12 @@ export class Projectiles {
     return this.mats.get(hex);
   }
 
+  /** The light round a bolt. */
+  halo(hex) {
+    if (!this.halos.has(hex)) this.halos.set(hex, bodied(new THREE.MeshBasicMaterial({ color: glowColor(hex, 1.5), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }), 'core', 2));
+    return this.halos.get(hex);
+  }
+
   getMesh(kind, hex) {
     const key = kind + hex;
     const arr = this.pool.get(key);
@@ -76,6 +85,7 @@ export class Projectiles {
     const geo = kind === 'missile' ? this.missileGeo : kind === 'ebolt' ? this.eBoltGeo : this.boltGeo;
     const m = new THREE.Mesh(geo, kind === 'missile' ? this.missileMat : this.mat(hex));
     m.userData.key = key;
+    if (kind === 'bolt') m.add(new THREE.Mesh(this.boltHalo, this.halo(hex)));
     this.scene.add(m);
     return m;
   }

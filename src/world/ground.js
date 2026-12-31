@@ -410,7 +410,9 @@ float gRoad = 1.0 - step(${(ROAD / 2).toFixed(1)}, min(gEdge.x, gEdge.y));
 float gFine = texture2D(grainMap, gM / ${GRAIN_M.toFixed(1)}).r - 0.5;
 float gMid = texture2D(grainMap, mat2(0.8, 0.6, -0.6, 0.8) * gM / 11.0).r - 0.5;
 diffuseColor.rgb *= (1.0 + gFine * mix(0.45, 0.62, gRoad) + gMid * 0.15) * (0.95 + 0.1 * gNoise(gM / 9.0));`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * clamp(mix(0.95, 0.9, gRoad) - gFine * 0.25, 0.08, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', `// tyres have polished the road in long patches, and there it takes a dull shine from the sky and the lamps
+float gWorn = gRoad * smoothstep(0.42, 0.75, gNoise(gM / vec2(3.2, 3.2)) * 0.6 + gNoise(gM / 21.0) * 0.5);
+float roughnessFactor = roughness * clamp(mix(0.95, 0.9, gRoad) - gFine * 0.25 - gWorn * 0.34, 0.08, 1.0);`)
       // the lamps' own light (streetLights.js) stops short of 480 metres; from there on the streets glow by themselves
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 #ifdef USE_FOG

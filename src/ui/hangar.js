@@ -18,7 +18,7 @@ export class HangarScene {
     s.environment = makeStudioEnv(renderer);
     s.environmentIntensity = 0.9;
     // photographed studio reflections once the file arrives (backdrop stays dark)
-    loadHDR(renderer, 'studio_small_03_2k.hdr').then((sky) => {
+    loadHDR(renderer, 'studio_small_03_1k.hdr').then((sky) => {
       if (!sky) return;
       s.environment = sky.env;
       s.environmentIntensity = 0.16;

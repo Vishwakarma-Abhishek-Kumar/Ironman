@@ -86,19 +86,19 @@
   ],
   "images": [
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "water_manhole_cover_nor_gl",
-      "uri": "textures/water_manhole_cover_nor_gl_1k.jpg"
+      "uri": "textures/water_manhole_cover_nor_gl_512.webp"
     },
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "water_manhole_cover_diff",
-      "uri": "textures/water_manhole_cover_diff_1k.jpg"
+      "uri": "textures/water_manhole_cover_diff_1k.webp"
     },
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "water_manhole_cover_metal-water_manhole_cover_rough",
-      "uri": "textures/water_manhole_cover_arm_1k.jpg"
+      "uri": "textures/water_manhole_cover_arm_512.webp"
     }
   ],
   "accessors": [

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bodied } from './glow.js';
 import { clamp, lerp, rand, angleDiff, segPointDist } from '../core/util.js';
 import { carKit } from '../world/vehicles.js';
 import { Arsenal } from './arsenal.js';
@@ -44,7 +45,7 @@ export class Abilities {
     // a tube one unit long along +Z, stretched to fit: two palm beams, the core beam, the sweep
     const tube = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.5, 1.5) });
-    this.glowMat = glow(0.45);
+    this.glowMat = bodied(glow(0.75), 'core', 1.7);
     this.beams = [0, 1, 2, 3].map(() => {
       const g = new THREE.Group();
       g.add(new THREE.Mesh(tube, this.coreMat), new THREE.Mesh(tube, this.glowMat));
@@ -53,16 +54,17 @@ export class Abilities {
 
     this.cable = add(new THREE.Mesh(tube, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 1.3, 1.5) })));
     this.hook = add(new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), this.glowMat));
+    this.orb = add(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), this.glowMat)); // the core beam's light, gathering and where it leaves him
 
-    this.shellMat = glow(0.1);
+    this.shellMat = bodied(glow(0.1), 'shell', 2.2);
     this.wireMat = glow(0.1, { wireframe: true });
     this.ward = add(new THREE.Group());
     this.ward.add(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), this.shellMat), new THREE.Mesh(new THREE.IcosahedronGeometry(1.02, 1), this.wireMat));
 
     this.ringMat = glow(1);
-    this.domeMat = glow(0.18);
+    this.domeMat = bodied(glow(0.5), 'shell', 2.4);
     this.ring = add(new THREE.Group());
-    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 6, 72).rotateX(Math.PI / 2), this.ringMat), new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), this.domeMat));
+    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(1, 0.02, 6, 72).rotateX(Math.PI / 2), this.ringMat), new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), this.domeMat));
 
     this.crackMat = new THREE.MeshBasicMaterial({ transparent: true });
     this.cracks = add(new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.crackMat, 40));
@@ -138,7 +140,7 @@ export class Abilities {
       else if (hero && input.hit('Digit2')) { if (!full) this.arsenal.startDisc(); }
       else if (input.hit('Digit2') && this.spend('salvo')) { this.queue = SALVO; this.queueT = 0; this.marks = this.markTargets(); }
       else if (full) { /* the rest need a free hand */ }
-      else if (input.hit('Digit1') && this.spend('corebeam')) { this.core = { t: 0 }; G.audio.roll(); }
+      else if (input.hit('Digit1') && this.spend('corebeam')) { this.core = { t: 0 }; G.audio.charge(0.25); }
       else if (input.hit('Digit4') && this.spend('sweep')) this.startSweep();
       else if (input.hit('Digit6')) this.startGrapple();
       else if (input.hit('KeyX')) { if (hero) this.arsenal.startMace(); else this.fracture(); }
@@ -161,12 +163,14 @@ export class Abilities {
   after(dt) {
     const G = this.game, P = G.player;
     for (const beam of this.beams) beam.visible = false;
-    this.cable.visible = this.hook.visible = false;
+    this.cable.visible = this.hook.visible = this.orb.visible = false;
+    P.model.charge = 0; // how hard the core in his chest is working, on top of flight: see model.js
     this.glowMat.color.set(P.def.colors.glow).multiplyScalar(1.1);
 
     if (P.alive) {
       this.animate(dt);
       const held = this.beamsOn || this.jetsOn || (this.core && this.core.t + dt >= 0.25);
+      G.audio.beaming = !!held;
       this.tick = held ? this.tick - dt : 0;
       const bite = held && this.tick <= 0;
       if (bite) this.tick += TICK;
@@ -288,7 +292,7 @@ export class Abilities {
     beam.position.copy(from);
     beam.quaternion.setFromUnitVectors(Z, dir);
     core.scale.set(width * 0.45 * flicker, width * 0.45 * flicker, length);
-    halo.scale.set(width * 1.3 * flicker, width * 1.3 * flicker, length);
+    halo.scale.set(width * 2.3 * flicker, width * 2.3 * flicker, length);
     const { city, fx } = this.game;
     _p.copy(from).addScaledVector(dir, length);
     if (_p.y < -0.8 && city.waterAt(_p.x, _p.z, -1.2)) { // it boils where it goes in
@@ -374,19 +378,25 @@ export class Abilities {
     const from = this.chest(vec());
     const dir = this.aimPoint(vec()).sub(from).normalize();
     from.addScaledVector(dir, 0.3 * sc);
+    P.model.charge = Math.min(1, c.t / 0.25);
+    this.orb.visible = true;
+    this.orb.position.copy(from);
+    this.orb.scale.setScalar(sc * (c.t < 0.25 ? 0.08 + 0.9 * c.t : 0.3 + Math.random() * 0.05));
+    G.fx.glowAt(_a.copy(from).addScaledVector(dir, 2), 0.9);
     if (c.t < 0.25) { // light gathering at the chest
       _c.copy(this.glowMat.color);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 6; i++) {
         _a.set(rand(-1, 1), rand(-1, 1), rand(-1, 1));
         G.fx.emit(from.x + _a.x, from.y + _a.y, from.z + _a.z, P.vel.x - _a.x * 6, P.vel.y - _a.y * 6, P.vel.z - _a.z * 6, _c, 0.16, 0.5, 0);
       }
       return;
     }
-    if (!c.fired) { c.fired = true; G.audio.boom(0.8); G.audio.zap(); }
+    if (!c.fired) { c.fired = true; G.audio.boom(0.8); G.audio.zap(); G.fx.ring(from, 5, _c.copy(this.glowMat.color), 0.35, dir, P.vel); }
     const length = this.castRay(from, dir, 260);
     const end = from.clone().addScaledVector(dir, length);
     this.draw(this.beams[2], from, dir, length, 0.42 * sc);
     G.fx.sparks(end, _c.copy(this.glowMat.color), 4);
+    if (length < 260) G.fx.emit(end.x, end.y, end.z, 0, 0, 0, _c, 0.06, 5, 0);
     P.shake = Math.max(P.shake, 0.3);
     if (bite) { // it goes clean through everything in its way
       for (const e of G.enemies.list) {
@@ -522,6 +532,7 @@ export class Abilities {
     this.ringT = 0;
     this.ringMat.color.copy(color);
     this.domeMat.color.copy(color);
+    this.game.fx.ring(at, radius * 1.3, color, 0.65); // and a slower, softer one after it
   }
 
   shockRing() {
@@ -568,6 +579,9 @@ export class Abilities {
     const at = new THREE.Vector3(P.pos.x, floor.y + 0.3, P.pos.z);
     this.shock(at, 18, _c.setRGB(3.2, 1.8, 0.8));
     G.fx.sparks(at, _c.setRGB(4, 2.4, 1), 40);
+    G.fx.glowAt(at, 22);
+    G.closeUp = 1;
+    if (!floor.wet) G.fx.rubble(_a.set(at.x, floor.y, at.z), 26, 15, 0.6);
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2, v = rand(9, 18);
       G.fx.smoke.puff(at, Math.cos(a) * v, rand(0.5, 4), Math.sin(a) * v, floor.wet ? 0.9 : 0.35, rand(0.7, 1.4), 0.6, rand(2.5, 4), 0.55);
@@ -628,6 +642,7 @@ export class Abilities {
       const at = new THREE.Vector3(P.pos.x + fx * 1.4, ground.y + 0.3, P.pos.z + fz * 1.4);
       this.shock(at, 11, _c.set(P.def.colors.glow).multiplyScalar(2.4));
       G.fx.burst(at, _c, 50, 30, 0.4, 0.6);
+      G.fx.rubble(_a.set(at.x, ground.y, at.z), 14, 11, 0.45);
       this.hurtEnemies(at, 11, P.stats.missileDamage * 0.7);
     }
     for (let d = 3; d <= reach + 2; d += 6) this.harm(new THREE.Vector3(P.pos.x + fx * d, ground.y + 0.2, P.pos.z + fz * d), 4.5);
@@ -800,7 +815,7 @@ export class Abilities {
     this.ward.scale.setScalar(P.def.build.scale * (1.45 + Math.sin(this.wardT * 14) * 0.03 + this.wardFlash * 0.2));
     this.shellMat.color.set(P.def.colors.glow).multiplyScalar(1.6);
     this.wireMat.color.copy(this.shellMat.color);
-    this.shellMat.opacity = 0.08 + this.wardFlash * 0.3;
+    this.shellMat.opacity = 0.34 + this.wardFlash * 0.5;
     this.wireMat.opacity = (0.12 + this.wardHits * 0.07) + this.wardFlash * 0.4; // thins as it is used up
   }
 
@@ -812,7 +827,7 @@ export class Abilities {
     if (k >= 1) { this.ringT = -1; return; }
     this.ring.scale.setScalar(this.ringR * (0.12 + 0.88 * Math.sqrt(k)));
     this.ringMat.opacity = 1 - k;
-    this.domeMat.opacity = (1 - k) * 0.18;
+    this.domeMat.opacity = (1 - k) * 0.5;
   }
 
   updateCracks(dt) {

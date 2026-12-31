@@ -14,6 +14,7 @@ export class AudioSys {
     this.cityNear = 1; // 1 down in the streets, less from high above them
     this.real = {}; this.ready = false; // the recordings, once they are here
     this.jets = null;
+    this.beaming = false; // a beam or the hand jets held on: set by abilities.js, sounded by engine()
     this.ear = null; // where the suit is and which way is right: set by streetSound.js
     this.street = null;
   }
@@ -57,6 +58,11 @@ export class AudioSys {
       idle: this.loop('jetIdle', { type: 'lowpass', freq: 5000 }), roar: this.loop('jetRoar'), full: this.loop('jetFull'), whine: this.loop('jetWhine'),
       wind: this.loop('wind'), gale: this.loop('gale'),
     };
+    // the hum of a held beam: two notes that beat against each other
+    const hum = this.jets.hum = this.ctx.createGain(), body = this.ctx.createBiquadFilter();
+    hum.gain.value = 0; body.type = 'lowpass'; body.frequency.value = 900; body.Q.value = 3;
+    for (const f of [96, 145.5]) { const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(body); o.start(); }
+    body.connect(hum); hum.connect(this.sfx);
     this.loop('traffic', { gain: 0.3, dest: this.amb, type: 'lowpass', freq: 2600 });
   }
 
@@ -148,6 +154,7 @@ export class AudioSys {
       set(J.wind.src.playbackRate, 0.85 + 0.5 * w, 0.3);
       set(J.gale.gain.gain, a * w * w * w * 0.45, 0.2);
       set(J.gale.src.playbackRate, 1 + 0.5 * w, 0.3);
+      set(J.hum.gain, a * (this.beaming ? 0.07 : 0), this.beaming ? 0.04 : 0.09);
     }
 
     // the city is loudest at a hover and drowns under the wind at speed
@@ -208,6 +215,18 @@ export class AudioSys {
 
   /** his palm bolt: the crack of a big electric discharge on the thump of a charge going off */
   zap() { this.hear(['zap0', 'zap1'], 0.4, { rate: 1.05, vary: 0.09 }); }
+  /** Light gathering in his chest for `time` seconds, before the beam breaks out. */
+  charge(time) {
+    this.tone('sawtooth', 110, 880, time, 0.07);
+    this.tone('sine', 220, 1760, time, 0.12);
+    this.burst({ type: 'bandpass', f0: 500, f1: 4200, q: 1.5, vol: 0.12, a: time * 0.8, d: 0.08 });
+  }
+  /** His boots meeting the ground, from 0.2 for a hop to 1 for a long drop. */
+  land(force) {
+    this.hear(['hit0', 'hit1', 'hit2'], 0.1 + 0.16 * force, { rate: 0.62, vary: 0.08 });
+    this.tone('sine', 105, 38, 0.2, 0.1 + 0.2 * force);
+    this.burst({ f0: 700, f1: 160, vol: 0.12 + 0.2 * force, a: 0.004, d: 0.18, brown: true });
+  }
   enemyZap() { this.hear('enemy', 0.22, { rate: 1.1, vary: 0.12 }); }
   missile() { this.hear(['missile0', 'missile1'], 0.44); }
   boom(size = 1) {

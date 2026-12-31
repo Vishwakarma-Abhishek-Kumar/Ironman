@@ -49,6 +49,17 @@ const GRADE = /* glsl */`
     return c * mix(1.0, 0.945 / max(c.r, 0.945), smoothstep(0.06, 0.18, gold) * (1.0 - smoothstep(0.84, 0.95, gold)));
   }`;
 
+// The grade of dusk and night, which keep plain fog: deeper shade, cool in the dark and warm where it is lit.
+const EVENING = /* glsl */`
+  vec3 sfEvening(vec3 c){
+    c = clamp(c, 0.0, 1.0);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.34);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, 1.2);
+    c = clamp(c * mix(vec3(0.985, 0.995, 1.03), vec3(1.08, 1.0, 0.88), smoothstep(0.12, 0.6, l)), 0.0, 1.0);
+    return c * mix(1.0, 0.945 / max(c.r, 0.945), smoothstep(0.06, 0.18, c.r - c.b) * (1.0 - smoothstep(0.84, 0.95, c.r - c.b))); // as in sfGrade
+  }`;
+
 // Fog for every material. A negative fogNear selects the film look: haze that thickens with
 // distance, lies in the low ground, turns from a warm grey to peach and glows gold towards the sun,
 // plus a warm/cool grade.
@@ -78,6 +89,7 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
     uniform float fogFar;
   #endif
   ${GRADE}
+  ${EVENING}
 #endif`;
 THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
@@ -96,7 +108,13 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
       vec3 sfHaze = mix(vec3(0.74, 0.665, 0.6), fogColor, sfAmount); // warm grey at mid range, peach far off
       gl_FragColor.rgb = mix(sfGrade(gl_FragColor.rgb), mix(sfHaze, ${HAZE_SUN}, sfSun), sfAmount);
     } else {
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, length(vFogWay)));
+      float sfWay = length(vFogWay), sfHaze = smoothstep(fogNear, fogFar, sfWay);
+      if (fogNear > 500.0) { // clear, at dusk or night
+        gl_FragColor.rgb = sfEvening(gl_FragColor.rgb);
+        // mist lying in the streets, seen across the city
+        sfHaze = max(sfHaze, 0.42 * smoothstep(120.0, 1300.0, sfWay) * exp(- max(cameraPosition.y + vFogRay.y, 0.0) / 45.0));
+      }
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, sfHaze);
     }
   #endif
 #endif`;

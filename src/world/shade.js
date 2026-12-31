@@ -200,7 +200,7 @@ export function createShade(renderer) {
     width = w; height = h;
     frame?.dispose(); depth?.dispose();
     depth = depthCopy(w, h);
-    if (!depth) { able = false; console.warn('Ultra: this machine will not hand over the depths of the picture, so there is no corner shade'); return; }
+    if (!depth) { able = false; console.warn('This machine will not hand over the depths of the picture, so there is no corner shade'); return; }
     frame = new THREE.FramebufferTexture(w, h);
     frame.minFilter = frame.magFilter = THREE.LinearFilter;
     for (const [target, part] of [[halfA, 2], [halfB, 2], [packed, 2], [quarter, 4]]) target.setSize(Math.max(1, Math.round(w / part)), Math.max(1, Math.round(h / part)));

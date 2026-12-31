@@ -7,7 +7,7 @@ const BASE = `${import.meta.env.BASE_URL}assets/`;
 export const SKY_FILES = {
   dusk: 'industrial_sunset_02_puresky_2k.hdr',
   day: 'kloofendal_48d_partly_cloudy_puresky_2k.hdr',
-  night: 'kloppenheim_02_puresky_2k.hdr',
+  night: 'kloppenheim_02_puresky_1k.hdr', // half the size: it gives light and reflections, and is never seen itself
 };
 
 const texCache = new Map();
@@ -93,7 +93,9 @@ export function loadHDR(renderer, file) {
       const env = pmrem.fromEquirectangular(tex).texture;
       pmrem.dispose();
       if (file === SKY_FILES.dusk) soften(tex); // only what is seen: the light and reflections come from the photo as it was
-      return { background: tex, env, ...sun, horizon: horizonOf(tex) };
+      const horizon = horizonOf(tex), seen = file === SKY_FILES.dusk || file === SKY_FILES.day;
+      if (!seen) tex.dispose(); // its light has been taken, and the picture is not shown
+      return { background: seen ? tex : null, env, ...sun, horizon };
     }).catch((err) => {
       console.warn('Sky image failed to load, using the built-in sky', file, err);
       hdrCache.delete(file);

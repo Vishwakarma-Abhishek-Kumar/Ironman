@@ -54,7 +54,9 @@ function sort(geometry) {
 function fly(m) {
   if (m.userData.dressed) return;
   m.userData.dressed = true;
+  const finish = m.onBeforeCompile, key = m.customProgramCacheKey();
   m.onBeforeCompile = (s) => {
+    finish(s);
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = `attribute vec4 piece; uniform float dressing, reach, surge; varying float vLanded, vBare, vWave;
 mat3 turn(vec3 a, float r) { float c = cos(r), s = sin(r), d = 1.0 - c; return mat3(c + a.x * a.x * d, a.x * a.y * d + a.z * s, a.x * a.z * d - a.y * s, a.x * a.y * d - a.z * s, c + a.y * a.y * d, a.y * a.z * d + a.x * s, a.x * a.z * d + a.y * s, a.y * a.z * d - a.x * s, c + a.z * a.z * d); }
@@ -78,7 +80,7 @@ diffuseColor.rgb = mix(vec3(0.012), diffuseColor.rgb, vBare); metalnessFactor *=
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance = totalEmissiveRadiance * vBare + vec3(0.06, 0.32, 1.0) * (vLanded < 0.0 ? 0.18 : 1.6 * exp(-7.0 * vLanded)) + vec3(0.12, 0.6, 2.0) * vWave;`); // hot as it lands
   };
-  m.customProgramCacheKey = () => 'dress';
+  m.customProgramCacheKey = () => 'dress ' + key;
   m.needsUpdate = true;
 }
 

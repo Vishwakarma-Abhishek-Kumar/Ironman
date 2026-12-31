@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { rand } from '../core/util.js';
+import { bodied } from './glow.js';
 
 const _c = new THREE.Color();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+const CHUNKS = 90; // pieces of road and wall in the air or lying about at once
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3();
 
 /** A lumpy round puff, so smoke does not look like a row of discs. */
 function puffTexture() {
@@ -156,8 +160,9 @@ export class FX {
         uniform float uScale;
         varying vec3 vCol; varying float vA;
         void main(){
-          vCol = color; vA = alpha;
+          vCol = color;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vA = alpha * smoothstep(0.8, 3.0, -mv.z); // one that drifts past the eye would be a great white ball
           gl_PointSize = alpha > 0.0 ? size * uScale / max(1.0, -mv.z) : 0.0;
           gl_Position = projectionMatrix * mv;
         }`,
@@ -185,7 +190,7 @@ export class FX {
     this.shocks = [];
     const sg = new THREE.SphereGeometry(1, 16, 12);
     for (let i = 0; i < 10; i++) {
-      const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xffb066, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const m = new THREE.Mesh(sg, bodied(new THREE.MeshBasicMaterial({ color: 0xffb066, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), 'shell', 1.6));
       m.visible = false;
       scene.add(m);
       this.shocks.push({ mesh: m, t: 1, dur: 0.5, size: 10 });
@@ -193,16 +198,26 @@ export class FX {
     this.shockIdx = 0;
 
     this.smoke = new Smoke(scene, 3600);
-    // flat rings that race outwards when a blast touches the ground
+    // flat rings that race outwards when a blast touches the ground, or as he breaks into a boost
     this.rings = [];
-    const rg = new THREE.RingGeometry(0.78, 1, 40).rotateX(-Math.PI / 2);
-    for (let i = 0; i < 4; i++) {
-      const m = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xffc58a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const rg = new THREE.RingGeometry(0.62, 1, 48, 3).rotateX(-Math.PI / 2);
+    const tone = rg.attributes.position, shade = new Float32Array(tone.count * 3); // soft inside, sharp at the front
+    for (let i = 0; i < tone.count; i++) shade.fill([0, 0.22, 1, 0][Math.round((Math.hypot(tone.getX(i), tone.getZ(i)) - 0.62) / 0.1267)], i * 3, i * 3 + 3);
+    rg.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xffc58a, vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
       m.visible = false;
       scene.add(m);
-      this.rings.push({ mesh: m, t: 1, size: 10 });
+      this.rings.push({ mesh: m, t: 1, size: 10, dur: 0.45, drift: new THREE.Vector3() });
     }
     this.ringIdx = 0;
+
+    // broken road and wall, thrown up by what hits hard: they fall, bounce and shrink away
+    this.chunks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 1, flatShading: true }), CHUNKS);
+    this.chunks.frustumCulled = false; this.chunks.visible = false;
+    scene.add(this.chunks);
+    this.rubbles = Array.from({ length: CHUNKS }, () => ({ t: 1, life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), turn: new THREE.Vector3(), size: 0, floor: 0 }));
+    this.chunkIdx = 0;
 
     // blood: its own puffs (they show even right in front of the camera) and pools that spread on the ground
     this.gore = new Smoke(scene, 900, [0.3, 1]);
@@ -253,6 +268,47 @@ export class FX {
     this.col[i3] = color.r; this.col[i3 + 1] = color.g; this.col[i3 + 2] = color.b;
     this.life[i] = life; this.max[i] = life; this.size[i] = size; this.drag[i] = drag; this.grav[i] = grav;
     this.alpha[i] = 1;
+    this.active = this.fresh = true;
+  }
+
+  /** A ring racing outwards from p, lying square to `axis`, and carried along with `drift`. */
+  ring(p, size, color, dur = 0.45, axis = UP, drift = null) {
+    const r = this.rings[this.ringIdx]; this.ringIdx = (this.ringIdx + 1) % this.rings.length;
+    r.mesh.position.copy(p); r.mesh.quaternion.setFromUnitVectors(UP, axis);
+    r.mesh.material.color.copy(color);
+    if (drift) r.drift.copy(drift).multiplyScalar(0.55); else r.drift.set(0, 0, 0);
+    r.t = 0; r.size = size; r.dur = dur; r.mesh.visible = true;
+  }
+
+  /** `n` pieces broken out of the ground at p, which lies at p.y, and flung up at up to `speed`. */
+  rubble(p, n, speed, size = 0.5) {
+    for (let i = 0; i < n; i++) {
+      const c = this.rubbles[this.chunkIdx]; this.chunkIdx = (this.chunkIdx + 1) % CHUNKS;
+      const a = Math.random() * 6.283, out = rand(0.2, 0.75) * speed;
+      c.p.set(p.x + Math.cos(a) * rand(0.3, 1.6), p.y + 0.1, p.z + Math.sin(a) * rand(0.3, 1.6));
+      c.v.set(Math.cos(a) * out, rand(0.45, 1) * speed, Math.sin(a) * out);
+      c.turn.set(rand(-9, 9), rand(-9, 9), rand(-9, 9));
+      c.size = size * rand(0.25, 1); c.floor = p.y; c.t = 0; c.life = rand(1.6, 2.8);
+    }
+    this.chunks.visible = true;
+  }
+
+  dropRubble(dt) {
+    if (!this.chunks.visible) return;
+    let n = 0;
+    for (const c of this.rubbles) {
+      c.t += dt;
+      if (c.t >= c.life) continue;
+      c.v.y -= 24 * dt;
+      c.p.addScaledVector(c.v, dt);
+      const low = c.floor + c.size * 0.3;
+      if (c.p.y < low && c.v.y < 0) { c.p.y = low; c.v.y *= -0.32; c.v.x *= 0.55; c.v.z *= 0.55; c.turn.multiplyScalar(0.45); if (c.v.y < 1) c.v.y = 0; }
+      _q.setFromEuler(_e.set(c.turn.x * c.t, c.turn.y * c.t, c.turn.z * c.t));
+      this.chunks.setMatrixAt(n++, _m.compose(c.p, _q, _s.set(1, 0.7, 0.85).multiplyScalar(c.size * Math.min(1, (c.life - c.t) * 3))));
+    }
+    this.chunks.count = n;
+    this.chunks.visible = n > 0;
+    this.chunks.instanceMatrix.needsUpdate = true;
   }
 
   burst(p, color, count, speed, life, size, grav = 0) {
@@ -271,7 +327,7 @@ export class FX {
     // white-hot heart, then a fireball that rolls outwards
     _c.setRGB(7, 5.5, 3.5);
     this.emit(p.x, p.y, p.z, 0, 0, 0, _c, 0.14, 13 * scale, 0);
-    _c.setRGB(3.2, 1.25, 0.25);
+    _c.setRGB(2.4, 0.75, 0.12);
     this.burst(p, _c, Math.round(40 * scale), 15 * scale, 0.85, 4.8 * scale);
     _c.setRGB(3, 2.4, 1.2);
     this.burst(p, _c, Math.round(20 * scale), 9 * scale, 0.45, 3.6 * scale);
@@ -287,8 +343,8 @@ export class FX {
     const s = this.shocks[this.shockIdx]; this.shockIdx = (this.shockIdx + 1) % this.shocks.length;
     s.mesh.position.copy(p); s.t = 0; s.dur = 0.28; s.size = 6 * scale; s.mesh.visible = true;
     if (p.y < 4 * scale) {
-      const r = this.rings[this.ringIdx]; this.ringIdx = (this.ringIdx + 1) % this.rings.length;
-      r.mesh.position.set(p.x, p.y + 0.15, p.z); r.t = 0; r.size = 13 * scale; r.mesh.visible = true;
+      this.ring(_w.set(p.x, p.y + 0.15, p.z), 13 * scale, _c.set(0xffc58a));
+      if (p.y > 0 && p.y < 2.5 && !this.wet?.(p)) this.rubble(_w.set(p.x, 0, p.z), Math.round(7 * scale), 13);
     }
     this.flash.position.copy(p);
     this.flashI = Math.max(this.flashI, 60 * scale);
@@ -351,12 +407,14 @@ export class FX {
     this.flashI = strength;
   }
 
-  update(dt) {
-    const N = this.N;
-    for (let i = 0; i < N; i++) {
+  /** Moves the sparks. With none about there is nothing to work out, send or draw. */
+  drift(dt) {
+    let alive = false;
+    for (let i = 0; i < this.N; i++) {
       if (this.alpha[i] <= 0) continue;
       this.life[i] -= dt;
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
+      alive = true;
       const i3 = i * 3;
       const k = Math.exp(-this.drag[i] * dt);
       this.vel[i3] *= k; this.vel[i3 + 1] = this.vel[i3 + 1] * k - this.grav[i] * dt; this.vel[i3 + 2] *= k;
@@ -364,7 +422,15 @@ export class FX {
       this.alpha[i] = this.life[i] / this.max[i];
     }
     const a = this.points.geometry.attributes;
-    a.position.needsUpdate = true; a.color.needsUpdate = true; a.size.needsUpdate = true; a.alpha.needsUpdate = true;
+    a.position.needsUpdate = a.alpha.needsUpdate = true;
+    if (this.fresh) a.color.needsUpdate = a.size.needsUpdate = true; // these only change with a new one
+    this.fresh = false;
+    this.active = this.points.visible = alive;
+  }
+
+  update(dt) {
+    if (this.active) this.drift(dt);
+    this.dropRubble(dt);
 
     this.flashI *= Math.exp(-dt * 7);
     this.flash.intensity = this.flashI * 40;
@@ -379,8 +445,9 @@ export class FX {
     for (const r of this.rings) {
       if (!r.mesh.visible) continue;
       r.t += dt;
-      const k = r.t / 0.45;
+      const k = r.t / r.dur;
       if (k >= 1) { r.mesh.visible = false; continue; }
+      r.mesh.position.addScaledVector(r.drift, dt);
       r.mesh.scale.setScalar(r.size * Math.sqrt(k));
       r.mesh.material.opacity = (1 - k) * 0.8;
     }
@@ -400,6 +467,9 @@ export class FX {
     this.flashI = 0;
     for (const s of this.shocks) s.mesh.visible = false;
     for (const r of this.rings) r.mesh.visible = false;
+    for (const c of this.rubbles) c.t = c.life;
+    this.chunks.visible = false;
+    this.points.geometry.attributes.alpha.needsUpdate = true;
     this.smoke.clear();
     this.gore.clear();
     for (const pool of this.pools) pool.mesh.visible = false;

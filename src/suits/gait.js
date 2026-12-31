@@ -21,7 +21,8 @@ class Spring {
 }
 
 export function humanGait({ arms, legs, torso, head, hips }, body) {
-  let run = 0, look = 0, glance = 0, until = 0;
+  let run = 0, look = 0, glance = 0, until = 0, aloft = 0;
+  const give = new Spring(150, 15); // how far his knees give as he lands
   const heavy = new Map();
   const ease = (joint, axis, dt, stiff = 420, damp = 34) => {
     const key = joint.uuid + axis;
@@ -30,9 +31,12 @@ export function humanGait({ arms, legs, torso, head, hips }, body) {
   };
 
   /** g: 1 on foot, 0 in the air; st: 0 standing, 1 full stride; ph: phase of the stride; fly: 1 flying flat out. */
-  return (t, dt, { g, st, ph, running, fly, strafe }) => {
+  return (t, dt, { g, st, ph, running, fly, strafe, fell }) => {
     run += ((running ? 1 : 0) - run) * (1 - Math.exp(-7 * dt));
     const still = g * (1 - Math.min(1, st * 2.5)), air = 1 - g, calm = air * (1 - fly);
+    if (g > 0.4 && aloft > 0.25) give.v += 6 + 15 * fell;
+    aloft = g < 0.4 ? aloft + dt : 0;
+    const crouch = Math.max(0, give.to(0, dt)) * g;
     const breath = Math.sin(t * 1.45), sway = (Math.sin(t * 0.43) + 0.5 * Math.sin(t * 0.97 + 1)) / 1.5;
 
     for (const l of legs) {
@@ -51,13 +55,18 @@ export function humanGait({ arms, legs, torso, head, hips }, body) {
       l.ankle.rotation.y = s * lerp(0.07, turn * 1.9, still) * g;
     }
 
+    if (crouch > 0.001) {
+      for (const l of legs) { l.hip.rotation.x -= crouch; l.knee.rotation.x += crouch * 1.9; l.ankle.rotation.x -= crouch * 0.9; }
+      body.position.y -= crouch * 0.6; // lower than it need be: his soles then set him on the ground
+    }
+
     // the hips turn with the leg that goes ahead and sink on its side; the shoulders turn the other way
     const turn = Math.sin(ph) * lerp(0.13, 0.22, run) * st * g, lift = Math.cos(ph * 2 - 0.4);
     torso.rotation.y = turn + (sway * 0.035 + look * 0.18) * still;
     hips.rotation.y = -turn * 0.55;
     hips.rotation.z = Math.cos(ph) * 0.035 * st * g;
     torso.rotation.z = Math.cos(ph) * lerp(0.03, 0.045, run) * st * g - sway * 0.022 * still - strafe * 0.06 * air;
-    torso.rotation.x = (lerp(0.035, 0.17, run) + lift * 0.018) * st * g + (breath * 0.014 - 0.05) * still + breath * 0.012 * calm;
+    torso.rotation.x = (lerp(0.035, 0.17, run) + lift * 0.018) * st * g + (breath * 0.014 - 0.05) * still + breath * 0.012 * calm + crouch * 0.45;
     body.position.x += sway * 0.02 * still;
     // standing about, he looks to one side and the other now and then
     if (t > until || t < until - 9) { until = t + 2.5 + Math.random() * 4; glance = Math.random() < 0.4 ? 0 : (Math.random() - 0.5) * 0.9; }

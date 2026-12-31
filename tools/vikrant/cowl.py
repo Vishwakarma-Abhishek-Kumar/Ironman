@@ -15,8 +15,8 @@ BAND = .0195  # the turned hem
 BRIM = np.array([(0, .140, 1.558), (.030, .135, 1.567), (.065, .121, 1.582), (.100, .096, 1.601), (.135, .066, 1.621), (.163, .046, 1.645), (.178, .033, 1.670), (.181, .028, 1.690), (.171, .030, 1.725), (.153, .038, 1.774),
                  (.137, .055, 1.818), (.121, .075, 1.850), (.093, .124, 1.885), (.054, .172, 1.906), (.024, .189, 1.919), (0, .194, 1.925)])
 # where the hood ends in a tuck at the neck, and where the mantle ends on breast, shoulders and back (its height is that of the armour)
-NECK = np.array([(0, .145, 1.552), (.034, .141, 1.559), (.077, .126, 1.571), (.119, .098, 1.589), (.155, .060, 1.609), (.187, .015, 1.632), (.196, -.030, 1.643), (.182, -.070, 1.648), (.135, -.102, 1.648), (.070, -.115, 1.646), (0, -.118, 1.645)])
-EDGE = np.array([(0, .1500, 0), (.030, .149, 0), (.074, .141, 0), (.125, .126, 0), (.178, .102, 0), (.225, .070, 0), (.252, .030, 0), (.256, -.015, 0), (.246, -.065, 0), (.212, -.108, 0), (.150, -.139, 0), (.075, -.148, 0), (0, -.148, 0)])
+NECK = np.array([(0, .145, 1.552), (.034, .141, 1.559), (.077, .126, 1.571), (.119, .098, 1.589), (.153, .060, 1.609), (.176, .015, 1.632), (.182, -.030, 1.643), (.172, -.070, 1.648), (.135, -.102, 1.648), (.070, -.115, 1.646), (0, -.118, 1.645)])
+EDGE = np.array([(0, .1500, 0), (.030, .149, 0), (.074, .141, 0), (.122, .124, 0), (.163, .095, 0), (.188, .057, 0), (.197, .015, 0), (.197, -.030, 0), (.190, -.071, 0), (.164, -.111, 0), (.115, -.136, 0), (.060, -.146, 0), (0, -.148, 0)])  # at the sides just inside the domes' gold rims
 # level cuts through the cloth: height, half as wide, where widest, how far ahead it would go without an opening, back
 CUTS = np.array([(1.50, .172, -.05, .150, -.100), (1.60, .190, -.06, .150, -.112), (1.645, .203, -.07, .143, -.120), (1.68, .209, -.07, .140, -.127), (1.721, .197, -.07, .139, -.131), (1.774, .177, -.07, .139, -.134), (1.822, .164, -.07, .157, -.133),
                  (1.867, .154, -.07, .188, -.126), (1.911, .132, -.07, .200, -.112), (1.941, .099, -.06, .155, -.093), (1.962, .070, -.04, .100, -.070), (TOP, 0, -.02, -.02, -.02)])
@@ -86,9 +86,9 @@ def folds(s, q):
 
 def fan(s, t):
     """The mantle's soft folds, spreading from the tuck (t 0) to its edge (1): metres outwards."""
-    k = 1 - abs(1 - 2 * s); side = np.where(s > .5, .012, -.012); out = 0
-    for mid, wide, high in ((.13, .026, .7), (.235, .024, 1), (.33, .030, .8), (.45, .036, 1.1), (.60, .045, .7), (.83, .060, .6)): d = (k - mid - side * (1 + 2 * t)) / (wide * (.6 + .5 * t)); out = out + high * (np.exp(-d * d) - .55 * np.exp(-(abs(d) - 1.7) ** 2))
-    return .0085 * out * step(t, .04, .45) * (1 - .45 * step(t, .7, 1)) * step(k, .05, .14)
+    k = 1 - abs(1 - 2 * s); side = np.where(s > .5, .020, -.020); out = 0
+    for mid, wide, high in ((.13, .026, .7), (.235, .024, 1), (.33, .030, .8), (.45, .036, 1.1), (.57, .034, .9), (.69, .060, .5), (.86, .048, 1.1)): d = (k - mid - side * (1 + 2 * t)) / (wide * (.6 + .5 * t)); out = out + high * (1 + .4 * np.sin(s * 41 + mid * 9)) * (np.exp(-d * d) - .55 * np.exp(-(abs(d) - 1.7) ** 2))
+    return .0100 * out * step(t, .04, .45) * (1 - .85 * step(t, .55, 1)) * step(k, .05, .14)
 
 
 hem = lambda q: .0042 * (1 - step(q, BAND - .002, BAND + .0025))  # two layers there, one behind it
@@ -106,7 +106,7 @@ def outer(s, q, want=False):
 
 
 # ---- the picture ---------------------------------------------------------------------------------
-MAIN, LIT, DEEP = [np.array(c) / 255 for c in ((57, 49, 45), (128, 111, 102), (12, 10, 9))]
+MAIN, LIT, DEEP = [np.array(c) / 255 for c in ((51, 43, 38), (115, 98, 87), (12, 10, 9))]
 
 
 def sheet():
@@ -126,7 +126,7 @@ def sheet():
     c[slice(*HOODED)] = tint(shade); high[slice(*HOODED)] = .5 * thread - .8 * line(q - BAND - .0008, .0016) - .6 * line(seam, .0016) * past
     t = np.meshgrid(px, (np.arange(*YOKED) + .5 - YOKED[0]) / (YOKED[1] - YOKED[0]))[1]; w = .2 * worn[slice(*YOKED)]
     c[slice(*HOODED)] *= 1 + cloudy(14)[slice(*HOODED), :, None] * [.045, .0, -.04]  # browner here, greyer there
-    f = fan(np.meshgrid(px / SIZE, px)[0][:YOKED[1] - YOKED[0]], t) / .0085
+    f = fan(np.meshgrid(px / SIZE, px)[0][:YOKED[1] - YOKED[0]], t) / .0100
     c[slice(*YOKED)] = tint(w + .75 * np.clip(f, -1, 1) - .9 * line(t, .09) + .35 * line(t - 1, .03) - .6 * line(t - .90, .010)); high[slice(*YOKED)] = -.6 * line(t - .90, .010)
     notch = (seam > .0025) * (seam < .0105) * (abs(q - .0085) < .0055 * (1 - (seam - .0025) / .008)); c[slice(*HOODED)] = np.where(notch[..., None], DEEP * .3, c[slice(*HOODED)]); c[960:1020, 950:1020] = LIT  # beside it a notch; the tab's own patch
     return np.clip(c, 0, 1), high
@@ -142,6 +142,7 @@ def ground(tree):
             hit = tree.ray_cast(Vector((x, -a, 1.72)), Vector((0, 0, -1)), .5)
             if hit[0]: z[i, j] = hit[0][2]
     def most(z): p = np.pad(z, 1, mode='edge'); return np.max([p[1 + i:len(z) + 1 + i, 1 + j:len(z) + 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)
+    i = np.flatnonzero(abs(g) < .180); z[:i[0]], z[i[-1] + 1:] = [z[k] - .3 * (abs(g[w]) - .180)[:, None] for k, w in ((i[0], slice(0, i[0])), (i[-1], slice(i[-1] + 1, None)))]  # his shoulder as it goes on under the domes, not the domes
     z = most(z); real = z - .004; near = lambda z: (lambda p: (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 4)(np.pad(z, 1, mode='edge'))
     for _ in range(14): z = np.maximum(z, near(z))  # cloth hangs over hollows
     for _ in range(6): z = near(z)
@@ -172,9 +173,9 @@ def pieces(tree, cols=84, rows=30, light=False):
     # the mantle: from the tuck it slopes down onto him, in folds that spread towards its edge
     N, E = outside[-1], loop(EDGE, 60, SOON); E = np.stack([np.interp(1 - abs(1 - 2 * s), np.linspace(0, 1, 61), E[:, i]) for i in (0, 1, 2)], 1) * np.stack([np.where(s > .5, -1, 1), 1 + 0 * s, 1 + 0 * s], 1)
     w = np.array([0, .08, .18, .30, .40, .48, .66, .84, 1]) if not light else np.array([0, .12, .26, .40, .52, .76, 1]); g = N + (E - N) * w[:, None, None]; tall = np.maximum(N[:, 2] - floor(N[:, 0], N[:, 1]), .012)
-    g[..., 2] = floor(g[..., 0], g[..., 1]) + .008 + (tall - .008) * np.interp(w, [0, .08, .18, .30, .40, .48, .66, .84, 1], [1, .90, .75, .56, .42, .33, .16, .05, 0])[:, None]
+    g[..., 2] = floor(g[..., 0], g[..., 1]) + .006 + (tall - .006) * np.interp(w, [0, .08, .18, .30, .40, .48, .66, .84, 1], [1, .90, .75, .56, .42, .33, .16, .05, 0])[:, None]
     for _ in range(6): g[1:, :-1, 2] = (np.roll(g[1:, :-1, 2], 1, 1) + 2 * g[1:, :-1, 2] + np.roll(g[1:, :-1, 2], -1, 1)) / 4  # no ripples from the plates below
-    g[1:, -1] = g[1:, 0]; away = unit((E - N) * [1, 1, 0]); out = fan(s[None], w[:, None]); g[..., 2] += out; g[1:] += away * out[1:, :, None] * .7; g[..., 2] = np.maximum(g[..., 2], floor(g[..., 0], g[..., 1]) + .008)
+    g[1:, -1] = g[1:, 0]; away = unit((E - N) * [1, 1, 0]); out = fan(s[None], w[:, None]); g[..., 2] += out; g[1:] += away * out[1:, :, None] * .7; g[..., 2] = np.maximum(g[..., 2], floor(g[..., 0], g[..., 1]) + .006)
     lap(g)
     under = g[-1] - [0, 0, .005] - away * .004; v = (YOKED[0] + 1 + w * (YOKED[1] - YOKED[0] - 3)) / SIZE
     add(np.concatenate([g, under[None]]), s, np.r_[v, v[-1]][:, None])
@@ -183,6 +184,6 @@ def pieces(tree, cols=84, rows=30, light=False):
     inner[..., 2] = np.maximum(inner[..., 2], floor(inner[..., 0], inner[..., 1]) + .003); inner[0] = edge[0][::2]; ring = np.stack([.088 * np.sin(2 * np.pi * k), .100 * np.cos(2 * np.pi * k), 0 * k], 1); ring[:, 2] = np.maximum(floor(ring[:, 0], ring[:, 1]) + .006, 1.606)
     low = inner[-1] + (ring - inner[-1]) * np.array([.3, .65, 1])[:, None, None]; low[..., 2] = np.minimum(np.maximum(low[..., 2], floor(low[..., 0], low[..., 1]) + .004), 1.654)  # not up against his jaw
     dark = np.concatenate([inner, low[:]]); dark[..., 1] -= .012 * np.clip(1 - np.minimum(k, 1 - k) * 2 / .16, 0, 1); add(dark, .3, .98, True)  # well behind the lap
-    P, U = np.concatenate(P), np.concatenate(U); x, z = abs(P[:, 0]), P[:, 2]; out = step(x, .16, .26) * (1 - step(z, 1.62, 1.66)) * .45; on = .4 * step(z, 1.63, 1.75) * (1 - out)  # the helmet turns inside it
+    P, U = np.concatenate(P), np.concatenate(U); x, z = abs(P[:, 0]), P[:, 2]; out = step(x, .17, .27) * (1 - step(z, 1.62, 1.66)) * .45; on = .4 * step(z, 1.63, 1.75) * (1 - out)  # the helmet turns inside it
     pull = {'head': on, 'upperArmL': out * (P[:, 0] > 0), 'upperArmR': out * (P[:, 0] < 0), 'chest': 1 - on - out}
     print('COWL', sum(len(f) - 2 for f in F), 'triangles'); return [(float(x), -float(a), float(z)) for x, a, z in P], F, U.tolist(), pull

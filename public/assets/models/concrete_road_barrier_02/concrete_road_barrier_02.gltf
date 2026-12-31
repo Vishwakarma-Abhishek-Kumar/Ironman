@@ -68,19 +68,19 @@
   ],
   "images": [
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "concrete_road_barrier_02_nor_gl",
-      "uri": "textures/concrete_road_barrier_02_nor_gl_1k.jpg"
+      "uri": "textures/concrete_road_barrier_02_nor_gl_512.webp"
     },
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "concrete_road_barrier_02_diff",
-      "uri": "textures/concrete_road_barrier_02_diff_1k.jpg"
+      "uri": "textures/concrete_road_barrier_02_diff_1k.webp"
     },
     {
-      "mimeType": "image/jpeg",
+      "mimeType": "image/webp",
       "name": "concrete_road_barrier_02_rough",
-      "uri": "textures/concrete_road_barrier_02_arm_1k.jpg"
+      "uri": "textures/concrete_road_barrier_02_arm_512.webp"
     }
   ],
   "accessors": [

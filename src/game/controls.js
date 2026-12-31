@@ -13,7 +13,7 @@ export const TOUCH_MANUAL = [
         { keys: 'Drag right', name: 'Look and aim', text: 'Slide a thumb over the right half of the screen.' },
         { keys: '▲', name: 'Lift off and climb', text: 'Tap to take off, hold to go higher.' },
         { keys: '▼', name: 'Come down and land', text: 'Hold until your feet touch the ground.' },
-        { keys: 'BOOST', name: 'Sprint and boost', text: 'Run on foot, fly faster in the air. Uses power: collect the blue cells for more.' },
+        { keys: 'BOOST', name: 'Sprint and boost', text: 'Tap to keep it on, tap again or LAND to stop, or just hold it. Run on foot, fly faster in the air. Uses power: collect the blue cells for more.' },
         { keys: 'ROLL', name: 'Barrel roll', text: 'Shrugs off incoming fire and dodges nets.' },
         { keys: 'TEAR', name: 'Break a net', text: 'Shows when a net has you. Tap it fast.' },
         { keys: 'Tap the label', name: 'Shop, sit, talk, drive', text: 'On foot, near a shop, a bench, a person or a parked vehicle.' },
@@ -31,7 +31,7 @@ export const TOUCH_MANUAL = [
         { keys: 'GAS', name: 'Drive', text: 'Hold to go faster.' },
         { keys: 'BRAKE', name: 'Brake and reverse', text: 'Hold to stop, keep holding to back up.' },
         { keys: 'HAND', name: 'Handbrake', text: 'Locks the back wheels, for tight turns.' },
-        { keys: 'FIRE', name: 'Shoot', text: 'Your right hand stays free. MSL sends a missile.' },
+        { keys: 'FIRE', name: 'Shoot', text: 'Slide the thumb to aim. MSL sends a missile.' },
         { keys: 'GET OUT', name: 'Get out', text: 'Brakes first, then climbs out.' },
       ],
     }],
@@ -42,7 +42,7 @@ export const TOUCH_MANUAL = [
       {
         title: 'Always at hand',
         rows: [
-          { keys: 'FIRE', name: 'Palm bolts', text: 'Hold to keep firing.' },
+          { keys: 'FIRE', name: 'Palm bolts', text: 'Hold to keep firing, and slide the thumb to aim.' },
           { keys: 'MSL', name: 'Missile', text: 'A homing missile at the target ahead.' },
           { keys: 'HIT', name: 'Three-hit combo', text: 'Hold to chain punches up close.' },
           { keys: 'BLOCK', name: 'Guard and parry', text: 'Hold to block, or press just before a hit to parry.' },
@@ -61,7 +61,7 @@ export const TOUCH_MANUAL = [
         title: 'Under POWERS',
         rows: [
           { keys: 'CORE BEAM', name: 'Core beam', text: 'A heavy beam from the chest.' },
-          { keys: 'TWIN BEAMS', name: 'Twin beams', text: 'Hold for a beam from each palm.' },
+          { keys: 'TWIN BEAMS', name: 'Twin beams', text: 'Hold for a beam from each palm, and slide the thumb to aim.' },
           { keys: 'SUN SWEEP', name: 'Sun sweep', text: 'A beam swept across everything ahead.' },
           { keys: 'WARD FIELD', name: 'Ward field', text: 'Soaks up three hits.' },
           { keys: 'SHOCK RING', name: 'Shock ring', text: 'A blast wave all round you.' },
