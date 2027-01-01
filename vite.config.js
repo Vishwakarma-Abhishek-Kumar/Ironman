@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { site } from './site/plugin.js'; // search tags, guide pages, sitemap
 
 // Dev-only helper: POST a PNG data URL to /__shot to save a frame to .shots/
 const devShots = {
@@ -24,7 +25,7 @@ const devShots = {
 
 export default defineConfig({
   base: './',
-  plugins: [devShots],
+  plugins: [devShots, site],
   server: { host: true, port: 5173 },
   build: {
     target: 'es2020',

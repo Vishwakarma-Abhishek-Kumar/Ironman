@@ -24,6 +24,10 @@ Open the address Vite prints (normally http://localhost:5173).
 
 On Cloudflare, `server/index.js` counts how many different browsers opened the page and pressed ENTER, per day (India time) and all-time. It keeps totals only: no IDs, no IP addresses. To read them, run [server/visitors.sql](server/visitors.sql) in the database's Console. On any other host the game simply goes uncounted.
 
+## Search engines and shared links
+
+`site/` holds what people see before they play: the title, description and share card, the data for search engines, and the guide pages (`/about`, `/how-to-play`, `/missions`, `/powers`). The build turns it into pages, `sitemap.xml`, `robots.txt` and `_headers`. If the game moves to another address, change `URL` in `site/site.js`. The tables of controls come from `src/game/controls.js`; the rest of the guide is written by hand in `site/pages.js`.
+
 ## Controls
 
 | Input | Action |
@@ -57,6 +61,7 @@ Free Flight, Ring Rush, Drone Siege, Street Patrol. The Hangar plays Vikrant's s
     src/suits   Vikrant: stats, skeleton, movement and suit-up
     src/ui      HUD and hangar
     server      the visitor count, on Cloudflare
+    site        search tags and the guide pages
     public/assets  sky images and surface textures
     public/models  Vikrant's model, built by tools/vikrant
 

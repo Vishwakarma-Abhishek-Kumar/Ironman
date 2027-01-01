@@ -4,9 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#070d1c" />
-  <title>VIKRANT</title>
-  <meta name="description" content="Suit up as Vikrant and fly over a living Indian city." />
+  <!-- site:head -->
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,6 +21,12 @@
   <link rel="stylesheet" href="/src/menu.css" />
 </head>
 <body>
+<noscript>
+  <style>#app { display: none; } html, body { overflow: auto; } body { padding: 24px; } noscript :is(h1, p) { max-width: 640px; margin-bottom: 1em; } noscript a { color: #ffd873; }</style>
+  <h1>VIKRANT: a free 3D superhero flying game</h1>
+  <p>Fly over a living Indian city, race through rings, fight drones and drive cars, in your browser. The game needs JavaScript: switch it on and open this page again.</p>
+  <p>Read about it first: <a href="/about">about the game</a>, <a href="/how-to-play">how to play</a>, <a href="/missions">missions</a>, <a href="/powers">powers</a>.</p>
+</noscript>
 <div id="app">
   <canvas id="view"></canvas>
   <canvas id="overlay"></canvas>
@@ -39,7 +46,7 @@
   <section id="loading" class="screen show waits">
     <div class="hero-art" aria-hidden="true"><div class="hero-pic"><picture><source media="(orientation: portrait)" srcset="/assets/site/city-tall.webp" /><img src="/assets/site/city.webp" alt="" /></picture><img class="ship" src="/assets/site/ship.webp" alt="" /><i class="core-glow"></i></div></div>
     <div class="load-box title">
-      <h1 class="logo" aria-label="VIKRANT"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
+      <h1 class="logo"><span class="said">VIKRANT</span><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
       <p class="cry">Rise. Fight. Protect.</p>
       <i class="flare"></i>
       <p class="motto">Stronger. Smarter. Braver.</p>
@@ -69,7 +76,7 @@
     <div class="hero">
       <p class="motto"><span>Stronger.</span> <span>Smarter.</span> <span>Braver.</span></p>
       <div class="title">
-        <h1 class="logo" aria-label="VIKRANT"><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
+        <h1 class="logo"><span class="said">VIKRANT</span><svg viewBox="0 0 120 100" aria-hidden="true"><path d="M0 4 34 4 60 62 86 4 120 4 60 100Z" fill="url(#gold)"/><path d="M16 13 30 13 60 78 90 13 104 13 60 86Z" fill="#0b1430"/><path d="M34 4 46 4 60 38 74 4 86 4 60 62Z" fill="url(#gold)" opacity=".75"/></svg><span aria-hidden="true">IKRANT</span></h1>
         <p class="cry">Rise. Fight. Protect.</p>
         <i class="flare"></i>
         <p class="lead">Step into a vibrant world and<br />become the ultimate hero.</p>
@@ -100,7 +107,7 @@
       </div>
     </section></div>
     <nav class="missions" id="modeList" aria-label="Missions"></nav>
-    <p class="made">Forged by <b>Abhishek Kumar</b> <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer" aria-label="console.log_starlord on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><path d="M17.2 6.8h.01"/></svg>@console.log_starlord</a><button type="button" data-open="credits">Credits &amp; copyright</button></p>
+    <p class="made">Forged by <b>Abhishek Kumar</b> <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer" aria-label="console.log_starlord on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><path d="M17.2 6.8h.01"/></svg>@console.log_starlord</a><a class="guide" href="/about" target="_blank" rel="noopener">Game guide</a><button type="button" data-open="credits">Credits &amp; copyright</button></p>
   </section>
 
   <!-- HANGAR: the suit gallery -->

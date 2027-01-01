@@ -59,6 +59,7 @@
 
 .logo { display: flex; align-items: flex-end; font-style: italic; font-weight: 900; line-height: 1; letter-spacing: .005em; filter: drop-shadow(0 .06em .16em rgba(0,0,0,.75)); }
 .logo svg { width: 1.63em; height: 1.36em; margin-right: -.1em; fill: none; stroke: none; flex: none; }
+.logo .said { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers and search engines */
 .logo span { background: var(--gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .1em; }
 .motto { text-transform: uppercase; letter-spacing: .24em; color: #d5e1fa; font-weight: 500; text-shadow: 0 1px 6px #060c1c; }
 
@@ -100,6 +101,7 @@
 .made a { display: inline-flex; align-items: center; gap: .3em; margin-left: .5em; font-weight: 600; color: #ffd873; text-decoration: none; }
 .made a:hover, .made button:hover { color: #fff; text-decoration: underline; }
 .made button { margin-left: .5em; padding-left: .9em; border-left: 1px solid rgba(185,203,238,.4); font: inherit; font-weight: 600; color: #b9cbee; }
+.made .guide { padding-left: .9em; border-left: 1px solid rgba(185,203,238,.4); color: #b9cbee; }
 .made a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .made svg { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 #loading .made { bottom: calc(.6em + var(--safe-b)); }
@@ -213,7 +215,7 @@
   .hero-go { width: 100%; max-width: 26em; margin-top: .9em; } .hero-go .fly { width: 100%; }
   .missions { order: 1; display: grid; gap: .55em; padding: 1em 14px 0; }
   #menu .made { position: relative; bottom: 0; order: 3; padding-top: 1.4em; font-size: 13px; flex-wrap: wrap; }
-  .made button { flex-basis: 100%; margin: 0; padding: .7em 0; border: 0; }
+  .made button, .made .guide { flex-basis: 100%; justify-content: center; margin: 0; padding: .7em 0; border: 0; }
   .credits dl > div { grid-template-columns: 112px 1fr; }
   .mode-card { --s: 1.1em; height: 5.3em; margin: 0; }
   .mode-card i::after { background: linear-gradient(90deg, rgba(5,14,54,.93) 12%, transparent 80%); }

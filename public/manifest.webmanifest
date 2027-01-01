@@ -1,11 +1,33 @@
 {
   "name": "VIKRANT",
   "short_name": "VIKRANT",
-  "description": "Suit up as Vikrant and fly over a living Indian city.",
+  "description": "A free 3D superhero flying game set in a living Indian city.",
   "start_url": "/",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#070d1c",
   "theme_color": "#070d1c",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }
