@@ -68,10 +68,11 @@ const own = { camera: Object.getPrototypeOf(g).updateCamera, aim: Object.getProt
 /**
  * A shot in the city. `at`, `yaw`, `pitch`: where he starts. `lead`: seconds run before the first frame, for the
  * street to fill. `act(t, k)`: presses keys and turns him (k.hold, k.tap). `cam(t, camera, P)`: places the camera;
- * without it the game's own follows. `aim(t)`: what he shoots at.
+ * without it the game's own follows. `aim(t)`: what he shoots at. `rate(t)`: how fast time runs.
  */
-export async function flight(name, { at: from, yaw = 0, pitch = 0, vel, lead = 2, seconds = 3, head = 'helmet', air = true, set, act, cam, aim, every = 1, scale = 1, quality = 0.95, seedNo = 11, only, time = 'day' }) {
+export async function flight(name, { at: from, yaw = 0, pitch = 0, vel, lead = 2, seconds = 3, head = 'helmet', air = true, set, act, cam, aim, every = 1, scale = 1, quality = 0.95, seedNo = 11, only, time = 'day', rate, exposure = 0.92 }) {
   if (g.settings.time !== time) { g.settings.time = time; g.applyEnvironment(); await settle(5000); }
+  renderer.toneMappingExposure = exposure;
   seed(seedNo);
   g.start('free', 'veteran', P.def);
   g.hud = null;
@@ -79,7 +80,7 @@ export async function flight(name, { at: from, yaw = 0, pitch = 0, vel, lead = 2
   for (const p of [...g.pickups.list]) g.pickups.remove(p); g.pickups.list = []; g.pickups.keepPower = () => {}; g.mode.update = () => {}; g.pickups.add = () => {}; // nothing to collect floats about
   g.shield.offence = () => {}; // passers-by are kept out of the way instead
   P.reset(v(...from), yaw); P.pitch = pitch; if (air) { P.grounded = false; P.groundAmt = 0; }
-  const k = { hold: (...codes) => codes.forEach((c) => input.keys.add(c)), tap: (c) => { input.pressed.add(c); input.keys.add(c); taps.add(c); }, free: (...codes) => codes.forEach((c) => input.keys.delete(c)), fire: (on) => { input.mouseFire = on; }, alt: (on) => { input.mouseAlt = on; } };
+  const k = { hold: (...codes) => codes.forEach((c) => input.keys.add(c)), tap: (c) => { input.pressed.add(c); input.keys.add(c); taps.add(c); }, free: (...codes) => codes.forEach((c) => input.keys.delete(c)), fire: (on) => { input.mouseFire = on; }, alt: (on) => { if (on) input.keys.add('Power:beams'); else input.keys.delete('Power:beams'); } };
   const taps = new Set(), dt = 1 / FPS, foes = [], target = (t) => { const e = aim?.(t); return e && (e.pos || e); };
   input.reset(); input.enabled = false;
   let t = -lead;
@@ -102,7 +103,7 @@ export async function flight(name, { at: from, yaw = 0, pitch = 0, vel, lead = 2
       clock = t;
       P.energy = P.stats.maxEnergy; P.hp = P.stats.maxHp;
       if (t >= 0) act?.(t, k, P, stage); else { P.pos.set(...still); P.vel.set(0, 0, 0); }
-      g.update(dt);
+      g.update(dt * (t >= 0 && rate ? rate(t) : 1)); // under 1 is slow motion
       input.pressed.clear(); input.altPressed = false; for (const c of taps) input.keys.delete(c); taps.clear();
       if (t >= 0) {
         if (n % 6 === 0) track.push([+t.toFixed(2), ...P.pos.toArray().map((x) => +x.toFixed(1)), +P.speed.toFixed(0)]);

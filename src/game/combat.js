@@ -256,6 +256,7 @@ export class Enemies {
     this.scene = scene; this.fx = fx; this.audio = audio;
     this.list = [];
     this.onKill = null;
+    this.boost = 1; // what Omega's overdrive does to every blow
     this.kit = new MachineKit();
   }
 
@@ -367,7 +368,7 @@ export class Enemies {
 
   damage(e, amount, at) {
     if (!e.alive) return;
-    e.hp -= amount;
+    e.hp -= amount * this.boost * (e.frozen > 0 ? 1.5 : 1);
     e.hitT = 0.12;
     this.audio.from(e.pos, () => this.audio.hit(), 120); // so that a hit far off still answers
     if (e.hp <= 0) this.kill(e);
@@ -390,8 +391,9 @@ export class Enemies {
     for (const e of this.list) {
       if (!e.alive) continue;
       e.hitT -= dt;
+      if (e.frozen > 0) { e.frozen -= dt; continue; } // in ice: see powers.js
       const dist = e.pos.distanceTo(P);
-      const goal = e.quarry || P; // what it heads for: the suit, or where it was last seen
+      const goal = e.quarry || (player.hidden && player.lastSeen) || P; // what it heads for: the suit, or where it was last seen
       if (e.type === 'drone' || e.type === 'heavy') {
         e.orbitA += dt * e.orbitSpd;
         _v.set(goal.x + Math.cos(e.orbitA) * e.orbitR, goal.y + e.orbitH + Math.sin(time * 0.7 + e.seed) * 8, goal.z + Math.sin(e.orbitA) * e.orbitR);
@@ -490,6 +492,7 @@ export class Enemies {
 
   fireAt(e, player, proj, count, speed, diff, origin = null) {
     if (player.netted && e.shield) return; // they want him alive
+    if (player.hidden) return;
     const P = player.pos;
     const o = origin ? origin.clone() : e.pos.clone();
     const d = o.distanceTo(P);

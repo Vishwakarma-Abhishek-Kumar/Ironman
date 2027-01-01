@@ -174,10 +174,11 @@ export class Game {
     this.player.reset(new THREE.Vector3(plaza.x, 1.5 * suitDef.build.scale, plaza.z + 10), Math.PI * 0.25);
     this.player.model.setFlamesVisible(true);
     this.modeId = modeId;
+    this.runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; // a mission is paid for once: see progress.js
     this.diffKey = diffKey;
     this.diff = DIFFICULTY[diffKey] || DIFFICULTY.veteran;
     this.score = 0; this.combo = 0; this.comboT = 0; this.mult = 1;
-    this.stats = { kills: 0, rings: 0, shards: 0, shots: 0, hits: 0 };
+    this.stats = { kills: 0, rings: 0, shards: 0, shots: 0, hits: 0, powers: 0 };
     this.fireCd = 0; this.missileCd = 0; this.pending = false;
     this.lock = null; this.deathT = 0; this.ended = false; this.freezePlayer = false;
     this.timeScale = 1;
@@ -516,7 +517,7 @@ export class Game {
     else if (this.abilities.gunT <= 0) this.pending = false;
     if (this.pending && this.abilities.armed && this.fireCd <= 0 && !this.abilities.carrying) {
       this.pending = false;
-      this.fireCd = P.stats.fireRate;
+      this.fireCd = P.stats.fireRate / (P.free ? 1.5 : 1);
       this.abilities.kick = 1;
       const origin = P.model.palms[1].getWorldPosition(new THREE.Vector3()); // the right palm, every time
       const dir = aim.point.clone().sub(origin).normalize();

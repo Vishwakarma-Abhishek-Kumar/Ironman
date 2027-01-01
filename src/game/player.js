@@ -329,7 +329,7 @@ export class Player {
     _t.addScaledVector(_fw, fwdIn * a * bm);
     _t.addScaledVector(UP, V * a * 0.85);
     this.vel.addScaledVector(_t, dt);
-    const maxS = (this.boosting ? S.maxSpeed * 2.1 : S.maxSpeed) * (this.perk?.kind === 'swift' ? 1.15 : 1);
+    const maxS = (this.boosting ? S.maxSpeed * 2.1 : S.maxSpeed) * (this.perk?.kind === 'swift' ? 1.15 : 1) * (this.drive || 1);
     let k = (a * bm) / maxS;
     const idle = Math.abs(F) + Math.abs(V) < 0.05 && !this.boosting;
     if (idle) k *= 1.7;
@@ -396,7 +396,7 @@ export class Player {
   }
 
   /** What the special weapons draw, as a share of their full cost. */
-  get thrift() { return this.perk?.kind === 'thrift' ? 0.65 : 1; }
+  get thrift() { return this.free ? 0 : this.perk?.kind === 'thrift' ? 0.65 : 1; }
 
   /** A barrel roll, -1 to the left or 1 to the right. False if it cannot start. */
   startRoll(dir) {

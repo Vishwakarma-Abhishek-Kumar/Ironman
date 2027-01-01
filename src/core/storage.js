@@ -14,7 +14,13 @@ const defaultProfile = () => ({
   xp: 0,          // total earned: drives pilot level
   lastDiff: 'veteran',
   best: {},
-  stats: { flights: 0, wins: 0, kills: 0, rings: 0, shards: 0, distance: 0, time: 0 },
+  stats: { flights: 0, wins: 0, kills: 0, rings: 0, shards: 0, distance: 0, time: 0, powers: 0, aces: 0, dailies: 0 },
+  // see progress.js
+  suit: 'vikrant',
+  owned: ['vikrant'],
+  achieved: {},   // id: when
+  daily: null,    // { day, tasks: [{ id, at, done }] }
+  runs: [],       // the last missions paid for, so that none is paid twice
 });
 
 const isMobile = () => window.matchMedia('(pointer: coarse)').matches;
@@ -32,6 +38,7 @@ const defaultSettings = (weak) => ({
   showFps: false,
   showKeys: true,
   head: 'bare', // Vikrant's: or 'hood', 'helmet' or 'stealth hood'
+  heads: {}, // and in the suits he unlocks
   power: 'beams', // the one the right mouse button uses
   muted: false,
 });
@@ -43,9 +50,10 @@ function write(key, v) {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable */ }
 }
 
-export function loadProfile() {
+/** The save as it is now: another tab may have written to it. `held` stands in where the browser keeps nothing. */
+export function loadProfile(held = null) {
   const d = defaultProfile();
-  const p = read(PKEY) || {};
+  const p = read(PKEY) || held || {};
   return { ...d, ...p, best: { ...d.best, ...(p.best || {}) }, stats: { ...d.stats, ...(p.stats || {}) } };
 }
 export function saveProfile(p) { write(PKEY, p); }
@@ -58,10 +66,13 @@ export function loadSettings(weak) {
 }
 export function saveSettings(s) { write(SKEY, s); }
 
-/** Level curve: level n needs 250 * n^2 XP total. */
+/** XP in all at which a level begins: 250 (n - 1)^2. */
+export const xpFor = (level) => 250 * (level - 1) ** 2;
+
+/** Level curve: level n ends at 250 * n^2 XP total. */
 export function pilotLevel(xp) {
   const level = Math.floor(Math.sqrt(xp / 250)) + 1;
-  const cur = 250 * (level - 1) ** 2;
-  const next = 250 * level ** 2;
-  return { level, progress: (xp - cur) / (next - cur) };
+  const cur = xpFor(level);
+  const next = xpFor(level + 1);
+  return { level, progress: (xp - cur) / (next - cur), into: xp - cur, needs: next - cur, left: next - xp };
 }

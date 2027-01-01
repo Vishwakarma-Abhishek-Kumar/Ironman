@@ -3,6 +3,7 @@ import { bodied } from './glow.js';
 import { clamp, lerp, rand, angleDiff, segPointDist } from '../core/util.js';
 import { carKit } from '../world/vehicles.js';
 import { Arsenal } from './arsenal.js';
+import { SuitPower } from './powers.js';
 
 // The 'Suit abilities' of controls.js (palm bolts stay in game.js). Each frame the game calls
 // before(), then player.update() with movement blanked while `locked`, then after().
@@ -20,6 +21,7 @@ const _c = new THREE.Color();
 // [energy, seconds before it can be used again]; shock ring and dive slam share `burst`
 const COST = {
   corebeam: [18, 8], salvo: [14, 5], sweep: [24, 10], ward: [20, 9], grapple: [0, 0.5],
+  cloak: [24, 16], inferno: [28, 12], freeze: [26, 14], blink: [12, 3.5], gravity: [30, 15], surge: [6, 18], overdrive: [40, 28], // of the suits, in place of ward: see powers.js
   disc: [12, 3], bow: [10, 1.6], mace: [18, 6], // Vikrant's, in place of salvo, jets and fracture
   shockring: [22, 3.6], slam: [24, 3.6], fracture: [16, 6], carthrow: [14, 6],
 };
@@ -73,6 +75,7 @@ export class Abilities {
     this.lent = []; // traffic cars taken off the road, to be put back later
     this.carMesh = null;
     this.arsenal = new Arsenal(game, this);
+    this.suit = new SuitPower(game, this);
     this.reset();
   }
 
@@ -87,8 +90,9 @@ export class Abilities {
     this.ringT = this.crackT = -1;
     this.pose = null; this.poseW = 0; this.angle = 0; this.elev = 0;
     this.gunT = this.gunW = this.kick = 0;
-    Object.assign(this.cd, { disc: 0, bow: 0, mace: 0 });
+    Object.assign(this.cd, { disc: 0, bow: 0, mace: 0, cloak: 0, inferno: 0, freeze: 0, blink: 0, gravity: 0, surge: 0, overdrive: 0 });
     this.arsenal.reset();
+    this.suit.reset();
     for (const { car } of this.lent) car.hidden = false;
     this.lent.length = 0;
     this.removeCar();
@@ -106,6 +110,8 @@ export class Abilities {
 
   /** Damage on its way to the suit. The ward takes three hits whole. */
   absorb(amount) {
+    amount = this.suit.absorb(amount);
+    if (amount <= 0) return 0;
     if (this.wardT <= 0 || this.wardHits <= 0) return amount;
     this.wardHits--;
     this.wardFlash = 1;
@@ -129,7 +135,9 @@ export class Abilities {
     if (this.slam) this.stepSlam(dt, input);
     else if (this.reel) this.stepReel(dt, input);
 
-    if (use('ward', 'Digit5') && this.spend('ward')) { this.wardT = 3.2; this.wardHits = 3; this.wardFlash = 1; G.audio.chime(); }
+    const own = this.suit.name;
+    if (own !== 'ward') { if (use(own, 'Digit5') && this.spend(own)) this.suit.start(); }
+    else if (use('ward', 'Digit5') && this.spend('ward')) { this.suit.start(); this.wardT = 3.2; this.wardHits = 3; this.wardFlash = 1; G.audio.chime(); }
 
     // one new move at a time, and none while another has hold of the suit
     if (!this.locked && !(G.tricks?.locked || G.maneuvers?.locked || G.melee?.move)) {
@@ -185,6 +193,7 @@ export class Abilities {
     if (this.arsenal.has) this.arsenal.update(dt);
 
     this.updateWard(dt);
+    this.suit.update(dt);
     this.updateCar(dt);
     this.updateRing(dt);
     this.updateCracks(dt);

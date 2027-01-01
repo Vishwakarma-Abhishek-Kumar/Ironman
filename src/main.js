@@ -5,10 +5,12 @@ import { AudioSys } from './core/audio.js';
 import { Game } from './game/game.js';
 import { MODES, DIFFICULTY } from './game/modes.js';
 import { MANUAL as KEY_MANUAL, TOUCH_MANUAL } from './game/controls.js';
-import { SUITS } from './suits/suits.js';
+import { suitById, headsOf } from './suits/suits.js';
 import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
-import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
+import { Gallery, countTo, portrait } from './ui/gallery.js';
+import { Progress } from './core/progress.js';
+import { loadSettings, saveSettings, pilotLevel } from './core/storage.js';
 import { fmtTime } from './core/util.js';
 import { countPerson } from './core/visitors.js';
 import { Pace } from './core/pace.js';
@@ -40,7 +42,9 @@ function builtIn() {
   return /Intel(?!.*\bArc\b)|Radeon(\(TM\))? (Vega \d+ )?Graphics|SwiftShader|Basic Render/i.test(name);
 }
 const settings = loadSettings(builtIn());
-let profile = loadProfile();
+const progress = new Progress();
+let { profile } = progress; // always the save as it is: see progress.js
+progress.on((p) => { profile = p; });
 const audio = new AudioSys();
 audio.setVolumes(settings.music, settings.sfx);
 audio.setMuted(settings.muted);
@@ -102,7 +106,7 @@ function applyPace(keep) {
 // ---------------- State ----------------
 var state = 'loading';  // (var: the sideways card asks for it before it is set)
 // loading | menu | hangar | playing | paused | results
-const currentSuit = SUITS[0];
+let currentSuit = suitById(profile.suit); // the one he has on; the gallery may be showing another
 let selectedMode = MODES[0];
 let selectedDiff = profile.lastDiff || 'veteran';
 
@@ -215,12 +219,6 @@ function renderPilot() {
   $('xpFill').style.width = `${(lv.progress * 100).toFixed(1)}%`;
 }
 
-/** The four ratings as segmented bars. */
-function barsHtml(def) {
-  return [['Speed', 'speed'], ['Armor', 'armor'], ['Power', 'power'], ['Energy', 'energy']]
-    .map(([label, key]) => `<div class="spec-bar"><span>${label}</span><i style="--v:${Math.min(1, def.stats[key] / 10)}"></i><b class="mono">${def.stats[key]}</b></div>`).join('');
-}
-
 function goMenu() {
   state = 'menu';
   menuFrames = 0;
@@ -237,14 +235,6 @@ function goMenu() {
 }
 
 // ---------------- Hangar ----------------
-function renderHangar() {
-  const s = currentSuit;
-  $('hName').textContent = s.name;
-  $('hDesc').textContent = s.desc;
-  $('hStats').innerHTML = barsHtml(s);
-  $('hXp').textContent = `${profile.xp.toLocaleString()} XP`;
-  $('hLevel').textContent = `Level ${pilotLevel(profile.xp).level}`;
-}
 /** Back to the loading bar if the shaders are not there yet, and on with `then` once they are. */
 function whenWarm(then) {
   if (!warming) return true;
@@ -259,10 +249,11 @@ function goHangar() {
   state = 'hangar';
   hangar.setLayout('hangar');
   hangar.dragEnabled = true;
-  renderHangar();
+  showScreen('hangar');
+  gallery.enter();
+  hangar.changeSuit(currentSuit, headOf(currentSuit));
   hangar.playSuitUp();
   renderPilot();
-  showScreen('hangar');
   audio.click();
 }
 
@@ -292,7 +283,7 @@ function updateDiff() {
 function launch() {
   sideways?.hold();
   closeModal('briefing');
-  profile.lastDiff = selectedDiff; saveProfile(profile);
+  progress.setDiff(selectedDiff);
   audio.init();
   if (!whenWarm(launch)) return;
   state = 'playing';
@@ -337,29 +328,34 @@ game.onFinish = (res) => {
   input.enabled = false;
   input.exitLock();
   $('touch').classList.remove('show');
-  // XP + records
-  const diff = DIFFICULTY[res.diffKey] || DIFFICULTY.veteran;
-  const xp = Math.round((res.score * 0.5 + (res.win ? 400 : 60)) * (res.modeId === 'free' ? 1 : diff.xp));
-  profile.xp += xp;
-  const st = profile.stats;
-  st.flights++; st.kills += res.raw.kills; st.rings += res.raw.rings; st.shards += res.raw.shards;
-  st.distance += res.raw.distance; st.time += res.raw.time; if (res.win && res.modeId !== 'free') st.wins++;
-  let newBest = false;
-  if (res.best) {
-    const cur = profile.best[res.best.key];
-    if (cur == null || (res.best.lower ? res.best.value < cur : res.best.value > cur)) { profile.best[res.best.key] = res.best.value; newBest = true; }
-  }
-  saveProfile(profile);
+  const { kills, rings, shards, powers, distance, time } = res.raw;
+  const run = { id: game.runId, mode: res.modeId, diff: res.diffKey, win: res.win, score: res.score, best: res.best, kills, rings, shards, powers, distance, time, times: res.modeId === 'free' ? 1 : (DIFFICULTY[res.diffKey] || DIFFICULTY.veteran).xp };
+  const earned = progress.mission(run), newBest = run.newBest;
 
   $('rEyebrow').textContent = newBest ? 'NEW PERSONAL BEST' : 'MISSION REPORT';
   $('rTitle').textContent = res.title;
   $('rTitle').style.color = res.win ? '' : 'var(--danger)';
   $('rSub').textContent = res.sub;
   $('rGrid').innerHTML = res.stats.map(([k, v]) => `<div><small>${k}</small><b class="mono">${v}</b></div>`).join('');
-  $('rXp').textContent = `+${xp.toLocaleString()}`;
+  showEarned(earned);
 
   openModal('results');
 };
+
+/** What a mission paid, line by line, and what it opened. */
+function showEarned({ lines, unlocked, from, to, before, level }) {
+  const lv = pilotLevel(to), was = pilotLevel(from);
+  $('rXp').count = 0; countTo($('rXp'), to - from, (n) => `+${Math.round(n).toLocaleString()}`, 1400);
+  $('rLines').innerHTML = lines.map((l) => `<li class="${l.kind}"><span>${{ achievement: 'Achievement · ', daily: 'Daily challenge · ' }[l.kind] || ''}${l.label}</span><b>+${l.xp.toLocaleString()}</b></li>`).join('');
+  $('rLevel').textContent = level > before ? `LEVEL UP · ${level}` : `LEVEL ${level}`;
+  $('rLeft').textContent = `${Math.round(lv.left).toLocaleString()} XP to ${level + 1}`;
+  const bar = $('rBar'); bar.style.transition = 'none'; bar.style.width = `${level > before ? 0 : was.progress * 100}%`; void bar.offsetWidth;
+  bar.style.transition = ''; bar.style.width = `${lv.progress * 100}%`;
+  const box = $('rSuits');
+  box.innerHTML = unlocked.map((s) => `<button class="got-suit" data-suit="${s.id}" style="--glow:#${s.colors.glow.toString(16).padStart(6, '0')}"><img src="${portrait(s.id)}" alt=""><span><b>${s.name} SUIT UNLOCKED</b><small>${s.power.name} · see it in the gallery</small></span></button>`).join('');
+  for (const b of box.children) b.addEventListener('click', () => { closeModal('results'); goMenu(); goHangar(); gallery.look(suitById(b.dataset.suit)); });
+  if (level > before || unlocked.length) setTimeout(() => audio.win(), 700);
+}
 
 // ---------------- Stats ----------------
 function renderStats() {
@@ -416,8 +412,9 @@ function bindSettings() {
   on('sFps', 'change', (e) => { settings.showFps = e.target.checked; saveSettings(settings); });
   on('sKeys', 'change', (e) => { settings.showKeys = e.target.checked; saveSettings(settings); showKeys(); });
   on('sReset', 'click', () => {
-    if (!confirm('Reset all XP and records? This cannot be undone.')) return;
-    profile = resetProfile();
+    if (!confirm('Reset all XP, records, achievements and unlocked suits? This cannot be undone.')) return;
+    progress.reset();
+    wear(suitById(profile.suit));
     renderModeList(); renderPilot();
     toast('PROGRESS RESET');
   });
@@ -450,21 +447,39 @@ function restart() {
   input.requestLock();
 }
 /** What Vikrant wears on his head: the same choice in the Hangar and in play, kept for next time. */
-const HEADS = ['bare', 'hood', 'helmet', 'stealth hood'];
+function headOf(suit) {
+  const all = headsOf(suit), kept = suit.id === 'vikrant' ? settings.head : settings.heads?.[suit.id];
+  return all.includes(kept) ? kept : all[0];
+}
 function nextHead() {
-  settings.head = HEADS[(HEADS.indexOf(settings.head) + 1) % HEADS.length];
+  const suit = state === 'hangar' ? gallery.shown : currentSuit, all = headsOf(suit), head = all[(all.indexOf(headOf(suit)) + 1) % all.length];
+  if (suit.id === 'vikrant') settings.head = head; else settings.heads = { ...settings.heads, [suit.id]: head };
   saveSettings(settings);
   showHead();
   audio.click();
 }
 function showHead() {
-  hangar.setHead(settings.head);
-  game.player?.setHead(settings.head);
-  $('hHood').textContent = `HEAD: ${settings.head.toUpperCase()}`;
+  const shown = state === 'hangar' ? gallery.shown : currentSuit;
+  hangar.setHead(headOf(shown));
+  game.player?.setHead(headOf(currentSuit));
+  $('hHood').textContent = `HEAD: ${headOf(shown).toUpperCase()}`;
+}
+/** Puts a suit on for play, and has its shaders ready before he flies in it. */
+async function wear(suit) {
+  if (currentSuit.id === suit.id && game.player.def?.id === suit.id) return;
+  currentSuit = suit;
+  const P = game.player;
+  P.setHead(headOf(suit));
+  P.setSuit(suit);
+  showPowers();
+  const { model } = P;
+  await model.ready;
+  if (P.model === model) await renderer.compileAsync(model.root, game.camera, game.scene).catch(() => {});
 }
 /** The touch buttons for the weapons that only Vikrant has. */
 function showPowers() {
   const hero = !!currentSuit.hero;
+  $('btnSuit').textContent = currentSuit.power.name.toUpperCase();
   for (const b of document.querySelectorAll('#powerTray .only-hero')) b.hidden = !hero;
   for (const b of document.querySelectorAll('#powerTray [data-hero]')) { b.dataset.suit ||= b.textContent; b.textContent = hero ? b.dataset.hero : b.dataset.suit; }
 }
@@ -477,12 +492,33 @@ function systemKey(code) {
   else if (code === 'KeyR' && (state === 'playing' || (state === 'paused' && modalStack[modalStack.length - 1] === 'pause')) && !game.ended) restart();
 }
 function hangarKey(e) {
-  if (e.code === 'KeyE') { hangar.playSuitUp(); audio.click(); }
+  if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && gallery.tab !== 'progress') { gallery.step(e.code === 'ArrowLeft' ? -1 : 1); audio.click(); }
+  else if (e.code === 'Enter' && !e.target.closest?.('button')) gallery.act();
+  else if (e.code === 'KeyE') { hangar.playSuitUp(); audio.click(); }
   else if (e.code === 'KeyY') nextHead();
   else if (e.code === 'KeyG' || e.code === 'Escape') { goMenu(); audio.click(); }
   else return;
   e.preventDefault();
 }
+
+// ---------------- Gallery ----------------
+/** How high he stands in the frame, clear of what lies along its foot. */
+const RISE = { suits: () => (innerWidth < innerHeight ? 0.12 : 0.095), powers: () => (innerWidth < innerHeight ? 0.13 : 0), progress: () => 0 };
+const gallery = new Gallery(progress, {
+  look: (suit) => {
+    hangar.changeSuit(suit, headOf(suit));
+    $('hHood').textContent = `HEAD: ${headOf(suit).toUpperCase()}`;
+    $('hFlash').classList.remove('go'); void $('hFlash').offsetWidth; $('hFlash').classList.add('go');
+  },
+  tab: (tab) => { hangar.targetRise = RISE[tab](); hangar.powers.stop(); },
+  equip: (suit) => { wear(suit); audio.chime(); if (hangar.change) hangar.sparks.burst(suit.colors.glow, 200, 2.4); else hangar.playSuitUp(); toast(`${suit.name} SUIT EQUIPPED`); },
+  refuse: (suit) => { audio.crash?.(); toast(`${suit.name} UNLOCKS AT LEVEL ${suit.level}`); },
+  fly: () => { selectedMode = MODES[0]; launch(); },
+  show: () => hangar.showPower(),
+  click: () => audio.click(),
+});
+// another tab may have changed what he wears, or reset it all
+progress.on((p) => { if (game.player?.def && currentSuit.id !== p.suit && (state === 'menu' || state === 'hangar')) wear(suitById(p.suit)); });
 
 // ---------------- Wiring ----------------
 function bindUI() {
@@ -646,6 +682,7 @@ async function boot() {
     game.applyQuality();
     applyPace();
     game.resize(innerWidth, innerHeight);
+    game.player.setHead(headOf(currentSuit));
     game.player.setSuit(currentSuit);
     await game.player.model.ready;
     progress(0.95, 'WARMING UP THE CITY');

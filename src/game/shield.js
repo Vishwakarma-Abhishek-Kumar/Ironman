@@ -64,7 +64,7 @@ export class Shield {
     this.look -= dt;
     if (this.look <= 0) {
       this.look = 0.25;
-      this.spotted = this.units.some((e) => e.pos.distanceTo(P.pos) < 260 && city.lineClear(_v.copy(e.pos).setY(e.pos.y + 3), P.pos, 8));
+      this.spotted = !P.hidden && this.units.some((e) => e.pos.distanceTo(P.pos) < 260 && city.lineClear(_v.copy(e.pos).setY(e.pos.y + 3), P.pos, 8));
     }
     this.unseen = this.spotted ? 0 : this.unseen + dt;
     if (this.spotted) this.known.copy(P.pos);

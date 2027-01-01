@@ -167,7 +167,7 @@ export const MANUAL = [
           { id: 'beams', keys: 'Scroll', name: 'Twin beams', text: 'A beam from each palm, for as long as you hold.' },
           { id: 'corebeam', keys: '1', name: 'Core beam', text: 'A heavy beam from the chest.' },
           { id: 'sweep', keys: '4', name: 'Sun sweep', text: 'A beam swept in an arc across everything ahead.' },
-          { id: 'ward', keys: '5', name: 'Ward field', text: 'Soaks up three hits in 3.2 s.' },
+          { id: 'ward', keys: '5', name: 'Suit power', text: 'Each suit has its own. Vikrant’s is the ward field: three hits in 3.2 s.' },
           { id: 'grapple', keys: '6', name: 'Grapple line', text: 'Aim at a building within 155 m and hold to reel in.' },
           { id: 'shockring', keys: 'Scroll', name: 'Shock ring', text: 'A blast wave all round you.' },
           { id: 'slam', keys: 'Scroll', name: 'Dive slam', text: 'Plunge from the air. Space cancels. Shares a cooldown with shock ring.' },

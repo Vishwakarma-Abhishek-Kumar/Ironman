@@ -19,6 +19,7 @@
   <link rel="preload" as="image" href="/assets/site/city-tall.webp" media="(orientation: portrait)" />
   <link rel="stylesheet" href="/src/style.css" />
   <link rel="stylesheet" href="/src/menu.css" />
+  <link rel="stylesheet" href="/src/gallery.css" />
 </head>
 <body>
 <noscript>
@@ -110,31 +111,33 @@
     <p class="made">Forged by <b>Abhishek Kumar</b> <a href="https://www.instagram.com/console.log_starlord/" target="_blank" rel="noopener noreferrer" aria-label="console.log_starlord on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><path d="M17.2 6.8h.01"/></svg>@console.log_starlord</a><a class="guide" href="/about" target="_blank" rel="noopener">Game guide</a><button type="button" data-open="credits">Credits &amp; copyright</button></p>
   </section>
 
-  <!-- HANGAR: the suit gallery -->
-  <section id="hangar" class="screen">
+  <!-- HANGAR: the suit gallery. src/ui/gallery.js fills it -->
+  <section id="hangar" class="screen" data-tab="suits">
     <header class="g-top">
-      <button class="chip" id="hangarBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
-      <h2 class="hangar-title">Suit Gallery</h2>
-      <div class="purse">
-        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7Z" fill="#2f86ff" stroke="#bfe6ff"/><path d="M12 6l5 6-5 6-5-6Z" fill="#a9dcff" stroke="none"/></svg><b id="hXp"></b></span>
-        <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#f2a01c" stroke="#ffe08a"/><path d="m12 6 1.8 3.8 4.2.5-3.1 2.9.8 4.1-3.700-2-3.700 2 .8-4.1L6 10.3l4.2-.5Z" fill="#fff0b8" stroke="none"/></svg><b id="hLevel"></b></span>
-      </div>
+      <div class="g-name"><button class="chip" id="hangarBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button><h2>Suit <em>Gallery</em></h2></div>
+      <nav class="g-tabs" role="tablist" aria-label="Suit gallery">
+        <button role="tab" id="tabSuits" data-tab="suits" aria-controls="pageSuits">Suits</button><button role="tab" id="tabPowers" data-tab="powers" aria-controls="pagePowers">Powers</button><button role="tab" id="tabProgress" data-tab="progress" aria-controls="pageProgress">Progression</button>
+      </nav>
+      <div class="g-xp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 21 6.700v10.600L12 22.5 3 17.300V6.700Z"/><text x="12" y="15" text-anchor="middle">XP</text></svg>
+        <div><i class="g-bar"><b id="hBar"></b></i><span id="hXp"></span></div>
+        <strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.900 6.100 6.700.9-4.900 4.600 1.200 6.600-5.900-3.200-5.900 3.200 1.200-6.600L2.400 9.5l6.700-.9Z"/></svg><span id="hLevel"></span></strong></div>
     </header>
-    <div class="g-suits">
-      <div class="suit-card" aria-current="true"><div class="cut"></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M0 0H24V24Z" fill="#ffc65a" stroke="none"/><path d="m11.5 7 2.5 2.5L19 4.5" stroke="#2a1500" stroke-width="2.2"/></svg><b>Vikrant</b></div>
-      <button class="chip" id="hSuitUp">SKIP SUIT-UP</button>
-      <button class="chip" id="hHood">HEAD: BARE</button>
+
+    <div class="g-page" id="pageSuits" role="tabpanel" aria-labelledby="tabSuits">
+      <div class="g-side"><button class="chip" id="hSuitUp">SKIP SUIT-UP</button><button class="chip" id="hHood">HEAD: BARE</button></div>
+      <p class="g-state" id="hState"></p>
+      <section class="g-info" aria-label="Suit" id="hInfo"></section>
+      <div class="g-foot">
+        <div class="g-more"><h3>Unlock more suits</h3><p id="hMore"></p></div>
+        <button class="g-arrow" data-go="-1" aria-label="Suits to the left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="g-row" id="hRow" role="list"></div>
+        <button class="g-arrow" data-go="1" aria-label="Suits to the right"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
     </div>
-    <div class="g-info"><section class="suit-info" aria-label="Suit">
-      <h2 id="hName"></h2>
-      <p class="sub">The Ultimate Protector</p>
-      <p class="about" id="hDesc"></p>
-      <div class="statlist" id="hStats"></div>
-      <h3>Special power</h3>
-      <button type="button" class="special" data-manual="Combat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v7c0 5 3.5 8 8 10 4.5-2 8-5 8-10V5Z"/><circle cx="12" cy="11.5" r="3"/></svg><b>Ward Field</b><small>A field that soaks up three hits.</small></button>
-      <div class="lit"><button class="btn primary fly" data-fly>SELECT SUIT <span aria-hidden="true">→</span></button></div>
-    </section></div>
+    <div class="g-page" id="pagePowers" role="tabpanel" aria-labelledby="tabPowers"><div class="g-powers" id="hPowers"></div><section class="g-info" aria-label="Power" id="hPower"></section></div>
+    <div class="g-page" id="pageProgress" role="tabpanel" aria-labelledby="tabProgress"><div class="g-dash" id="hDash" tabindex="0"></div></div>
     <p id="hTitle" aria-live="polite"></p>
+    <div id="hFlash" aria-hidden="true"></div>
   </section>
 
   <!-- HUD -->
@@ -222,7 +225,7 @@
     </div>
     <div class="tpow" id="powerTray" hidden>
       <button class="tb" data-key="Digit1">CORE BEAM</button><button class="tb" data-t="beams">TWIN BEAMS</button><button class="tb" data-key="Digit3" data-hero="BOW">FIRE JETS</button><button class="tb" data-key="Digit4">SUN SWEEP</button>
-      <button class="tb" data-key="Digit5">WARD FIELD</button><button class="tb" data-key="Power:shockring">SHOCK RING</button><button class="tb" data-key="Power:slam">DIVE SLAM</button><button class="tb" data-key="KeyX" data-hero="MACE">FRACTURE</button>
+      <button class="tb" data-key="Digit5" id="btnSuit">WARD FIELD</button><button class="tb" data-key="Power:shockring">SHOCK RING</button><button class="tb" data-key="Power:slam">DIVE SLAM</button><button class="tb" data-key="KeyX" data-hero="MACE">FRACTURE</button>
       <button class="tb" data-key="Digit6">GRAPPLE</button><button class="tb" data-key="KeyB">AIR DASH</button><button class="tb" data-key="Tab">FOCUS</button><button class="tb" data-key="KeyT">THROW CAR</button>
       <button class="tb only-hero" data-key="Digit2" hidden>DISC</button><button class="tb only-hero" id="btnHood" hidden>HOOD</button>
     </div>
@@ -270,6 +273,9 @@
         <p class="desc" id="rSub"></p>
         <div class="rgrid" id="rGrid"></div>
         <div class="xpgain"><span>XP EARNED</span><b class="mono" id="rXp">+0</b></div>
+        <ul class="xplines" id="rLines"></ul>
+        <div class="xplevel"><span id="rLevel"></span><i class="g-bar"><b id="rBar"></b></i><span id="rLeft"></span></div>
+        <div id="rSuits"></div>
         <div class="row">
           <button class="btn ghost" id="rMenu">MAIN MENU</button>
           <button class="btn primary" id="rRetry">FLY AGAIN</button>

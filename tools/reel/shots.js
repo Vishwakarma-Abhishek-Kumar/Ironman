@@ -25,7 +25,7 @@ export function shots(D) {
       aim: () => g.enemies.list.find((e) => e.alive) || v(0, 66, 250), act: (t, k) => { if (t < 0.02) k.tap('Digit1'); },
       cam: (t, c, P) => beside(c, P, 0, [mix(-2.6, -1.8, t / BAR), mix(0.2, 0.9, t / BAR), -5.2], [0.2, 0.9, 6], 58) },
     slam: { at: [plaza.x, 19, plaza.z + 12], yaw: 0, seconds: BAR + 0.1, set: (s) => { nobodyHurt(s); for (const [x, z] of [[-6, 3], [6, 4], [1, 8]]) s.drone(plaza.x + x, 7, plaza.z + 12 + z).hp = 20; },
-      act: (t, k) => { if (t < 0.02) k.tap('KeyE'); },
+      act: (t, k) => { if (t < 0.02) k.tap('Power:slam'); },
       cam: (t, c, P) => { c.position.set(plaza.x + 1.7, 0.9, plaza.z + 4.4); c.up.set(0, 1, 0); c.lookAt(P.pos.x, Math.max(1.35, P.pos.y - 0.4), P.pos.z); c.fov = 62; c.near = 0.2; } },
     // ---- for the 60-second cut
     street: { at: [-723.5, 6.5, 145], yaw: 0, vel: [0, 0, -45], seconds: BAR + 0.1, set: nobodyHurt, act: (t, k) => k.hold('KeyW'),

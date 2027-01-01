@@ -1,4 +1,5 @@
 import { saveSettings } from '../core/storage.js';
+import { SUITS } from '../suits/suits.js';
 
 // One button for every power: the mouse wheel picks one and the right button uses it. The moves themselves
 // know nothing of this. They see a key of their own, 'Power:' and the name, held for as long as the button
@@ -21,6 +22,7 @@ const POWERS = {
   grapple: { name: 'Grapple line', how: 'hold', icon: '<path d="M4 20 15 9M11 5c5-2 10 3 8 8M15 9l-1-4M15 9l4 1"/>' },
   carthrow: { name: 'Throw car', how: 'lift, then throw', icon: '<path d="M4 15v-3l2-4h9l3 4 2 1v2ZM12 4V1M9 4 7 2M15 4l2-2"/><circle cx="8" cy="16" r="1.8"/><circle cx="16" cy="16" r="1.8"/>' },
 };
+for (const { power } of SUITS) POWERS[power.id] = { name: power.name, icon: power.icon }; // each suit has one of its own, where `ward` stands below
 const HERO = ['beams', 'disc', 'bow', 'corebeam', 'sweep', 'mace', 'slam', 'shockring', 'ward', 'grapple', 'carthrow'];
 const SUIT = ['beams', 'salvo', 'jets', 'corebeam', 'sweep', 'fracture', 'slam', 'shockring', 'ward', 'grapple', 'carthrow'];
 const AROUND = [-2, -1, 0, 1, 2]; // what the display shows, either side of the one picked
@@ -37,8 +39,13 @@ export class Picker {
     this.held = null; // the key being pressed for him
   }
 
-  get list() { return this.game.player.def?.hero ? HERO : SUIT; }
-  get picked() { const { list } = this, at = this.game.settings.power; return list.includes(at) ? at : list[0]; }
+  get list() {
+    const own = this.game.player.def?.power?.id || 'ward';
+    if (this.of !== own) { this.of = own; this.its = (this.game.player.def?.hero ? HERO : SUIT).map((p) => (p === 'ward' ? own : p)); }
+    return this.its;
+  }
+  /** The suit's own power stays picked from one suit to the next. */
+  get picked() { const { list } = this, kept = this.game.settings.power, at = SUITS.some((s) => s.power.id === kept) ? this.of : kept; return list.includes(at) ? at : list[0]; }
 
   step(by) {
     const { list } = this, { settings, audio } = this.game;
@@ -68,7 +75,7 @@ export class Picker {
     if (this.visible !== visible) { this.visible = visible; this.el.hidden = !visible; }
     if (!visible) return;
     const { list } = this, { abilities } = this.game, at = list.indexOf(this.picked);
-    const full = abilities.carrying, key = `${list[0]}${list[1]}${at}${full}`;
+    const full = abilities.carrying, key = `${this.of}${list[1]}${at}${full}`;
     if (this.shown !== key) {
       this.shown = key;
       this.cells.forEach((cell, i) => { cell.innerHTML = svg(POWERS[list[(at + AROUND[i] + list.length) % list.length]].icon); });

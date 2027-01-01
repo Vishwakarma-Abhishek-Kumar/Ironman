@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { light } from '../game/arsenal.js';
+import { ease, pose, between, stander, RELAXED } from './stance.js';
 
 // Vikrant's suit-up: he stands in the dark in the black undersuit, the core strikes his chest and lights, and
 // lightning from it strikes each place where a plate slams home, while a wheel of light on the floor gains a ring
@@ -84,12 +85,9 @@ totalEmissiveRadiance = totalEmissiveRadiance * vBare + vec3(0.06, 0.32, 1.0) * 
   m.needsUpdate = true;
 }
 
-const ease = (x) => THREE.MathUtils.smoothstep(x, 0, 1);
 const lit = (t) => 0.06 + 0.94 * ease((t - 1.5) / 3); // how far the lights are up
 
 // ---- how he stands: when, how much of it is his own quiet stance, and the joints
-const RELAXED = { own: 1, sh: [0, 0], z: [0, 0], el: [0, 0], hand: [0, 0], torso: 0, head: 0.12, hip: [0, 0], knee: [0, 0], foot: [0, 0], fist: 0.4 };
-const pose = (o) => ({ ...RELAXED, own: 0, ...o });
 const BRACED = pose({ sh: [0.12, 0.12], z: [0.5, 0.5], el: [-0.25, -0.25], torso: -0.06, head: -0.1, hip: [0, 0], knee: [0.05, 0.05], fist: 0.1 });
 const HERO = pose({ sh: [0.1, 0.1], z: [0.3, 0.3], el: [-0.5, -0.5], torso: -0.07, head: 0.1, knee: [0.05, 0.05], fist: 0.95 });
 const TUCKED = pose({ sh: [-1.0, -1.0], z: [0.12, 0.12], el: [-1.5, -1.5], torso: 0.55, head: 0.35, hip: [-1.95, -1.95], knee: [2.1, 2.1], foot: [0.4, 0.4], fist: 0.95 });
@@ -107,12 +105,6 @@ const POSES = [
   [LAND, KNEELING], [RISE - 0.2, { ...KNEELING, head: -0.95 }],
   [RISE + 1, HERO], [END - 0.7, HERO], [END, RELAXED],
 ];
-const between = (list, t) => {
-  const i = Math.max(0, list.findLastIndex(([at]) => at <= t)), a = list[i], b = list[i + 1] || a;
-  const x = b === a ? 0 : (t - a[0]) / (b[0] - a[0]);
-  return [a, b, ease(x)];
-};
-
 const SHOTS = [ // when, from which side, how high above what it looks at, how far, and at what height that is
   [0, 0.5, -0.06, 3.3, 1.3], [1.3, 0.12, 0, 1.5, 1.5], [1.9, 0, 0.02, 1.8, 1.4], [3, -0.8, 0.08, 2.4, 1.3], [4.1, -2.9, 0.12, 2.8, 1.2],
   [5.2, -5.1, -0.06, 2.9, 0.75], [5.9, -5.9, 0.1, 3.7, 0.95], [HELM + 0.1, -5.85, -0.02, 1.7, 1.66], [SHUT + 0.4, -6.2, -0.05, 1.45, 1.7], [LEAP - 0.1, -5.5, -0.08, 3.4, 0.95], [LEAP + 0.3, -5.25, -0.16, 5.2, 1.9],
@@ -198,46 +190,20 @@ export function createDressing(suit, meshes, audio) {
       s.life = 0.25 + Math.random() * 0.4; s.hot = Math.random();
     }
   };
-  const { arms, legs, torso, head } = suit.joints, { body, bank } = suit, root = suit.root;
-  const p = new THREE.Vector3(), out = new THREE.Vector3(), way = new THREE.Vector3(), hit = new THREE.Vector3(), inverse = new THREE.Matrix4();
-  const lowest = () => { root.updateMatrixWorld(true); inverse.copy(root.matrixWorld).invert(); return Math.min(...legs.map((l) => p.setFromMatrixPosition(l.ankle.matrixWorld).applyMatrix4(inverse).y)); };
+  const { arms, legs, torso, head } = suit.joints, { bank, root } = suit;
+  const p = new THREE.Vector3(), out = new THREE.Vector3(), hit = new THREE.Vector3(), inverse = new THREE.Matrix4();
+  const { stand: posed, reach, rest } = stander(suit);
 
   const stand = (t) => {
-    const [[, a], [, b], k] = between(POSES, t), mix = (f) => f(a) + (f(b) - f(a)) * k, own = mix((q) => q.own);
-    const set = (joint, axis, f) => { joint.rotation[axis] = joint.rotation[axis] * own + mix(f); };
-    bank.position.y = 0; bank.rotation.set(0, 0, 0);
-    const standing = lowest();
-    arms.forEach((arm, i) => {
-      set(arm.sh, 'x', (q) => q.sh[i]); set(arm.sh, 'z', (q) => arm.side * q.z[i]); set(arm.sh, 'y', () => 0);
-      set(arm.el, 'x', (q) => q.el[i]); set(arm.el, 'y', () => 0); set(arm.el, 'z', () => 0); set(arm.hand, 'x', (q) => q.hand[i]); arm.hand.rotation.y = arm.hand.rotation.z = 0;
-      suit.grip(i, mix((q) => q.fist));
-    });
-    torso.rotation.x += mix((q) => q.torso); head.rotation.x = mix((q) => q.head); // which animate() leaves as it is
-    legs.forEach((l, i) => {
-      const hip = mix((q) => q.hip[i]), knee = mix((q) => q.knee[i]);
-      l.hip.rotation.x += hip; l.knee.rotation.x += knee; l.ankle.rotation.x += mix((q) => q.foot[i]) - hip - knee;
-    });
     // his feet stay on the floor, but for the leap: up, turning over backwards twice, then down hard
     const up = Math.max(0, Math.min(1, (t - LEAP) / (APEX - LEAP))), down = Math.max(0, Math.min(1, (t - DIVE) / (LAND - DIVE)));
     const air = ease((t - LEAP) / 0.15) * (1 - ease((t - LAND + 0.12) / 0.12));
-    body.position.y += (standing - lowest()) * (1 - air);
+    posed(t, POSES, air);
     bank.position.y = HIGH * (1 - (1 - up) ** 2.2) * (1 - down ** 1.7) + 0.05 * Math.sin((t - APEX) * 4) * (up === 1 && down === 0);
     bank.rotation.x = -4 * Math.PI * ease((t - LEAP - 0.1) / (APEX - LEAP - 0.05));
     root.updateMatrixWorld(true);
   };
 
-  const was = new THREE.Quaternion(), upper = new THREE.Vector3(), lower = new THREE.Vector3(), basis = new THREE.Matrix4();
-  /** Bends an arm so that its wrist comes to `to`, the elbow towards `pole`; both in the space of the chest. */
-  const reach = (arm, to, pole, w) => {
-    const a = arm.el.position.length(), b = arm.hand.position.length(), far = way.subVectors(to, arm.sh.position), d = Math.min(far.length(), (a + b) * 0.995);
-    far.normalize();
-    const x = (a * a - b * b + d * d) / (2 * d), side = pole.addScaledVector(far, -pole.dot(far)).normalize();
-    upper.copy(far).multiplyScalar(x).addScaledVector(side, Math.sqrt(Math.max(0, a * a - x * x)));
-    lower.copy(far).multiplyScalar(d).sub(upper).normalize(); upper.normalize();
-    const bend = upper.angleTo(lower), y = upper.clone().negate(), z = lower.clone().addScaledVector(upper, -lower.dot(upper)).normalize();
-    arm.sh.quaternion.slerp(was.setFromRotationMatrix(basis.makeBasis(out.crossVectors(y, z), y, z)), w);
-    arm.el.quaternion.slerp(was.setFromAxisAngle(out.set(1, 0, 0), -bend), w);
-  };
   /** Puts his right fist on the floor as he lands. */
   const strike = (t) => {
     const w = ease((t - LAND + 0.1) / 0.1) * (1 - ease((t - RISE + 0.1) / 0.4)), arm = arms[1];
@@ -353,9 +319,7 @@ export function createDressing(suit, meshes, audio) {
       return { az: az + Math.sin(t * 71) * s * 0.6, el: el + Math.sin(t * 93) * s, dist, y: y + Math.sin(t * 83) * s };
     },
     dispose() {
-      head.rotation.x = 0;
-      bank.position.y = 0; bank.rotation.set(0, 0, 0);
-      for (const a of arms) { a.sh.rotation.y = 0; a.hand.rotation.set(0, 0, 0); }
+      rest();
       for (const m of skin) m.emissiveIntensity = 1;
       uniforms.dressing.value = 99; uniforms.reach.value = 9; uniforms.surge.value = -9;
       props.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });

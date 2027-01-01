@@ -3,7 +3,9 @@ import { glowColor, lerp } from '../core/util.js';
 import { loadHero } from './hero.js';
 import { humanGait } from './gait.js';
 import { plume, flameMaterial } from './jet.js';
-import { finishArmour } from './armour.js';
+import { finishArmour, armourDials } from './armour.js';
+import { loadPlates } from './plates.js';
+import { createAura } from './aura.js';
 
 // The joint groups below are the skeleton that walking, flying and firing drive; hero.js ties the body to them.
 
@@ -55,7 +57,8 @@ export function buildSuit(def) {
     legs.push({ side, n, hip, knee, ankle, boot });
   }
 
-  let hero = null, human = null, shine = null, wears = 'bare', dead = false;
+  const dials = { uOn: { value: 1 }, uTime: { value: 0 }, uGlow: { value: new THREE.Color(glow) } }; // of the pieces: see plates.js
+  let hero = null, human = null, shine = null, aura = null, veiled = 0, unseen = false, unlit = false, wears = 'bare', dead = false, born = null;
   const soles = []; // points under the feet that must stay above the floor
   const point = new THREE.Vector3(), inRoot = new THREE.Matrix4();
   function standOnSoles(ground) {
@@ -90,7 +93,16 @@ export function buildSuit(def) {
     }
     return bones;
   }
-  function attachHero(loaded) {
+  const PAINTS = [['uDark', 'dark'], ['uLight', 'light'], ['uGold', 'gold'], ['uTint', 'glow'], ['uCap', 'cap', 'dark'], ['uMask', 'mask', 'light'], ['uTrim', 'trim', 'gold'], ['uVisor', 'dark']];
+  const _to = new THREE.Color();
+  /** His own plates in the colours of this suit; `from` another, when it has come on by `k`. */
+  function paint(from = null, k = 1) {
+    if (!shine) return;
+    const a = from?.paint, b = def.paint;
+    shine.uPaint.value = a && b ? 1 : a ? 1 - k : b ? k : 0;
+    for (const [dial, name, or] of PAINTS) if (a || b) shine[dial].value.set((a || b)[name] ?? (a || b)[or]).lerp(_to.set((b || a)[name] ?? (b || a)[or]), k);
+  }
+  function attachHero(loaded, plates) {
     hero = loaded;
     const bones = setJoints(hero.at, 0);
     hero.bind(Object.fromEntries(Object.entries(bones).map(([name, [g]]) => [name, g])), body);
@@ -100,15 +112,21 @@ export function buildSuit(def) {
       soles.push([l.ankle, feet['foot' + l.n].filter((_, i) => i % 6 === 0)]);
       l.boot.position.y = -hero.at['foot' + l.n].y;
     }
-    shine = finishArmour(hero.armour());
+    if (plates) hero.wear(plates, glow, dials, def.paint);
+    shine = finishArmour(hero.armour(), armourDials());
+    paint();
+    if (def.paint?.cloth) hero.cloth(def.paint.cloth, glow);
     hero.head(wears, true);
     for (const n of ['L', 'R']) hero.curl(n, 0.95);
+    aura = createAura({ hips, torso, head, arms, legs }, glow, def.aura);
+    aura.mesh.visible = false; root.add(aura.mesh);
   }
 
   const api = {
     root, bank, body, palms, mats, def, fly: 0, charge: 0,
     joints: { arms, legs, torso, head, hips }, // for moves that pose the suit, after animate()
-    ready: loadHero(def.hero).then((loaded) => { if (dead) loaded.dispose(); else attachHero(loaded); })
+    ready: Promise.all([loadHero(def.hero), def.plates && loadPlates(def.plates).catch((err) => { console.error('Plates failed to load', def.id, err); return null; })])
+      .then(([loaded, plates]) => { if (dead) loaded.dispose(); else attachHero(loaded, plates); })
       .catch((err) => console.error('Armour failed to load', def.id, err)),
     /** fly: 0 hover → 1 flight; thrust 0..1; boost 0..1 */
     animate(t, dt, fly, thrust, boost, strafe = 0, walk = null) {
@@ -160,6 +178,8 @@ export function buildSuit(def) {
         l.ankle.rotation.y = s * 0.1 * g; // toes turned out a little, as people stand
       }
       hero?.tick(dt);
+      born?.tick(dt);
+      dials.uTime.value = t;
       if (hero) (human ||= humanGait({ arms, legs, torso, head, hips }, body))(t, dt, { g, st, ph, running: run, fly, strafe, fell: walk?.fell ?? 0 });
       standOnSoles(g);
       for (const f of flames) {
@@ -170,6 +190,8 @@ export function buildSuit(def) {
       for (const m of [mats.flame, mats.flameCore]) { m.uniforms.uTime.value = t; m.uniforms.uPower.value = 0.95 + thrust * 0.25 + boost * 0.3; }
       if (shine) {
         const d = shine.uPower, to = Math.max(api.charge, boost * 0.6, thrust * 0.2);
+        veiled += ((unseen || unlit ? 0 : 1) - veiled) * (1 - Math.exp(-5 * dt));
+        aura.update(t, veiled * (born ? born.on : dials.uOn.value) * (1 + 0.45 * d.value));
         shine.uBeat.value = t; d.value += (to - d.value) * (1 - Math.exp(-(to > d.value ? 14 : 3) * dt)); // quick to flare, slow to fade
       }
     },
@@ -178,9 +200,18 @@ export function buildSuit(def) {
     /** Closes a hand (0 the left, 1 the right), where the fingers move: 0 open, 1 a fist. */
     grip(i, amount) { hero?.curl(arms[i].n, amount); },
     /** What Vikrant has on his head: 'bare', 'hood', 'helmet' or 'stealth hood'. */
-    setHead(name) { wears = name; hero?.head(name); },
-    /** Vikrant's suit-up, once he is ready(). */
-    dressing: (audio) => hero.dressing(api, audio),
+    setHead(name, now, quick) { wears = name; hero?.head(name, now, quick); },
+    paint,
+    /** How far the pieces of his suit have come to their places: 0 gone, 1 all on. */
+    assemble(k) { if (born) born.set(k); else dials.uOn.value = k; },
+    /** In the showroom: from now on the suit comes and goes as its element does (born.js). Once he is ready(). */
+    cradle() { if (def.plates && hero) born ||= hero.cradle(def.id, glow); return born; },
+    /** Invisible, or not. */
+    ghost(on) { unseen = on; return hero?.ghost(on, glow); },
+    /** His suit-up, once he is ready(): Vikrant's own, or that of the suit's element. */
+    dressing: (audio) => (api.cradle() ? hero.birth(api, born, audio) : hero.dressing(api, audio)),
+    /** The light round him, off while his armour is not all on. */
+    glowing(on) { unlit = !on; if (!on) veiled = 0; },
     setFlamesVisible(v) { for (const f of flames) f.mesh.visible = v; },
     /** Gives the armour its own reflections, so its metal takes them instead of the sky's. */
     reflect(env, intensity) { // his metal only: not his skin, nor his clothes
@@ -221,7 +252,7 @@ export function buildSuit(def) {
     },
     dispose() {
       dead = true;
-      hero?.dispose();
+      hero?.dispose(); aura?.dispose();
       Object.values(mats).forEach((m) => m.dispose());
     },
   };

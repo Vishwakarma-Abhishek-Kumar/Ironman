@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createDressing } from './dress.js';
+import { plateMaterials, ghostMaterial } from './plates.js';
+import { cradle } from './born.js';
+import { createBirth } from './elements.js';
 
 // Vikrant is one body that bends, not a set of plates. tools/vikrant/build.py makes the file: its joints
 // carry the names below, and the body stands upright on them, so no joint of the game is turned at rest.
@@ -22,6 +25,7 @@ const HEAD = {
   hood: { cut: 'far > hood', shows: (hood) => hood > 0 },
   cowl: { cut: 'far > cowl', shows: (hood, helmet, cowl) => cowl > 0 }, // the wide hood, over the helmet
   helmet: { cut: 'far > helmet', shows: (hood, helmet) => helmet > 0 },
+  visor: { cut: 'far > helmet', shows: (hood, helmet) => helmet > 0 }, // the helmet of a suit he has unlocked, in place of his own
   skinEars: { cut: 'far < helmet', shows: (hood, helmet) => helmet < 1 }, // the helmet is closer to him than they are
   hair: { cut: 'far < helmet', shows: (hood, helmet) => helmet < 1 },
   hairFree: { cut: 'far < hood || far < helmet', shows: (hood, helmet) => hood < 1 && helmet < 1 },
@@ -29,7 +33,7 @@ const HEAD = {
 };
 const DRAW = 1.1; // seconds to put either on
 // up the back of the neck, over the crown and down to the brow, while the cloth comes down over the shoulders
-const FAR = `uniform float hood, helmet, cowl; varying vec3 vAt;
+const FAR = `uniform vec3 clothRim, seam; uniform float close; uniform float hood, helmet, cowl; varying vec3 vAt;
 float farOn(vec3 p) {
   float a = atan(0.03 - p.z, 1.74 - p.y);
   return mix(0.4 * clamp((1.66 - p.y) / 0.34, 0.0, 1.0), min(1.0, 0.1 + 0.18 * (a < 0.0 ? a + 6.2832 : a)), smoothstep(1.6, 1.7, p.y));
@@ -46,7 +50,8 @@ function draw(m, part, come) {
     const shade = part === 'helmet' ? `float most = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), hue = 1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)) / max(most, 0.001);
 diffuseColor.rgb *= mix(1.0, mix(0.16, 0.38, smoothstep(0.3, 0.55, hue)), clamp(cowl, 0.0, 1.0)); // the silver goes black, its gold edges stay` : '';
     const inside = CLOTH.test(part) ? `if (!gl_FrontFacing) outgoingLight *= ${part === 'hood' ? 'mix(0.12, 1.0, vScarf)' : '0.12'};` : '';
-    const edge = part === 'helmet' ? 'totalEmissiveRadiance += vec3(0.1, 0.5, 1.6) * smoothstep(0.05, 0.0, helmet - farOn(vAt));' : '';
+    const deep = part === 'visor' && m.isMeshStandardMaterial ? 'dim = 1.0 - close * clamp(cowl, 0.0, 1.0) * mix(0.25, 0.96, max(smoothstep(1.80, 1.88, vAt.y), smoothstep(0.08, 0.02, vAt.z))); outgoingLight *= dim; dim *= dim * 0.5; // in the hood it is dark' : '';
+    const edge = part === 'helmet' ? 'totalEmissiveRadiance += seam * smoothstep(0.05, 0.0, helmet - farOn(vAt));' : part === 'cowl' ? 'if (gl_FrontFacing) totalEmissiveRadiance += clothRim * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5);' : '';
     // the hood presses his ears to his head
     const press = part === 'skinEars' ? 'transformed.x -= sign(position.x) * max(abs(position.x) - 0.074, 0.0) * 0.6 * clamp(hood, 0.0, 1.0);' : '';
     s.vertexShader = (part === 'hood' ? 'varying float vScarf;\n' : '') + FAR + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = position; ${part === 'hood' ? 'vScarf = uv.x; ' : ''}${roll}${press}`);
@@ -55,9 +60,18 @@ diffuseColor.rgb *= mix(1.0, mix(0.16, 0.38, smoothstep(0.3, 0.55, hue)), clamp(
     s.fragmentShader = (part === 'hood' ? 'varying float vScarf;\n' : '') + FAR + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nfloat far = ${part === 'hood' ? 'vScarf > 0.5 ? 0.35 * clamp((1.72 - vAt.y) / 0.4, 0.0, 1.0) : ' : ''}farOn(vAt); if (${HEAD[part].cut}) discard;`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${shade}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${edge}`)
-      .replace('#include <opaque_fragment>', `${inside}\n#include <opaque_fragment>`);
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${deep && 'roughnessFactor = mix(roughnessFactor, 0.85, close * clamp(cowl, 0.0, 1.0));'}`)
+      .replace('#include <opaque_fragment>', `${inside}${deep}\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'head ' + part;
+}
+/** Draws his undersuit in under the armour of a suit (`close`), which fills his outline; not his hands and soles, which are bare. */
+function tuck(m, come) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.close = come.close;
+    s.vertexShader = `uniform float close;\n${s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed -= objectNormal * 0.0065 * close * max(smoothstep(1.03, 1.07, position.y), smoothstep(0.24, 0.20, abs(position.x))) * smoothstep(0.02, 0.06, position.y) * smoothstep(1.62, 1.58, position.y);')}`;
+  };
+  m.customProgramCacheKey = () => 'tucked';
 }
 const CURL = [['fingers', 1], ['tips', 1.35]];
 // the left thumb: where it points at rest, and in a fist, across the folded fingers
@@ -76,11 +90,11 @@ export async function loadHero(path) {
   });
 
   const materials = new Map(), meshes = [], fingers = {};
-  const come = { hood: { value: 0 }, helmet: { value: 0 }, cowl: { value: 0 } }, on = { hood: 0, helmet: 0, cowl: 0 };
-  let wears = 'bare', light = false;
+  const come = { close: { value: 0 }, clothRim: { value: new THREE.Color(0) }, seam: { value: new THREE.Color(0.1, 0.5, 1.6) }, hood: { value: 0 }, helmet: { value: 0 }, cowl: { value: 0 } }, on = { hood: 0, helmet: 0, cowl: 0 };
+  let wears = 'bare', light = false, skeleton = null, home = null, visor = false, slim = false, own = false, ghost = null, haste = 1;
   const show = () => {
     for (const m of meshes) {
-      m.visible = LIGHT.test(m.name) === (light && m.userData.twin) && (HEAD[m.userData.part]?.shows(on.hood, on.helmet, on.cowl) ?? true);
+      m.visible = LIGHT.test(m.name) === (light && m.userData.twin) && !(visor && m.userData.part === 'helmet') && !(slim && m.userData.part === 'plates') && !(own && m.userData.part === 'cowl' && !m.userData.suit) && (HEAD[m.userData.part]?.shows(on.hood, on.helmet, on.cowl) ?? true);
     }
   };
   const puts = (name) => name === wears || (wears === 'stealth hood' && name !== 'hood');
@@ -108,7 +122,7 @@ export async function loadHero(path) {
         fingers[n] = { axis: new THREE.Vector3(...knuckles['knuckles' + n]), side: n === 'L' ? -1 : 1, parts: CURL.map(([name, k]) => [group[name + n], k]), thumb: group['thumb' + n],
           over: new THREE.Quaternion().setFromUnitVectors(...THUMB.map((v) => v.clone().multiply({ x: n === 'L' ? 1 : -1, y: 1, z: 1 }))) };
       }
-      const skeleton = new THREE.Skeleton(order.map((name) => group[name]), order.map((name) => new THREE.Matrix4().makeTranslation(at[name].clone().negate())));
+      home = body; skeleton = new THREE.Skeleton(order.map((name) => group[name]), order.map((name) => new THREE.Matrix4().makeTranslation(at[name].clone().negate())));
       const names = new Set(sources.map((o) => o.name));
       for (const o of sources) {
         const part = o.name.replace(LIGHT, ''), key = HEAD[part] ? part : o.material;
@@ -122,7 +136,7 @@ export async function loadHero(path) {
           }
           if (part.startsWith('hair')) materials.get(key).color.setScalar(0.8); // as deep as on his sheet
           if (part === 'hood') materials.get(key).color.setRGB(0.027, 0.0175, 0.0125); // dark brown cloth
-          if (HEAD[part]) draw(materials.get(key), part, come);
+          if (HEAD[part]) draw(materials.get(key), part, come); else if (/^armour(_legs)?$/.test(o.material.name)) tuck(materials.get(key), come);
         }
         const m = new THREE.SkinnedMesh(o.geometry, materials.get(key));
         m.name = o.name;
@@ -139,7 +153,7 @@ export async function loadHero(path) {
     /** Calls fn(joint, point) with every point, seen from the joint that pulls it most. */
     points(fn) {
       for (const m of meshes) {
-        if (LIGHT.test(m.name) || /^(hood|hairHood|helmet|cowl)/.test(m.name)) continue;
+        if (m.userData.suit || LIGHT.test(m.name) || /^(hood|hairHood|helmet|cowl)/.test(m.name)) continue;
         const { position, skinIndex, skinWeight } = m.geometry.attributes;
         for (let i = 0; i < position.count; i++) {
           let most = 0;
@@ -156,12 +170,45 @@ export async function loadHero(path) {
       f.thumb.quaternion.identity().slerp(f.over, amount);
     },
     /** 'bare', 'hood', 'helmet' or 'stealth hood': put on, or taken off, in the time that follows; or at once. */
-    head(name, now) { wears = name; if (now) step(1); },
-    tick(dt) { if (Object.keys(on).some((name) => on[name] !== +puts(name))) step(dt / DRAW); },
+    head(name, now, quick = 1) { wears = name; haste = quick; if (now) step(1); },
+    tick(dt) { if (Object.keys(on).some((name) => on[name] !== +puts(name))) step(dt * haste / DRAW); },
+    /** Puts the pieces of an unlocked suit on him (plates.js). Returns their materials. */
+    wear({ joints, groups, sleek }, glow, dials, { calm = 1, rim = 1, deep = 1, frost = 0 } = {}) {
+      come.seam.value.set(glow).multiplyScalar(1.5); // the edge of the helmet as it closes
+      slim = sleek; come.close.value = +!!sleek; // in place of his silver plates, and sunk into his outline: see tuck()
+      const set = plateMaterials(glow, { ...dials, uCalm: { value: sleek ? calm : 0 }, uRim: { value: rim }, uDeep: { value: sleek ? deep : 0 }, uFrost: { value: frost } }, (m, part = 'visor') => draw(m, part, come)), to = joints.map((name) => order.indexOf(name));
+      for (const { kind, light: twin, geometry } of groups) {
+        if (!geometry.userData.sorted) { const a = geometry.attributes.skinIndex.array; for (let i = 0; i < a.length; i += 4) a[i] = to[a[i]]; geometry.userData.sorted = true; }
+        const m = new THREE.SkinnedMesh(geometry, set.get(kind));
+        m.name = `suit ${kind}${twin ? '_light' : ''}`;
+        Object.assign(m.userData, { part: kind.endsWith('cloth') ? 'cowl' : kind.startsWith('helm') ? 'visor' : 'suit', twin: true, suit: true });
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        m.bind(skeleton, new THREE.Matrix4());
+        home.add(m);
+        meshes.push(m);
+        visor ||= !sleek && kind.startsWith('helm'); // on his own helmet the fitted suits only put horns, ice or a crown
+        own ||= kind.endsWith('cloth'); // a hood of its own, in place of his wide one
+      }
+      set.all().forEach((m, i) => materials.set(`suit ${i}`, m));
+      show();
+      return set.all().filter((m) => m.name.startsWith('armour'));
+    },
+    /** Gives the cloth of the wide hood a colour. */
+    cloth(color, glow) { come.clothRim.value.set(glow).multiplyScalar(0.11); for (const [part, m] of materials) if (part === 'cowl') m.color.set(color); },
+    /** Out of sight but for a rim of light, or back. */
+    ghost(on, glow) {
+      if (on && !ghost) ghost = ghostMaterial(glow);
+      for (const m of meshes) { m.userData.real ||= m.material; m.material = on ? ghost : m.userData.real; }
+      return ghost;
+    },
     dressing: (suit, audio) => createDressing(suit, meshes, audio),
+    /** Has the suit come out of its own element from now on (born.js). */
+    cradle: (id, glow) => cradle(id, meshes, glow),
+    birth: (suit, born, audio) => createBirth(suit, born, audio),
     light(on) { if (on !== light) { light = on; show(); } },
     get triangles() { return meshes.reduce((n, m) => n + (m.visible ? m.geometry.index.count / 3 : 0), 0); },
-    armour: () => meshes.filter((m) => m.material.name.startsWith('armour')).map((m) => m.material),
-    dispose() { materials.forEach((m) => m.dispose()); meshes[0]?.skeleton.dispose(); },
+    armour: () => [...materials.values()].filter((m) => m.name.startsWith('armour')),
+    dispose() { materials.forEach((m) => m.dispose()); ghost?.dispose(); meshes[0]?.skeleton.dispose(); },
   };
 }
