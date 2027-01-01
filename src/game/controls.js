@@ -26,7 +26,7 @@ export const TOUCH_MANUAL = [
     groups: [{
       title: 'Cars, scooters and motorbikes',
       rows: [
-        { keys: 'Tap the label', name: 'Get in', text: 'Walk up to a car, scooter or motorbike. Take one from its driver and S.H.I.E.L.D. comes after you.' },
+        { keys: 'Tap the label', name: 'Get in', text: 'Walk up to a car, scooter or motorbike. Take one from its driver and VYUH comes after you.' },
         { keys: 'Wheel', name: 'Steer', text: 'Slide your left thumb from side to side.' },
         { keys: 'GAS', name: 'Drive', text: 'Hold to go faster.' },
         { keys: 'BRAKE', name: 'Brake and reverse', text: 'Hold to stop, keep holding to back up.' },
@@ -104,7 +104,7 @@ export const MANUAL = [
           { keys: 'Space', name: 'Jump', text: 'On foot. In the air, hold to climb.' },
           { keys: 'Space', name: 'Fly', text: 'Hold to take off.' },
           { keys: 'C / Ctrl', name: 'Descend and land', text: 'Hold to come down and land.' },
-          { keys: 'Space', name: 'Tear a net', text: 'Tap fast when S.H.I.E.L.D. has you under one.' },
+          { keys: 'Space', name: 'Tear a net', text: 'Tap fast when VYUH has you under one.' },
           { keys: 'Shift', name: 'Sprint and boost', text: 'Run on foot, boost in the air.' },
           { id: 'flight', keys: 'F', name: 'Thrusters on or off', text: 'In the air. Cut the jets to free-fall, press again to catch yourself.' },
           { keys: 'E', name: 'Use', text: 'On foot, with no enemy close by: order at a shop, stall or cart, sit down or say hello.' },
@@ -181,7 +181,7 @@ export const MANUAL = [
     groups: [{
       title: 'Cars, scooters and motorbikes',
       rows: [
-        { keys: 'F', name: 'Get in or out', text: 'Beside a car, scooter or motorbike. Moving, it brakes first. Take one from its driver and S.H.I.E.L.D. comes after you.' },
+        { keys: 'F', name: 'Get in or out', text: 'Beside a car, scooter or motorbike. Moving, it brakes first. Take one from its driver and VYUH comes after you.' },
         { keys: 'W / S', name: 'Gas and brake', text: 'S also reverses once you have stopped.' },
         { keys: 'A / D', name: 'Steer', text: 'A bike leans into the turn. Too fast, and it slides away.' },
         { keys: 'Space', name: 'Handbrake', text: 'Locks the back wheels, for tight turns.' },

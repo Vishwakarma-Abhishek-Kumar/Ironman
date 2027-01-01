@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp, rand, segPointDist } from '../core/util.js';
 
-// How S.H.I.E.L.D. catches him. One of their trucks or drones marks a spot with a red ring and a
+// How VYUH catches him. One of their trucks or drones marks a spot with a red ring and a
 // beam, and about a second later fires a net at it. Out of the ring, or rolling, and it misses. Under
 // the net he drops to the ground: tapping Space tears it, and if he is too slow he is arrested and
 // put back at the plaza, no longer wanted.
@@ -382,7 +382,7 @@ export class Net {
     this.moved = false;
     this.show({ hold: false });
     this.el.arrestTitle.textContent = 'ARRESTED';
-    this.el.arrestText.textContent = 'S.H.I.E.L.D. has taken you in';
+    this.el.arrestText.textContent = 'VYUH has taken you in';
     this.el.arrest.classList.add('on');
     this.game.audio.lose();
   }

@@ -87,7 +87,7 @@ export class Hud {
       el.hidden = !wanted;
       el.classList.toggle('losing', !!S_.losing);
       document.getElementById('wantedStars').textContent = '★'.repeat(S_.level) + '☆'.repeat(3 - S_.level);
-      document.getElementById('wantedText').textContent = S_.losing ? `LOSING THEM · ${Math.ceil(S_.losing)}` : 'S.H.I.E.L.D. IS HUNTING YOU';
+      document.getElementById('wantedText').textContent = S_.losing ? `LOSING THEM · ${Math.ceil(S_.losing)}` : 'VYUH IS HUNTING YOU';
       document.getElementById('wantedWhy').textContent = S_.charge;
     }
 

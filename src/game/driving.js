@@ -486,7 +486,7 @@ export class Driving {
     }
   }
 
-  /** One accident is an accident. Three in half a minute, and S.H.I.E.L.D. comes. */
+  /** One accident is an accident. Three in half a minute, and VYUH comes. */
   blame() {
     const G = this.game, now = G.clock;
     this.knocks = this.knocks.filter((t) => now - t < 30);

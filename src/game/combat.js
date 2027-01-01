@@ -264,7 +264,7 @@ export class Enemies {
     this.list.length = 0;
   }
 
-  /** Mission targets still standing: S.H.I.E.L.D. units do not count toward a mission. */
+  /** Mission targets still standing: VYUH units do not count toward a mission. */
   get aliveCount() { let n = 0; for (const e of this.list) if (e.alive && !e.shield) n++; return n; }
 
   add(e) {

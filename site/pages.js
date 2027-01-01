@@ -4,12 +4,11 @@ import { MANUAL, TOUCH_MANUAL } from '../src/game/controls.js';
 import { URL, SHARE } from './site.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const plain = (s) => esc(s.replace(/S\.H\.I\.E\.L\.D\./g, 'the agency')); // not our name to be found under
 const WORDS = { LMB: 'Left click', RMB: 'Right click' };
 const caps = (keys, whole) => (whole ? [keys] : keys.split(' ')).map((k) => (!whole && k === '/' ? ' or ' : !whole && k === '+' ? ' + ' : `<kbd>${esc(WORDS[k] || k)}</kbd>`)).join(' ');
 const table = (group, touch) => `<h3>${esc(group.title)}</h3>
 <div class="table"><table><thead><tr><th scope="col">${touch ? 'Button' : 'Key'}</th><th scope="col">Move</th><th scope="col">What it does</th></tr></thead><tbody>
-${group.rows.map((r) => `<tr><td>${caps(r.keys, touch)}</td><th scope="row">${esc(r.name)}</th><td>${plain(r.text)}</td></tr>`).join('\n')}
+${group.rows.map((r) => `<tr><td>${caps(r.keys, touch)}</td><th scope="row">${esc(r.name)}</th><td>${esc(r.text)}</td></tr>`).join('\n')}
 </tbody></table></div>`;
 const tab = (book, name) => { const t = book.find((b) => b.tab === name); if (!t) throw new Error(`No "${name}" page in the flight manual`); return t.groups.map((g) => table(g, book === TOUCH_MANUAL)).join('\n'); };
 const pic = (name, alt, first) => `<img src="/guide/${name}.webp" alt="${esc(alt)}" width="1280" height="720"${first ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async">`;
@@ -69,7 +68,7 @@ ${tab(MANUAL, 'Flight')}
 <h2>Tricks</h2>
 ${tab(MANUAL, 'Tricks')}
 <h2>Driving</h2>
-<p>Walk up to a car, scooter or motorbike and press <kbd>F</kbd>.</p>
+<p>Walk up to a car, scooter or motorbike and press <kbd>F</kbd>. Steal one, wreck vehicles or hurt people, and VYUH comes for you: a force with drones, armoured trucks and nets. Stay out of its sight for long enough and it gives up.</p>
 ${tab(MANUAL, 'Driving')}
 <h2>Phone and tablet controls</h2>
 <p>Hold the device sideways. The buttons are on the screen.</p>

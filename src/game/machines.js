@@ -112,7 +112,7 @@ function platingTexture() {
 }
 
 export class MachineKit {
-  /** A S.H.I.E.L.D. armoured van: the city's van in navy, with a twin gun on the roof. Faces +Z. */
+  /** A VYUH armoured van: the city's van in navy, with a twin gun on the roof. Faces +Z. */
   truck() {
     const kit = carKit(), van = kit.types[2], mesh = new THREE.Group();
     this.navy ??= new THREE.MeshStandardMaterial({ color: 0x18233a, roughness: 0.42, metalness: 0.65 });
