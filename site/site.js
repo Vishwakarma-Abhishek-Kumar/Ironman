@@ -14,6 +14,9 @@ export const HOME = {
   description: 'Fly an armoured superhero over a living Indian city. A free 3D action game: race through rings, fight drones and drive cars. No download, no sign-up.',
 };
 
+// Proves to Google Search Console that the site is ours. It must stay on the page.
+export const GOOGLE = 'QwWSFU6w9TmGA5FEz_u1RK5igTSQmrW4BsdNyDd205o';
+
 export const SHARE = { file: 'share.jpg', width: 1200, height: 630, alt: 'Vikrant, a superhero in black, silver and gold armour, looking over a bright Indian city' };
 
 const MAKER = { '@type': 'Person', name: 'Abhishek Kumar', sameAs: ['https://www.instagram.com/console.log_starlord/'] };
