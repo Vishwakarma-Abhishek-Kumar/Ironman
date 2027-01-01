@@ -10,9 +10,12 @@ import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
 import { loadProfile, saveProfile, loadSettings, saveSettings, pilotLevel, resetProfile } from './core/storage.js';
 import { fmtTime } from './core/util.js';
+import { countPerson } from './core/visitors.js';
 import { Pace } from './core/pace.js';
 import { playSideways } from './ui/turn.js';
 import { tick } from './world/city.js';
+
+countPerson('opened');
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -620,6 +623,7 @@ function entered() {
       audio.theme.start();
       audio.click();
       $('loading').classList.remove('waits');
+      countPerson('entered');
       go();
     };
     const key = (e) => { if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && !e.repeat) { e.preventDefault(); enter(); } };

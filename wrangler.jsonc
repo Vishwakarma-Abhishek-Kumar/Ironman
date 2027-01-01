@@ -1,8 +1,12 @@
 {
-  // How Cloudflare publishes the game: the built files in dist, and nothing running on the server.
+  // How Cloudflare publishes the game: the built files in dist, and one small piece of code that counts people.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "vikrant", // must be the name the project has on the Cloudflare dashboard
   "compatibility_date": "2026-12-30",
+  "main": "server/index.js", // runs only for addresses that are not a file in dist
   "assets": { "directory": "./dist" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "vikrant-visitors", "database_id": "b6011b00-f7e2-4e53-b2db-394d3a5d5f24" }
+  ],
   "previews": {} // needed by `wrangler preview`, which publishes every branch but the main one
 }

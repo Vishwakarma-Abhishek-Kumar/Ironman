@@ -20,6 +20,10 @@ Open the address Vite prints (normally http://localhost:5173).
 
 `dist/` is a static site: upload it to any static host. `netlify.toml` is included for Netlify; Vercel detects Vite automatically.
 
+## Counting people
+
+On Cloudflare, `server/index.js` counts how many different browsers opened the page and pressed ENTER, per day (India time) and all-time. It keeps totals only: no IDs, no IP addresses. To read them, run [server/visitors.sql](server/visitors.sql) in the database's Console. On any other host the game simply goes uncounted.
+
 ## Controls
 
 | Input | Action |
@@ -52,6 +56,7 @@ Free Flight, Ring Rush, Drone Siege, Street Patrol. The Hangar plays Vikrant's s
     src/world   city, sky, props (cars, people, trees), asset loading
     src/suits   Vikrant: stats, skeleton, movement and suit-up
     src/ui      HUD and hangar
+    server      the visitor count, on Cloudflare
     public/assets  sky images and surface textures
     public/models  Vikrant's model, built by tools/vikrant
 
