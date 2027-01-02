@@ -102,7 +102,7 @@ export function buildSuit(def) {
     shine.uPaint.value = a && b ? 1 : a ? 1 - k : b ? k : 0;
     for (const [dial, name, or] of PAINTS) if (a || b) shine[dial].value.set((a || b)[name] ?? (a || b)[or]).lerp(_to.set((b || a)[name] ?? (b || a)[or]), k);
   }
-  function attachHero(loaded, plates) {
+  function attachHero(loaded, plates, cloak) {
     hero = loaded;
     const bones = setJoints(hero.at, 0);
     hero.bind(Object.fromEntries(Object.entries(bones).map(([name, [g]]) => [name, g])), body);
@@ -113,6 +113,7 @@ export function buildSuit(def) {
       l.boot.position.y = -hero.at['foot' + l.n].y;
     }
     if (plates) hero.wear(plates, glow, dials, def.paint);
+    if (cloak) hero.drape(cloak);
     shine = finishArmour(hero.armour(), armourDials());
     paint();
     if (def.paint?.cloth) hero.cloth(def.paint.cloth, glow);
@@ -125,8 +126,9 @@ export function buildSuit(def) {
   const api = {
     root, bank, body, palms, mats, def, fly: 0, charge: 0,
     joints: { arms, legs, torso, head, hips }, // for moves that pose the suit, after animate()
-    ready: Promise.all([loadHero(def.hero), def.plates && loadPlates(def.plates).catch((err) => { console.error('Plates failed to load', def.id, err); return null; })])
-      .then(([loaded, plates]) => { if (dead) loaded.dispose(); else attachHero(loaded, plates); })
+    ready: Promise.all([loadHero(def.hero), def.plates && loadPlates(def.plates).catch((err) => { console.error('Plates failed to load', def.id, err); return null; }),
+      def.cloak && loadPlates(def.cloak).catch((err) => { console.error('Hood failed to load', def.id, err); return null; })]) // then it is the one in his file
+      .then(([loaded, plates, cloak]) => { if (dead) loaded.dispose(); else attachHero(loaded, plates, cloak); })
       .catch((err) => console.error('Armour failed to load', def.id, err)),
     /** fly: 0 hover → 1 flight; thrust 0..1; boost 0..1 */
     animate(t, dt, fly, thrust, boost, strafe = 0, walk = null) {

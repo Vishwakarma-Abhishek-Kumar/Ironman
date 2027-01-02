@@ -107,6 +107,22 @@ export async function loadHero(path) {
     show();
   };
   const vertex = new THREE.Vector3();
+  /** Ties the pieces of a .suit file to his skeleton. */
+  const hang = (joints, groups, material) => {
+    const to = joints.map((name) => order.indexOf(name));
+    for (const { kind, light: twin, geometry } of groups) {
+      if (!geometry.userData.sorted) { const a = geometry.attributes.skinIndex.array; for (let i = 0; i < a.length; i += 4) a[i] = to[a[i]]; geometry.userData.sorted = true; }
+      const m = new THREE.SkinnedMesh(geometry, material(kind));
+      m.name = `suit ${kind}${twin ? '_light' : ''}`;
+      Object.assign(m.userData, { part: kind.endsWith('cloth') ? 'cowl' : kind.startsWith('helm') ? 'visor' : 'suit', twin: true, suit: true });
+      m.frustumCulled = false;
+      m.receiveShadow = true;
+      m.bind(skeleton, new THREE.Matrix4());
+      home.add(m);
+      meshes.push(m);
+      own ||= kind.endsWith('cloth'); // a hood of its own, in place of his wide one
+    }
+  };
 
   return {
     at,
@@ -172,24 +188,20 @@ export async function loadHero(path) {
     /** 'bare', 'hood', 'helmet' or 'stealth hood': put on, or taken off, in the time that follows; or at once. */
     head(name, now, quick = 1) { wears = name; haste = quick; if (now) step(1); },
     tick(dt) { if (Object.keys(on).some((name) => on[name] !== +puts(name))) step(dt * haste / DRAW); },
+    /** A wide hood of its own in place of the one in his file: the cloth of Shadow's, cut for Vikrant (tools/vikrant/suits/cloak.mjs). */
+    drape({ joints, groups }) {
+      const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.92, specularIntensity: 0.2 }); // as matte as the cloth in his file
+      m.name = 'cloth own'; draw(m, 'cowl', come); materials.set('own cowl', m);
+      hang(joints, groups, () => m);
+      show();
+    },
     /** Puts the pieces of an unlocked suit on him (plates.js). Returns their materials. */
     wear({ joints, groups, sleek }, glow, dials, { calm = 1, rim = 1, deep = 1, frost = 0 } = {}) {
       come.seam.value.set(glow).multiplyScalar(1.5); // the edge of the helmet as it closes
       slim = sleek; come.close.value = +!!sleek; // in place of his silver plates, and sunk into his outline: see tuck()
-      const set = plateMaterials(glow, { ...dials, uCalm: { value: sleek ? calm : 0 }, uRim: { value: rim }, uDeep: { value: sleek ? deep : 0 }, uFrost: { value: frost } }, (m, part = 'visor') => draw(m, part, come)), to = joints.map((name) => order.indexOf(name));
-      for (const { kind, light: twin, geometry } of groups) {
-        if (!geometry.userData.sorted) { const a = geometry.attributes.skinIndex.array; for (let i = 0; i < a.length; i += 4) a[i] = to[a[i]]; geometry.userData.sorted = true; }
-        const m = new THREE.SkinnedMesh(geometry, set.get(kind));
-        m.name = `suit ${kind}${twin ? '_light' : ''}`;
-        Object.assign(m.userData, { part: kind.endsWith('cloth') ? 'cowl' : kind.startsWith('helm') ? 'visor' : 'suit', twin: true, suit: true });
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        m.bind(skeleton, new THREE.Matrix4());
-        home.add(m);
-        meshes.push(m);
-        visor ||= !sleek && kind.startsWith('helm'); // on his own helmet the fitted suits only put horns, ice or a crown
-        own ||= kind.endsWith('cloth'); // a hood of its own, in place of his wide one
-      }
+      const set = plateMaterials(glow, { ...dials, uCalm: { value: sleek ? calm : 0 }, uRim: { value: rim }, uDeep: { value: sleek ? deep : 0 }, uFrost: { value: frost } }, (m, part = 'visor') => draw(m, part, come));
+      hang(joints, groups, set.get);
+      visor = !sleek && groups.some(({ kind }) => kind.startsWith('helm')); // on his own helmet the fitted suits only put horns, ice or a crown
       set.all().forEach((m, i) => materials.set(`suit ${i}`, m));
       show();
       return set.all().filter((m) => m.name.startsWith('armour'));

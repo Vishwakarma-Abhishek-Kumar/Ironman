@@ -308,3 +308,6 @@ export async function make(launch = 'tomorrow', { bits = 16e6 } = {}) {
   const file = put(Math.max(0, prime)); await fetch(`${HAND}/save?to=vikrant-8-suits-${launch}.mp4`, { method: 'POST', body: new Blob([file], { type: 'text/plain' }) });
   return { launch, frames: all.length, seconds: all.length / FPS, megabytes: +(file.size / 1e6).toFixed(1), lufs: +lufs.toFixed(1), peak: +peak.toFixed(2), prime, space, took: Math.round((performance.now() - began) / 1000) };
 }
+
+// for outnow.js, which is lettered, levelled and packed the same way
+export { letters, line, strike, name, loudness, mp4, yuv, sheetOf, GOLD, RATE };

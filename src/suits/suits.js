@@ -7,7 +7,7 @@ const BODY = { build: { scale: 1 }, hero: 'models/vikrant.glb' };
 
 export const SUITS = [
   {
-    ...BODY, id: 'vikrant', name: 'VIKRANT', title: 'The Ultimate Protector', level: 1, rarity: 'legendary', cls: 'Hero',
+    ...BODY, id: 'vikrant', name: 'VIKRANT', title: 'The Ultimate Protector', level: 1, rarity: 'legendary', cls: 'Hero', cloak: 'vikrant', // the wide hood
     desc: 'Black armour edged in silver and gold, and weapons of light drawn from the core in his chest.',
     credit: 'Model: made for this game by its author.',
     colors: { primary: 0x1b1f2a, secondary: 0xc79a4b, trim: 0xd8d4cc, glow: 0x4fb4ff },
