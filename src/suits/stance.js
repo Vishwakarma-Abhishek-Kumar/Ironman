@@ -16,6 +16,26 @@ export const between = (list, t) => {
   return [a, b, ease(x)];
 };
 
+/** Two clocks from a list of [seconds, where the story is then]: story(seconds) and back, clock(story). It never jumps in speed, nor goes back. */
+export function tempo(list) {
+  const n = list.length - 1, rate = list.slice(1).map(([x, y], i) => (y - list[i][1]) / (x - list[i][0]));
+  const slope = list.map((_, i) => (i === 0 ? rate[0] : i === n ? rate[n - 1] : 2 / (1 / rate[i - 1] + 1 / rate[i]))), total = list[n][0], end = list[n][1];
+  const story = (now) => {
+    if (now <= 0) return 0;
+    if (now >= total) return end + now - total;
+    const i = list.findLastIndex(([x]) => x <= now), [x, y] = list[i], [x2, y2] = list[i + 1], w = x2 - x, k = (now - x) / w, k2 = k * k, k3 = k2 * k;
+    return y * (2 * k3 - 3 * k2 + 1) + w * slope[i] * (k3 - 2 * k2 + k) + y2 * (3 * k2 - 2 * k3) + w * slope[i + 1] * (k3 - k2);
+  };
+  const clock = (at) => {
+    if (at <= 0) return 0;
+    if (at >= end) return total + at - end;
+    let a = 0, b = total;
+    for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (story(m) < at) a = m; else b = m; }
+    return b;
+  };
+  return { story, clock, total };
+}
+
 /** Returns stand(t, poses, air): `air` from 0, his feet held to the floor, to 1. And reach(), which bends an arm to a place. */
 export function stander(suit) {
   const { arms, legs, torso, head } = suit.joints, { body, bank, root } = suit;

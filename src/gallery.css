@@ -105,7 +105,7 @@
 
 /* ---- moments ---- */
 #hFlash { position: absolute; inset: 0; pointer-events: none !important; background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--suit) 70%, #fff), transparent 46%); opacity: 0; mix-blend-mode: screen; } #hFlash.go { animation: flash .8s ease-out; } @keyframes flash { 12% { opacity: .75; } }
-.g-info, .g-foot, .g-xp, .g-tabs, .g-state { transition: opacity .4s; } #hangar.suiting :is(.g-info, .g-foot, .g-xp, .g-tabs, .g-state) { opacity: 0; pointer-events: none !important; } #hangar.suiting :is(.g-info, .g-foot, .g-tabs) * { pointer-events: none !important; }
+.g-info, .g-more, .g-xp, .g-tabs, .g-state { transition: opacity .4s; } #hangar.suiting :is(.g-info, .g-more, .g-xp, .g-tabs, .g-state) { opacity: 0; pointer-events: none !important; } #hangar.suiting :is(.g-info, .g-more, .g-tabs) * { pointer-events: none !important; }
 
 /* ---- what a mission earned ---- */
 .xplines { max-height: 9.5em; overflow-y: auto; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; } .xplines li { display: flex; justify-content: space-between; gap: 1em; padding: 4px 2px; border-bottom: 1px solid rgba(150,190,255,.14); } .xplines b { font-variant-numeric: tabular-nums; } .xplines .achievement { color: #ffd873; } .xplines .daily { color: #8dffc0; }

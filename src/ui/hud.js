@@ -103,7 +103,7 @@ export class Hud {
     this.set('alt', this.el.alt, String(Math.round(P.pos.y)));
     const bOn = P.boosting;
     if (this.cache.b !== bOn) { this.cache.b = bOn; this.el.boost.classList.toggle('on', bOn); }
-    const mReady = game.missileCd <= 0 && P.energy >= 14;
+    const mReady = game.missileCd <= 0 && P.energy >= 6;
     if (this.cache.m !== mReady) { this.cache.m = mReady; this.el.missile.classList.toggle('ready', mReady); }
 
     this.hurtPulse = Math.max(0, (this.hurtPulse || 0) - dt * 2.5);

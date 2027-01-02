@@ -200,6 +200,9 @@ export class Abilities {
     this.returnCars(dt);
   }
 
+  /** He is about to have another suit on: what this one was at ends. */
+  changeSuit() { this.cancel(); this.suit.reset(); this.wardT = this.wardHits = 0; }
+
   cancel() {
     this.slam = this.reel = this.core = this.sweeping = null;
     this.beamsOn = this.jetsOn = false;

@@ -26,39 +26,49 @@ On Cloudflare, `server/index.js` counts how many different browsers opened the p
 
 ## Search engines and shared links
 
-`site/` holds what people see before they play: the title, description and share card, the data for search engines, and the guide pages (`/about`, `/how-to-play`, `/missions`, `/powers`). The build turns it into pages, `sitemap.xml`, `robots.txt` and `_headers`. If the game moves to another address, change `URL` in `site/site.js`. The tables of controls come from `src/game/controls.js`; the rest of the guide is written by hand in `site/pages.js`.
+`site/` holds what people see before they play: the title, description and share card, the data for search engines, and the guide pages (`/about`, `/how-to-play`, `/missions`, `/powers`). The build turns it into pages, `sitemap.xml`, `robots.txt` and `_headers`. If the game moves to another address, change `URL` in `site/site.js`. The tables of controls come from `src/game/controls.js` and the suits from `src/suits/suits.js`; the rest of the guide is written by hand in `site/pages.js`.
 
 ## Controls
 
+The full list is the flight manual in the game (H), which is made from `src/game/controls.js`. The main ones:
+
 | Input | Action |
 | --- | --- |
-| W A S D | Walk / fly, relative to the camera; in flight A and D turn |
+| W A S D or arrows | Walk / fly, relative to the camera; in flight A and D turn |
 | Mouse | Look and aim |
-| Shift | Sprint on foot, boost in the air; uses energy, which only collected energy puts back |
+| Shift | Sprint on foot, boost in the air; uses no energy |
 | Space | Jump on foot, climb in the air |
 | Space, held | Take off |
-| F | Get in or out of a vehicle; in the air, thrusters on or off |
-| E | Shop, sit or talk; in the air, dive slam |
-| 8, 9, 0 | Use what you bought (the bag holds three things) |
 | C or Ctrl | Descend / land |
-| Left mouse, J | Fire |
-| Right mouse | Homing missile |
+| Left mouse | Fire |
+| Mouse wheel, or , and . | Pick a power |
+| Right mouse | Use the power picked; a missile while driving |
+| 1 to 6, X, T | Shortcuts: core beam, disc, bow, sun sweep, suit power, grapple line, mace, car throw |
+| E | Shop, sit or talk; otherwise punch |
+| Q | Block; with A or D, dodge |
+| Tab | Lock on to an enemy |
+| [ and ] | Change suit |
+| Y | Hood or helmet |
 | A A / D D | Barrel roll |
-| P or Esc | Pause |
-| H | Controls screen |
+| F | Get in or out of a vehicle; in the air, thrusters on or off |
+| 8, 9, 0 | Use what you bought (the bag holds three things) |
+| P or Esc | Pause (P also resumes) |
+| H | Flight manual |
+
+Special weapons use energy, which only blue cells and some food and drink put back.
 
 Touch devices get an on-screen stick and buttons.
 
 ## Modes
 
-Free Flight, Ring Rush, Drone Siege, Street Patrol. The Hangar plays Vikrant's suit-up (skip or replay it there). Progress is saved in the browser.
+Free Flight, Ring Rush, Drone Siege, Street Patrol. The Hangar shows the eight suits, which levels unlock, and plays each one's suit-up (skip or replay it there). Progress is saved in the browser.
 
 ## Layout
 
     src/core    input, audio, storage, helpers
     src/game    player, combat, modes, effects
     src/world   city, sky, props (cars, people, trees), asset loading
-    src/suits   Vikrant: stats, skeleton, movement and suit-up
+    src/suits   Vikrant and his suits: stats, skeleton, movement and suit-ups
     src/ui      HUD and hangar
     server      the visitor count, on Cloudflare
     site        search tags and the guide pages

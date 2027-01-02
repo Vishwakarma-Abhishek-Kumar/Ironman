@@ -104,7 +104,7 @@
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5" fill="#fff"/><path d="M24 4v6M24 38v6M4 24h6M38 24h6M10 10l4 4M34 34l4 4M38 10l-4 4M14 34l-4 4"/></svg><b>Returning Disc</b><small>Key 2</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 5c14 4 20 12 20 19s-6 15-20 19M16 5v38M6 24h36M37 19l5 5-5 5"/></svg><b>Splitting Bow</b><small>Key 3</small></button>
         <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 42 25 25"/><circle cx="32" cy="17" r="11"/><path d="M24 9c6 4 10 10 16 16M21 17c5 2 9 6 11 11M32 6c2 5 6 9 11 11"/></svg><b>Mace</b><small>Key X</small></button>
-        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4v24M14 19l10 11 10-11M6 42h36M12 36l-5-4M36 36l5-4"/></svg><b>Dive Slam</b><small>Key E</small></button>
+        <button class="power-card cut" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4v24M14 19l10 11 10-11M6 42h36M12 36l-5-4M36 36l5-4"/></svg><b>Dive Slam</b><small>Scroll to pick</small></button>
       </div>
     </section></div>
     <nav class="missions" id="modeList" aria-label="Missions"></nav>
@@ -168,6 +168,7 @@
       <div class="hk-fight"><span class="hk-keys"><kbd>Left click</kbd></span><span>Shoot</span></div>
       <div><span class="hk-keys"><kbd>Scroll</kbd></span><span>Pick a power</span></div>
       <div><span class="hk-keys"><kbd>Right click</kbd></span><span>Use it</span></div>
+      <div><span class="hk-keys"><kbd>[</kbd><kbd>]</kbd></span><span>Change suit</span></div>
       <div><span class="hk-keys"><kbd>E</kbd></span><span>Punch</span></div>
       <div><span class="hk-keys"><kbd>Q</kbd></span><span>Block · A or D + Q dodge</span></div>
       <div><span class="hk-keys"><kbd>P</kbd></span><span>Pause</span></div>
@@ -227,7 +228,7 @@
       <button class="tb" data-key="Digit1">CORE BEAM</button><button class="tb" data-t="beams">TWIN BEAMS</button><button class="tb" data-key="Digit3" data-hero="BOW">FIRE JETS</button><button class="tb" data-key="Digit4">SUN SWEEP</button>
       <button class="tb" data-key="Digit5" id="btnSuit">WARD FIELD</button><button class="tb" data-key="Power:shockring">SHOCK RING</button><button class="tb" data-key="Power:slam">DIVE SLAM</button><button class="tb" data-key="KeyX" data-hero="MACE">FRACTURE</button>
       <button class="tb" data-key="Digit6">GRAPPLE</button><button class="tb" data-key="KeyB">AIR DASH</button><button class="tb" data-key="Tab">FOCUS</button><button class="tb" data-key="KeyT">THROW CAR</button>
-      <button class="tb only-hero" data-key="Digit2" hidden>DISC</button><button class="tb only-hero" id="btnHood" hidden>HOOD</button>
+      <button class="tb only-hero" data-key="Digit2" hidden>DISC</button><button class="tb only-hero" id="btnHood" hidden>HOOD</button><button class="tb" id="btnWear" data-key="BracketRight" hidden>CHANGE SUIT</button>
     </div>
     <button class="tear" id="netTear" type="button">TEAR</button>
   </div>

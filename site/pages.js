@@ -1,16 +1,19 @@
 // The guide: four light pages about the game, for people who have not found it yet. Made into HTML by site/plugin.js.
-// The tables of controls come from src/game/controls.js, so they change with the game; the rest is written here.
+// The tables of controls come from src/game/controls.js and the suits from src/suits/suits.js, so they change with the game; the rest is written here.
 import { MANUAL, TOUCH_MANUAL } from '../src/game/controls.js';
+import { SUITS } from '../src/suits/suits.js';
 import { URL, SHARE } from './site.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const WORDS = { LMB: 'Left click', RMB: 'Right click' };
-const caps = (keys, whole) => (whole ? [keys] : keys.split(' ')).map((k) => (!whole && k === '/' ? ' or ' : !whole && k === '+' ? ' + ' : `<kbd>${esc(WORDS[k] || k)}</kbd>`)).join(' ');
+const caps = (keys, whole) => (whole ? [keys] : keys.split(' ')).map((k) => (!whole && k === '/' ? ' or ' : !whole && k === '+' ? ' + ' : !whole && k === '–' ? ' to ' : `<kbd>${esc(k)}</kbd>`)).join(' ');
 const table = (group, touch) => `<h3>${esc(group.title)}</h3>
 <div class="table"><table><thead><tr><th scope="col">${touch ? 'Button' : 'Key'}</th><th scope="col">Move</th><th scope="col">What it does</th></tr></thead><tbody>
 ${group.rows.map((r) => `<tr><td>${caps(r.keys, touch)}</td><th scope="row">${esc(r.name)}</th><td>${esc(r.text)}</td></tr>`).join('\n')}
 </tbody></table></div>`;
 const tab = (book, name) => { const t = book.find((b) => b.tab === name); if (!t) throw new Error(`No "${name}" page in the flight manual`); return t.groups.map((g) => table(g, book === TOUCH_MANUAL)).join('\n'); };
+const suits = () => `<div class="table"><table><thead><tr><th scope="col">Suit</th><th scope="col">Power</th><th scope="col">What it does</th></tr></thead><tbody>
+${SUITS.map((s) => `<tr><td><b>${esc(s.name)}</b><br>${s.level > 1 ? `Level ${s.level}` : 'Yours from the start'}</td><th scope="row">${esc(s.power.name)}</th><td>${esc(s.power.long)}</td></tr>`).join('\n')}
+</tbody></table></div>`;
 const pic = (name, alt, first) => `<img src="/guide/${name}.webp" alt="${esc(alt)}" width="1280" height="720"${first ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async">`;
 
 export const PAGES = [
@@ -30,6 +33,7 @@ ${pic('flight', 'Vikrant flying at speed above the coloured rooftops and wide ro
 <li><b>Fight.</b> Use palm bolts, beams, a returning disc, a splitting bow and your fists. See <a href="/powers">every power</a>.</li>
 <li><b>Drive.</b> Get into cars, or ride scooters and motorbikes.</li>
 <li><b>Take on missions.</b> Race through rings, hold off drones or hunt rogue machines. See <a href="/missions">the four missions</a>.</li>
+<li><b>Unlock suits.</b> Earn XP to open ${SUITS.length} suits, each with <a href="/powers">a power of its own</a>, and change between them in mid-air.</li>
 <li><b>Slow down.</b> Walk up to a stall, sit on a bench or say hello to someone.</li>
 </ul>
 ${pic('drive', 'Driving a silver hatchback along a city road, past parked auto rickshaws and under the metro line')}
@@ -58,7 +62,7 @@ ${pic('drive', 'Driving a silver hatchback along a city road, past parked auto r
 <li>Open <a href="/">the game</a>, press <b>ENTER</b>, then <b>PLAY NOW</b>.</li>
 <li>Hold <kbd>Space</kbd> to take off, and keep holding to climb.</li>
 <li>Fly with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and steer with the mouse.</li>
-<li>Hold <kbd>Shift</kbd> to boost. Boosting uses energy, and collecting energy fills it again.</li>
+<li>Hold <kbd>Shift</kbd> to boost, for as long as you like. Only special weapons use energy, and the blue cells in the streets fill it again.</li>
 <li>Hold <kbd>C</kbd> to come down and land.</li>
 </ol>
 <p>Press <kbd>H</kbd> at any time to see the full flight manual in the game.</p>
@@ -74,6 +78,10 @@ ${tab(MANUAL, 'Driving')}
 <p>Hold the device sideways. The buttons are on the screen.</p>
 ${tab(TOUCH_MANUAL, 'Flying')}
 ${tab(TOUCH_MANUAL, 'Driving')}
+<h2>Menus and the Hangar</h2>
+${tab(MANUAL, 'System')}
+<h3>On a phone or tablet</h3>
+${tab(TOUCH_MANUAL, 'Hangar')}
 <p>For fighting, see <a href="/powers">powers and weapons</a>.</p>`,
   },
   {
@@ -107,10 +115,13 @@ ${pic('drones', 'Vikrant in the air over the city with enemy drones marked aroun
 ${tab(MANUAL, 'Combat')}
 <h2>Phone and tablet</h2>
 ${tab(TOUCH_MANUAL, 'Combat')}
+<h2>Suits and their powers</h2>
+<p>Every suit has the same weapons and one power of its own. Missions, achievements and daily challenges earn XP, and new levels unlock suits. Put one on in the Hangar, or change during play with <kbd>[</kbd> and <kbd>]</kbd>, or CHANGE SUIT under POWERS on a phone. Use its power with <kbd>5</kbd>, or pick it with the mouse wheel.</p>
+${suits()}
 <h2>Tips</h2>
 <ul>
 <li>Lock on with Focus when several drones are near, so that your punches reach the one you want.</li>
-<li>A barrel roll shrugs off incoming fire.</li>
+<li>A barrel roll shrugs off most incoming fire and dodges nets.</li>
 <li>Special weapons use energy. Collect the blue cells to refill it.</li>
 <li>Press block just before a hit lands to parry it.</li>
 </ul>

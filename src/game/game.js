@@ -43,6 +43,7 @@ const NOTHING = new Set();
 const _from = new THREE.Vector3();
 
 import { Picker } from './picker.js';
+import { Wardrobe } from './wardrobe.js';
 import { applyEnvironment, fetchSkies } from '../world/lighting.js';
 import { makeStudioEnv } from '../core/studio.js';
 
@@ -122,6 +123,7 @@ export class Game {
     this.driving = new Driving(this);
     this.flightFx = new FlightFx(this);
     this.picker = new Picker(this);
+    this.wardrobe = new Wardrobe(this);
     this.moves = [this.errands, this.maneuvers, this.tricks, this.melee, this.abilities];
     // a raised guard takes its share of a hit first, and the ward only counts what gets through
     this.player.absorb = (amount, from) => {
@@ -216,16 +218,22 @@ export class Game {
     this.closeUp = 1; // and the lens
   }
 
-  /** Builds the shaders of what stage() has set out. The graphics card may take half a minute the first time: the menu is open meanwhile. */
-  async warmUp() {
-    const { renderer, scene, camera } = this, breath = () => new Promise((r) => setTimeout(r, 16)), seen = new Set();
+  /** Builds the shaders of what stage() has set out. The graphics card may take half a minute the first time: the menu is open meanwhile. It rests while `hold()` says so. */
+  async warmUp(hold = () => false) {
+    const { renderer, scene, camera } = this, seen = new Set(), busy = new Set();
+    const breath = async () => { do await new Promise((r) => setTimeout(r, 16)); while (hold()); };
     // handed over one by one: all at once, nothing on the page would move until the card had been through them
     const meshes = [];
     scene.traverse((o) => { if (o.material && !o.children.length && !seen.has(o.material)) { seen.add(o.material); meshes.push(o); } });
     for (const mesh of meshes) {
       const had = renderer.info.programs.length;
       renderer.compile(mesh, camera, scene);
-      if (renderer.info.programs.length > had) await breath();
+      if (renderer.info.programs.length === had) continue;
+      for (const program of renderer.info.programs.slice(had)) busy.add(program);
+      do { // never more than a few ahead of the card, or it could not rest when asked to
+        await breath();
+        for (const program of busy) if (program.isReady()) busy.delete(program);
+      } while (busy.size > 4);
     }
     await renderer.compileAsync(scene, camera).catch(() => {}); // what is left, and until all are there
     // the first look into each holds the page up for a moment: all of them in one go would be seconds
@@ -234,6 +242,7 @@ export class Game {
       program.getUniforms(); program.getAttributes();
       if (performance.now() - from > 4) await breath();
     }
+    await breath();
     renderer.render(scene, camera); // shadow shaders and uploads only happen on a real draw
     this.finishFrame(); // and the glow builds its own shaders now rather than on the first frame of play
     this.stop();
@@ -245,6 +254,7 @@ export class Game {
   }
 
   clearWorld() {
+    this.wardrobe.reset();
     this.driving.reset();
     for (const move of this.moves) move.reset();
     this.enemies.clear();
@@ -336,6 +346,8 @@ export class Game {
     const dt = Math.min(rawDt, 0.1) * this.timeScale;
     this.clock += dt;
     const P = this.player;
+
+    this.wardrobe.update(dt, this.input);
 
     // The suit moves in steps of 50 ms at most. A slow frame gets two, rather than the time past the
     // first being dropped, which would put the whole game in slow motion.

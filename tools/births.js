@@ -34,7 +34,7 @@ export async function unruly() {
     await nap(350); skip.click(); await nap(80); clean(`${s.id} ${first[s.id] ? 'late' : 'early'}`); if (size() !== was) bad.push(`${s.id} left ${size() - was} things`);
     first[s.id] = true;
   }
-  card('shadow'); await settled(); skip.click(); await nap(1200); H.show.t = 5.2; await nap(200); card('void'); await settled(); await nap(100); clean('shadow to void in the show'); if (H.show || H.def.id !== 'void') bad.push('void did not follow');
+  card('shadow'); await settled(); skip.click(); await nap(1200); H.show.t = 8.6; await nap(200); card('void'); await settled(); await nap(100); clean('shadow to void in the show'); if (H.show || H.def.id !== 'void') bad.push('void did not follow');
   card('quantum'); card('omega'); card('frost'); await settled(); if (H.def.id !== 'frost') bad.push('frost was last'); clean('three in a row');
   skip.click(); await nap(900); H.show && (H.show.t = H.show.run.total - 0.1); await nap(500); clean('to the end'); if (H.show) bad.push('did not end');
   skip.click(); document.getElementById('hangarBack').click(); await nap(500); clean('left at once'); if (H.show) bad.push('went on in the menu');

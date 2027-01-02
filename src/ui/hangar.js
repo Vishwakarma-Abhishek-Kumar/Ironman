@@ -7,7 +7,7 @@ import { HoloRig } from './workshop.js';
 import { buildRoom } from './room.js';
 import { Sparks, PowerShow } from './sparks.js';
 
-const OFF = 0.5, ON = 1.05; // seconds for one suit's pieces to leave him, and for the next one's to close
+const OFF = 0.3, ON = 0.8; // seconds for one suit's pieces to leave him, and for the next one's to close
 const STANDING = { ground: 1, phase: 0, stride: 0, run: false };
 
 /** 3D showroom used behind the main menu and hangar screens. */
@@ -15,6 +15,10 @@ export class HangarScene {
   constructor(renderer) {
     this.renderer = renderer;
     this.warmed = new WeakSet(); // pictures that the graphics card has
+    this.prepared = new Map(); // what is being built for which suit, as promises: see prepare()
+    this.touched = 0; // when he last asked for another suit: while he looks through them, nothing is built behind it
+    this.births = new Set(); // ids of the suits whose suit-up is ready to be played
+    this.mayPrepare = () => true; // main.js says when there is time for it (true: for a suit-up)
     const s = (this.scene = new THREE.Scene());
     s.background = new THREE.Color(0x03060f);
     s.environment = makeStudioEnv(renderer);
@@ -81,12 +85,13 @@ export class HangarScene {
     this.stopSuitUp();
     this.powers.stop();
     if (this.change) return;
-    const show = (this.show = { t: 0, caption: '', head: 'bare' }), suit = this.suit;
-    suit.setHead('bare');
-    suit.ready.then(async () => {
+    const show = (this.show = { t: 0, caption: '', head: 'bare' }), suit = this.suit, { def } = this;
+    if (!def.plates || this.births.has(def.id)) suit.setHead('bare'); else show.caption = 'GETTING READY'; // he stands there as he is until it can begin
+    suit.ready.then(() => def.plates && this.prepare(def, true)).then(async () => {
       if (this.show !== show) return;
+      suit.setHead('bare');
       const run = suit.dressing(this.audio);
-      suit.root.visible = false;
+      suit.root.visible = !!def.plates; // in his black cloth, which is how those begin
       await this.warm(suit.root);
       await this.renderer.compileAsync(run.props, this.camera, this.scene);
       if (this.show !== show) { run.dispose(); return; }
@@ -114,6 +119,64 @@ export class HangarScene {
     await this.renderer.compileAsync(root, this.camera, this.scene);
   }
 
+  /**
+   * Builds the shaders of a suit and of its suit-up before they are asked for. The graphics card takes up to a quarter of a
+   * second over each, and nothing moves meanwhile: so one at a time, with room for the picture to go on between them.
+   * `birth` false: only what it takes to wear him, which is much the same for every suit, so that a change is quick;
+   * true: how he comes out of his element too, a good many shaders that no other suit has.
+   */
+  prepare(def, birth) {
+    const key = `${def.id} ${birth}`;
+    if (!this.prepared.has(key)) this.prepared.set(key, this.makeReady(def, birth).then(() => { if (birth) this.births.add(def.id); }).catch((err) => { console.error(err); this.prepared.delete(key); }));
+    return this.prepared.get(key);
+  }
+
+  async makeReady(def, birth) {
+    const { renderer: r, scene } = this, waits = () => birth && this.show && !this.show.run && this.def.id === def.id; // he stands there until it can begin
+    const wanted = () => waits() || this.change?.def.id === def.id && (!birth || this.change.show) || birth && this.next && this.def.id === def.id;
+    const turn = async () => { // not while something is to be seen, unless it waits for this suit
+      while (!wanted() && (!this.mayPrepare(birth) || this.show || this.change || (birth && performance.now() - this.touched < 2000))) await new Promise((next) => setTimeout(next, 30));
+      await new Promise((next) => { requestAnimationFrame(next); setTimeout(next, 100); }); // a page out of sight has no frames
+    };
+    await turn();
+    const suit = buildSuit(def);
+    await suit.ready; await turn();
+    const run = birth && suit.cradle() && suit.dressing(null), roots = run ? [suit.root, run.props] : [suit.root], all = [], kinds = new Map();
+    for (const root of roots) root.traverse((o) => { if (o.isMesh || o.isPoints) { all.push(o); kinds.set(`${o.material.uuid}${!!o.isInstancedMesh}`, o); } });
+    for (const { material } of kinds.values()) for (const v of Object.values(material)) if (v?.isTexture && v.image && !this.warmed.has(v)) { this.warmed.add(v); r.initTexture(v); await turn(); }
+    const begun = new Map(), begin = (o) => { if (begun.has(o)) return; const had = r.info.programs.length; r.compile(o, this.camera, scene); begun.set(o, r.info.programs.length > had); };
+    for (const o of kinds.values()) {
+      if (waits()) for (const other of kinds.values()) begin(other); // all at once: it is sooner over, and nothing moves that could stop
+      begin(o);
+      if (!begun.get(o)) continue; // another suit brought it
+      await r.compileAsync(o, this.camera, scene);
+      await turn();
+      // drawn once, alone, in a corner: only then is a shader really there
+      const was = [], set = (x, key, to) => { was.push([x, key, x[key]]); x[key] = to; }, port = r.getViewport(new THREE.Vector4());
+      scene.traverse((x) => { if (x.isMesh || x.isPoints || x.isLine || x.isSprite) set(x, 'visible', false); }); // the lamps stay: a shader is made for so many of them
+      for (const x of all) set(x, 'visible', false);
+      for (let x = o; x; x = x.parent) set(x, 'visible', true);
+      set(o, 'frustumCulled', false); set(scene, 'background', null); set(r, 'autoClear', false); set(r.shadowMap, 'autoUpdate', false);
+      scene.add(...roots); r.setViewport(0, 0, 2, 2);
+      try { r.render(scene, this.camera); } finally {
+        r.setViewport(port); scene.remove(...roots);
+        for (const [x, key, to] of was.reverse()) x[key] = to;
+      }
+    }
+    if (run) run.dispose(true); // and neither is the suit disposed of: its shaders would go with it
+  }
+
+  /** The suits that he may look at next, those nearest to the one he has on first. */
+  prepareAll(suits) {
+    this.wearable ||= this.prepareEach(suits, false); // settled once he can change into any of them
+    return this.wearable.then(() => this.prepareEach(suits.filter((s) => s.plates), true)); // Vikrant's own suit-up needs nothing more
+  }
+
+  async prepareEach(suits, birth) {
+    const at = Math.max(0, suits.findIndex((s) => s.id === this.def?.id)), far = (s) => Math.abs(suits.indexOf(s) - at);
+    for (const def of [...suits].sort((a, b) => far(a) - far(b))) await this.prepare(def, birth);
+  }
+
   stopSuitUp() {
     const show = this.show;
     if (!show) return;
@@ -125,7 +188,7 @@ export class HangarScene {
       this.studio();
       this.rotY = this.targetRot = 0; // the finished suit was facing front
     }
-    if (this.suit) { this.suit.root.visible = true; this.suit.setHead(this.head); }
+    if (this.suit) { this.suit.root.visible = true; this.suit.setHead(this.head); if (!show.run && this.on === 1) this.suit.assemble(1); }
     this.camera.fov = 30;
     this.camera.updateProjectionMatrix();
     this.dropIn = 0;
@@ -167,14 +230,16 @@ export class HangarScene {
     return (this.layout === 'menu' ? 0.3 : 0.25) * (this.def?.build.scale || 1);
   }
 
-  /** From the suit he has on to another, before one's eyes: pieces off, colours over, pieces on. `head`: what goes with it. */
-  changeSuit(def, head) {
+  /** From the suit he has on to another, before one's eyes: pieces off, colours over, pieces on. `head`: what goes with it. `show`: and then his suit-up. */
+  changeSuit(def, head, show = false) {
+    this.touched = performance.now();
     if (this.change?.def.id === def.id || (!this.change && this.def?.id === def.id)) { this.head = head; if (!this.change) this.suit.setHead(head); return; }
     this.stopSuitUp();
     this.powers.stop();
     if (this.change && !this.change.gone) { this.change.suit.dispose(); this.change = null; }
-    const change = (this.change = { def, head, suit: buildSuit(def), t: 0, ready: false, gone: false });
-    change.suit.ready.then(() => { change.suit.root.visible = false; change.suit.cradle(); if (this.change !== change) return null; this.scene.add(change.suit.root); return this.warm(change.suit.root); })
+    const change = (this.change = { def, head, suit: buildSuit(def), t: 0, ready: false, gone: false, show });
+    if (show && def.plates) this.prepare(def, false).then(() => this.change === change && this.prepare(def, true));
+    this.prepare(def, false).then(() => change.suit.ready).then(() => { change.suit.root.visible = false; if (this.births.has(def.id)) change.born = change.suit.cradle(); if (this.change !== change) return null; this.scene.add(change.suit.root); return this.warm(change.suit.root); })
       .catch((err) => console.error(err)).then(() => { this.scene.remove(change.suit.root); change.ready = true; });
   }
 
@@ -188,15 +253,22 @@ export class HangarScene {
     if (c.t < OFF) return;
     this.change = null;
     this.setSuit(c.def, c.suit, c.head);
-    this.suit.assemble(0); this.suit.setHead('bare', true); this.suit.setHead(c.head, false, 1.3);
+    this.sparks.burst(c.def.colors.glow, 220, 2.2);
     this.dropIn = 0;
+    if (c.show && (c.born || !c.def.plates)) { // straight into it
+      if (c.born) this.suit.assemble(0); else this.suit.root.visible = false;
+      this.suit.setHead('bare', true);
+      this.playSuitUp();
+      return;
+    }
+    this.next = c.show; // once he has it on
+    this.suit.assemble(0); this.suit.setHead('bare', true); this.suit.setHead(c.head, false, 1.3);
     this.on = 0; this.from = from;
     this.suit.paint(from, 0);
-    this.sparks.burst(c.def.colors.glow, 220, 2.2);
     this.audio?.chime();
   }
 
-  showPower() { if (this.change || this.show) return; this.powers.start(this.suit); }
+  showPower() { if (this.change) return; this.stopSuitUp(); this.powers.start(this.suit); }
 
   setSuit(def, built = null, head = this.head) {
     this.stopSuitUp();
@@ -204,7 +276,7 @@ export class HangarScene {
     if (this.suit) { this.scene.remove(this.suit.root); this.suit.dispose(); }
     this.suit = built || buildSuit(def);
     this.head = head;
-    this.on = 1; this.from = null;
+    this.on = 1; this.from = null; this.next = false;
     this.suit.root.visible = true;
     this.suit.setHead(this.head);
     this.suit.root.position.y = 0.29 + 0.98 * def.build.scale;
@@ -255,7 +327,7 @@ export class HangarScene {
       this.on = Math.min(1, this.on + dt / ON);
       this.suit.assemble(this.on);
       if (this.from) this.suit.paint(this.from, Math.min(1, this.on * 1.6));
-      if (this.on === 1) { this.from = null; this.audio?.lock(); }
+      if (this.on === 1) { this.from = null; this.audio?.lock(); if (this.next) this.playSuitUp(); }
     }
     this.sparks.update(dt, this.t, innerHeight * this.renderer.getPixelRatio());
     this.powers.update(dt);

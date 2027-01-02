@@ -83,7 +83,7 @@ const TOUCH = `
   <button class="tb dash-small horn" data-d="horn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l8 4V6l-8 4zM18.5 9a4.5 4.5 0 0 1 0 6"/></svg>HORN</button>
   <button class="tb dash-small hand" data-d="hand" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 8.6v4M12 15.3v.1M3.6 6a10.5 10.5 0 0 0 0 12M20.4 6a10.5 10.5 0 0 1 0 12"/></svg>HAND</button>`;
 
-const KEYS = [['W', 'Gas'], ['S', 'Brake · Reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Q', 'Horn'], ['Mouse', 'Look around'], ['LMB', 'Fire'], ['RMB', 'Missile'], ['F', 'Get out']]
+const KEYS = [['W', 'Gas'], ['S', 'Brake · Reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Q', 'Horn'], ['Mouse', 'Look around'], ['Left-click', 'Fire'], ['Right-click', 'Missile'], ['F', 'Get out']]
   .map(([k, what]) => `<div><span class="hk-keys">${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join('')}</span><span>${what}</span></div>`).join('');
 
 const spot = (deg, r) => { const a = (deg - 90) * RAD; return `${(100 + Math.cos(a) * r).toFixed(2)} ${(100 + Math.sin(a) * r).toFixed(2)}`; };

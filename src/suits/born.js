@@ -235,9 +235,9 @@ gl_Position = projectionMatrix * at;
 }`,
           fragmentShader: 'uniform vec3 color; uniform float much, uTime; varying float vRim, vY; void main() { gl_FragColor = vec4(color * (vRim * 0.75 + 0.05) * (0.55 + 0.45 * step(0.35, fract(vY * 46.0 - uTime * 2.0))) * much, 1.0); }' });
         const own = meshes.map((m) => { const c = new THREE.SkinnedMesh(m.geometry, material); c.bind(m.skeleton, m.bindMatrix); c.frustumCulled = false; c.visible = false; m.parent.add(c); return c; });
-        return { shift: u.shift.value, set much(v) { u.much.value = v; for (const c of own) c.visible = v > 0.01; }, drop() { for (const c of own) c.removeFromParent(); material.dispose(); }, root: own };
+        return { shift: u.shift.value, set much(v) { u.much.value = v; for (const c of own) c.visible = v > 0.01; }, drop(keep) { for (const c of own) c.removeFromParent(); if (!keep) material.dispose(); }, root: own };
       });
-      lists.push({ drop: () => list.forEach((c) => c.drop()) });
+      lists.push({ drop: (keep) => list.forEach((c) => c.drop(keep)) });
       return list;
     },
     update(t, dt, high) {
@@ -246,6 +246,7 @@ gl_Position = projectionMatrix * at;
       for (const l of lists) l.draw?.();
       for (const { m, late, big, last } of waves) { const x = (t - late) / last; m.visible = x > 0 && x < 1; m.scale.setScalar(0.1 + big * (1 - (1 - x) ** 2)); m.material.opacity = Math.max(0, 1 - x) ** 1.4; }
     },
-    dispose() { for (const l of lists) l.drop?.(); props.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); o.dispose?.(); }); },
+    /** `keep`: the materials are let go without being disposed of, so that their shaders stay with the graphics card for the next time. */
+    dispose(keep) { for (const l of lists) l.drop?.(keep); props.traverse((o) => { o.geometry?.dispose(); if (!keep) o.material?.dispose(); o.dispose?.(); }); },
   };
 }

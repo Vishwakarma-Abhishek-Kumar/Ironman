@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { createStage, SMOKE, HEX, FLAKE, TOP } from './born.js';
-import { ease, pose, between, stander, RELAXED } from './stance.js';
+import { ease, pose, between, stander, tempo, RELAXED } from './stance.js';
 
 // The suit-ups of the suits he unlocks: each is born of its own element, and when it is on he does one thing with it.
-// A show is when things happen (`born`, `helm`, `end`), what is said, how he stands, where one looks from, and `step`,
-// which moves what is round him. Times are in seconds; the picture ends where the gallery's own begins.
+// A show is when things happen (`born`, `helm`), what is said, how he stands, where one looks from, and `step`, which
+// moves what is round him. All of these are in the story's own time. `pace` says how fast that goes: [seconds on the
+// clock, where the story is then], slow while he is made and before a blow, quick as it lands. To make a show longer or
+// shorter, change `pace` alone. The picture ends where the gallery's own begins.
 
 const { PI, sin, cos, random, min, max, hypot, floor } = Math, TAU = PI * 2;
 const clamp = (x) => max(0, min(1, x)), from = (t, at, long) => clamp((t - at) / long), around = () => random() * TAU;
@@ -16,7 +18,8 @@ const HOME = (end) => [[end - 0.7, 0, -0.04, 4.3, 1.12], [end, 0, 0, 5, 1.05]];
 const SHOWS = {
   // smoke climbs him and sets; then he is gone, and when one turns round he stands there
   shadow: {
-    born: [0.7, 2.5], helm: 2.5, end: 8.2,
+    born: [0.7, 2.5], helm: 2.5,
+    pace: [[0, 0], [1, 0.7], [4.6, 2.5], [5.6, 3.1], [6.6, 3.9], [6.75, 4.05], [7.75, 4.6], [8.35, 5.05], [10.1, 6.25], [10.6, 6.65], [12.2, 8.2]],
     says: [[0, 'THE LIGHTS GO LOW'], [0.8, 'SMOKE TAKES HIS SHAPE'], [2.5, 'THE HOOD FALLS'], [4.0, 'WHERE DID HE GO?'], [5.05, 'BEHIND YOU'], [6.9, 'I AM SHADOW']],
     poses: [[0, BOWED], [0.8, BOWED], [1.6, { ...OPEN, head: 0.3 }], [2.9, { ...OPEN, head: 0.3 }], [3.5, pose({ sh: [-0.35, -0.35], z: [0.2, 0.2], el: [-0.9, -0.9], torso: 0.18, head: 0.1, hip: [-0.3, -0.3], knee: [0.55, 0.55], wide: 0.1, fist: 0.5 })], [4.0, pose({ sh: [-0.5, -0.5], z: [0.1, 0.1], el: [-1.3, -1.3], torso: 0.3, head: 0.15, hip: [-0.5, -0.5], knee: [0.9, 0.9], wide: 0.1, fist: 0.9 })],
       [4.1, { ...HERO, head: 0.5, torso: 0.06 }], [5.15, { ...HERO, head: 0.5, torso: 0.06 }], [5.7, { ...HERO, head: 0.02 }], [6.3, { ...HERO, head: 0.02 }], [7.5, HERO], [8.2, RELAXED]],
@@ -42,12 +45,13 @@ const SHOWS = {
 
   // he burns from the soles up and the armour is what is left, glowing; he claps, and a ring of fire runs out
   firestorm: {
-    born: [0.6, 2.7], helm: 2.55, end: 7.2,
+    born: [0.6, 2.7], helm: 2.55,
+    pace: [[0, 0], [0.8, 0.6], [4.6, 2.6], [5.6, 3.2], [7, 3.9], [7.45, 4.28], [9.9, 5.5], [10.6, 6.1], [12, 7.2]],
     says: [[0, 'ONE SPARK'], [0.7, 'LET IT BURN'], [2.6, 'FORGED, NOT MADE'], [3.9, 'FEEL THE HEAT'], [4.35, 'INFERNO'], [6.1, 'I AM FIRESTORM']],
     poses: [[0, BOWED], [0.6, BOWED], [1.2, { ...OPEN, head: 0.25 }], [2.6, { ...OPEN, z: [0.6, 0.6], head: -0.25, torso: -0.12 }], [3.3, HERO], [3.95, pose({ sh: [0.25, 0.25], z: [1.45, 1.45], el: [-0.35, -0.35], torso: -0.2, head: -0.1, hip: [-0.1, -0.1], knee: [0.2, 0.2], wide: 0.14, fist: 0, hands: [[0.62, 1.42, 0.12], [-0.62, 1.42, 0.12]] })],
       [4.28, pose({ torso: 0.2, head: -0.05, hip: [-0.35, -0.35], knee: [0.6, 0.6], wide: 0.16, fist: 0, hand: [-0.3, -0.3], hands: [[0.045, 1.36, 0.42], [-0.045, 1.36, 0.42]] })], [4.75, pose({ torso: 0.14, head: -0.08, hip: [-0.3, -0.3], knee: [0.5, 0.5], wide: 0.16, fist: 0, hand: [-0.3, -0.3], hands: [[0.05, 1.36, 0.42], [-0.05, 1.36, 0.42]] })],
       [5.4, pose({ sh: [0.1, 0.1], z: [0.8, 0.8], el: [-0.5, -0.5], torso: -0.12, head: -0.05, knee: [0.1, 0.1], wide: 0.12, fist: 0.3 })], [6.3, HERO], [7.2, RELAXED]],
-    shots: [[0, 0.6, -0.05, 3.7, 1.05], [0.8, 0.45, -0.08, 3.6, 0.98], [2.2, -0.3, -0.08, 3.1, 1.25], [2.9, -0.35, -0.04, 1.9, 1.55], [3.7, 0.1, -0.06, 3.4, 1.2], [4.26, 0.05, -0.05, 3.0, 1.25], [4.5, 0.1, 0.16, 5.2, 1.05], [5.6, 0.25, 0.14, 5.4, 1.05], ...HOME(7.2)],
+    shots: [[0, 0.5, -0.05, 3.7, 1.05], [0.8, 0.4, -0.08, 3.6, 0.98], [2.2, -0.3, -0.08, 3.1, 1.25], [2.9, -0.35, -0.04, 1.9, 1.55], [3.7, 0.1, -0.06, 3.4, 1.2], [4.26, 0.05, -0.05, 3.0, 1.25], [4.5, 0.1, 0.16, 5.2, 1.05], [5.6, 0.25, 0.14, 5.4, 1.05], ...HOME(7.2)],
     light: (t) => 0.3 + 0.7 * ease(from(t, 1.2, 1.8)), flash: [[4.3, 3]], burns: (t) => (t > 0.5 && t < 3 ? 1.6 + 0.5 * sin(t * 31) * sin(t * 17) : 0),
     make: (s) => ({ skirt: s.fire(1.5), ring: s.fire(5), waves: [s.wave(4.3, 5.2, { color: 0xff7a1e, k: 1.6, last: 0.9 }), s.wave(4.42, 4.2, { color: 0xffb04a, k: 1.2, last: 0.9 })] }),
     step(t, dt, { dust, once, sfx, shake, front, made, hand }) {
@@ -58,13 +62,14 @@ const SHOWS = {
       if (once(0.35)) sfx.ignite(); if (once(0.8)) sfx.fire(2.2); if (once(2.6)) sfx.hit();
       if (t > 3.3 && t < 4.3) for (const i of [0, 1]) { const p = hand(i); ember(p.x, p.y, p.z, (random() - 0.5) * 0.5, 0.5, (random() - 0.5) * 0.5, 0.09, 0.45); ember(p.x, p.y, p.z, (random() - 0.5) * 0.9, 0.9, (random() - 0.5) * 0.9, 0.04, 0.6); }
       if (once(4.28)) { const p = hand(0).add(hand(1)).multiplyScalar(0.5); for (let i = 0; i < 260; i++) { const a = around(), v = 2 + random() * 5; ember(p.x, p.y + (random() - 0.5) * 0.2, p.z, sin(a) * v, (random() - 0.35) * 1.8, cos(a) * v, 0.03 + random() * 0.07, 0.6 + random() * 0.9); } shake(2); sfx.boom(1.3); sfx.fire(1.6); }
-      const k = from(t, 4.3, 1.25); made.ring.burn(0.3 + 4.4 * (1 - (1 - k) ** 2), 1.15 * (1 - 0.55 * k), t > 4.3 ? 1 - from(t, 5.05, 0.5) : 0);
+      const k = from(t, 4.3, 1.25); made.ring.burn(0.3 + 4.4 * (1 - (1 - k) ** 2), 1.7 * (1 - 0.55 * k), t > 4.3 ? 1 - from(t, 5.05, 0.5) : 0);
     },
   },
 
   // ice grows out of the stone in his chest until he is a statue, and breaks; he stamps, and it comes out of the ground
   frost: {
-    born: [0.5, 2.3], helm: 1.5, end: 8.0,
+    born: [0.5, 2.3], helm: 1.5,
+    pace: [[0, 0], [0.8, 0.6], [4, 2.4], [5.6, 3.4], [5.75, 3.5], [7, 4.4], [7.7, 4.95], [7.9, 5.15], [9.9, 6.5], [10.6, 7], [12, 8]],
     says: [[0, 'THE AIR GOES STILL'], [0.6, 'WINTER CLOSES IN'], [2.4, 'FROZEN'], [3.45, 'NOT FOR LONG'], [4.7, 'STAND BACK'], [5.25, 'THE WINTER WALL'], [6.9, 'I AM FROST GUARD']],
     poses: [[0, BOWED], [0.6, BOWED], [1.3, pose({ sh: [-0.1, -0.1], z: [0.3, 0.3], el: [-0.5, -0.5], torso: 0.05, head: 0.2, wide: 0.06, fist: 0.6 })], [3.4, pose({ sh: [-0.1, -0.1], z: [0.3, 0.3], el: [-0.5, -0.5], torso: 0.05, head: 0.2, wide: 0.06, fist: 0.6 })], [3.62, pose({ sh: [0.3, 0.3], z: [0.85, 0.85], el: [-0.7, -0.7], torso: -0.2, head: -0.2, knee: [0.1, 0.1], wide: 0.1, fist: 0.95 })], [4.3, HERO],
       [4.95, pose({ sh: [-0.5, 0.3], z: [0.5, 0.6], el: [-1.1, -0.9], torso: -0.02, head: 0.15, hip: [0, -1.35], knee: [0.08, 1.45], foot: [0, 0.1], wide: 0.06, fist: 0.95 })], [5.15, pose({ sh: [0.2, 0.2], z: [0.55, 0.55], el: [-0.6, -0.6], torso: 0.22, head: 0.0, hip: [-0.25, -0.5], knee: [0.5, 0.75], wide: 0.18, fist: 0.95 })], [6.1, pose({ sh: [0.2, 0.2], z: [0.5, 0.5], el: [-0.6, -0.6], torso: 0.05, head: -0.02, hip: [-0.15, -0.3], knee: [0.3, 0.45], wide: 0.18, fist: 0.95 })], [7.0, HERO], [8.0, RELAXED]],
@@ -74,7 +79,7 @@ const SHOWS = {
     make: (s) => {
       const ice = () => new THREE.MeshStandardMaterial({ color: 0x8fd0f5, roughness: 0.16, metalness: 0.1, flatShading: true, emissive: 0x1d6ea8, emissiveIntensity: 0.55, transparent: true, opacity: 0.9 });
       const spikes = s.chips(46, new THREE.ConeGeometry(1, 1, 5, 1).translate(0, 0.5, 0), ice()), lumps = s.chips(110, new THREE.IcosahedronGeometry(1, 0), ice());
-      spikes.list.forEach((c, i) => { const ring = i % 2, a = (i / 46) * TAU + 0.1 * sin(i * 5), r = ring ? 1.02 + 0.1 * sin(i * 7) : 1.42 + 0.14 * sin(i * 3), ahead = max(0, cos(a)); c.a = a; c.r = r; c.at.set(sin(a) * r, ring ? 0.23 : 0.18, cos(a) * r); c.turn.set(0.42 * cos(a), i, -0.42 * sin(a), 'XZY'); c.tall = (ring ? 0.5 : 0.85) * (0.7 + 0.5 * Math.abs(sin(i * 11.3))) * (1 - 0.55 * ahead); });
+      spikes.list.forEach((c, i) => { const ring = i % 2, a = (i / 46) * TAU + 0.1 * sin(i * 5), r = ring ? 1.02 + 0.1 * sin(i * 7) : 1.42 + 0.14 * sin(i * 3), ahead = max(0, cos(a)); c.a = a; c.r = r; c.at.set(sin(a) * r, ring ? 0.23 : 0.18, cos(a) * r); c.turn.set(0.42 * cos(a), i, -0.42 * sin(a), 'XZY'); c.tall = (ring ? 0.62 : 1.15) * (0.7 + 0.5 * Math.abs(sin(i * 11.3))) * (1 - 0.55 * ahead); });
       return { spikes, lumps, wave: s.wave(5.15, 4.6, { color: 0x9fe4ff, k: 1.5 }), still: s.wave(2.4, 1.1, { color: 0x58c8ff, last: 0.9 }) };
     },
     step(t, dt, { dust, once, sfx, shake, made, front, body }) {
@@ -100,7 +105,8 @@ const SHOWS = {
 
   // copies of him that flicker until they are one; then he is in three places, and back
   quantum: {
-    born: [0.7, 2.4], helm: 2.45, end: 7.0,
+    born: [0.7, 2.4], helm: 2.45,
+    pace: [[0, 0], [0.9, 0.6], [4.4, 2.5], [5.6, 3.2], [6.3, 3.7], [7.2, 4.22], [8.1, 4.72], [9.1, 5.25], [9.2, 5.32], [10.4, 6.1], [11.7, 7]],
     says: [[0, 'WHICH ONE IS HE?'], [0.9, 'ALL OF THEM'], [2.5, 'NOW THERE IS ONE'], [3.75, 'HERE'], [4.25, 'THERE'], [4.75, 'EVERYWHERE'], [6.0, 'I AM QUANTUM']],
     poses: [[0, BOWED], [0.5, BOWED], [1.3, { ...OPEN, z: [0.35, 0.35] }], [2.5, { ...OPEN, head: 0.1 }], [3.2, HERO], [3.7, pose({ sh: [0.3, 0.3], z: [0.25, 0.25], el: [-1.0, -1.0], torso: 0.22, head: -0.1, hip: [-0.5, -0.5], knee: [0.85, 0.85], wide: 0.1, fist: 0.9 })],
       [3.76, pose({ sh: [-0.2, 0.5], z: [0.5, 0.5], el: [-1.2, -0.8], torso: 0.3, twist: 0.35, head: -0.25, hip: [-0.95, -0.1], knee: [1.1, 0.7], wide: 0.15, fist: 0.95 })], [4.22, pose({ sh: [-0.2, 0.5], z: [0.5, 0.5], el: [-1.2, -0.8], torso: 0.34, twist: 0.35, head: -0.25, hip: [-1.0, -0.1], knee: [1.15, 0.7], wide: 0.15, fist: 0.95 })],
@@ -127,7 +133,8 @@ const SHOWS = {
 
   // black splinters fall in on him and hold; then a dark star over his palm, and his fist closes on it
   void: {
-    born: [0.4, 2.5], helm: 2.6, end: 7.8,
+    born: [0.4, 2.5], helm: 2.6,
+    pace: [[0, 0], [0.8, 0.5], [4.6, 2.9], [5.5, 3.5], [6.2, 4], [8.8, 5.2], [9, 5.38], [9.9, 6.1], [10.6, 6.7], [12, 7.8]],
     says: [[0, 'NOTHING IS HERE'], [0.7, 'IT ALL FALLS IN'], [3.0, 'THE DARK HOLDS'], [4.0, 'A STAR DIES'], [5.35, 'IN HIS HAND'], [6.6, 'I AM VOID']],
     poses: [[0, BOWED], [0.7, BOWED], [1.5, pose({ sh: [0.1, 0.1], z: [0.75, 0.75], el: [-0.2, -0.2], torso: -0.1, head: -0.3, wide: 0.05, fist: 0.05 })], [2.9, pose({ sh: [0.1, 0.1], z: [0.65, 0.65], el: [-0.25, -0.25], torso: -0.08, head: -0.1, wide: 0.05, fist: 0.1 })], [3.5, HERO],
       ...[[4.1, 0], [5.2, 0], [5.38, 1], [5.9, 1]].map(([at, shut]) => [at, pose({ sh: [0.12, 0], z: [0.3, 0], el: [-0.5, 0], torso: shut ? 0.05 : -0.04, twist: 0.12, head: shut ? 0.12 : 0.02, knee: [0.1, 0.1], wide: 0.1, fist: [0.95, shut], hand: [0, shut ? 0 : 0.35], roll: [0, shut ? 1.2 : 2.5], hands: [null, [-0.36, shut ? 1.42 : 1.36, 0.38]] })]), [6.7, HERO], [7.8, RELAXED]],
@@ -149,7 +156,7 @@ const SHOWS = {
       if (t < 2.9 && random() < dt * 90) { const a = around(), r = 1.3 + random(); dust.add(sin(a) * r, TOP + random() * 2, cos(a) * r, cos(a) * 1.3, 0, -sin(a) * 1.3, 0x7c30ff, { life: 1, size: 0.035, pull: 7, spin: 2, to: V(0, TOP + 1.3, 0), bright: 1.3 }); }
       if (once(0.2)) sfx.fall(2.7); for (const at of [1.2, 1.7, 2.2, 2.6]) if (once(at)) { sfx.hit(); shake(0.25); } if (once(3.02)) { sfx.low(0.8); shake(0.8); }
       const at = hand(1); at.y += 0.17; at.z += 0.05;
-      const grow = ease(from(t, 4.0, 1.0)), crush = from(t, 5.22, 0.13), size = 0.072 * grow * (1 - crush);
+      const grow = ease(from(t, 4.0, 1.0)), crush = from(t, 5.22, 0.13), size = 0.095 * grow * (1 - crush);
       made.star.visible = size > 0.001; made.star.position.copy(at); made.star.scale.setScalar(max(size, 0.0001)); made.ring.rotation.set(0.45, t * 3, 0.3);
       made.bubble.mesh.position.copy(at); made.bubble.set(size * 3.2, grow * (1 - crush) * 0.4);
       if (t > 3.9 && t < 5.2) for (let i = 0; i < 3; i++) { const q = V().randomDirection().multiplyScalar(0.35 + random() * 0.5); dust.add(at.x + q.x, at.y + q.y, at.z + q.z, -q.z * 1.8, 0, q.x * 1.8, random() < 0.3 ? 0xe2c8ff : 0x8a45ff, { life: 0.6, size: 0.025, pull: 9, spin: 3, to: at, bright: 1.4 }); }
@@ -160,7 +167,8 @@ const SHOWS = {
 
   // light comes down on him and the halo sets last; he rises from the floor with his wings open
   celestial: {
-    born: [0.8, 2.3], helm: 0.75, end: 8.0,
+    born: [0.8, 2.3], helm: 0.75,
+    pace: [[0, 0], [0.9, 0.7], [3.8, 2.4], [4.9, 3.05], [6.1, 3.95], [8, 5.05], [9.7, 6.1], [10.8, 6.95], [12, 8]],
     says: [[0, 'LOOK UP'], [0.9, 'DAWN FINDS HIM'], [3.1, 'THE HALO SETS'], [4.0, 'AND HE RISES'], [5.0, 'LIGHT FOR EVERYONE'], [6.9, 'I AM CELESTIAL']],
     poses: [[0, BOWED], [0.6, { ...OPEN, head: -0.35 }], [2.6, { ...OPEN, z: [0.6, 0.6], head: -0.35, torso: -0.14 }], [3.5, { ...OPEN, head: 0.05 }], [4.1, pose({ sh: [-0.05, -0.05], z: [0.35, 0.35], el: [-0.3, -0.3], torso: 0.06, head: 0.2, hip: [-0.15, -0.1], knee: [0.3, 0.2], fist: 0.1 })],
       [5.0, pose({ sh: [0.1, 0.1], z: [1.05, 1.05], el: [-0.25, -0.25], torso: -0.14, head: -0.12, hip: [-0.25, 0.05], knee: [0.5, 0.15], foot: [0.55, 0.6], fist: 0.05 })], [6.0, pose({ sh: [0.1, 0.1], z: [1.1, 1.1], el: [-0.2, -0.2], torso: -0.16, head: -0.06, hip: [-0.28, 0.05], knee: [0.55, 0.15], foot: [0.55, 0.6], fist: 0.05 })], [6.75, pose({ sh: [0.1, 0.1], z: [0.5, 0.5], el: [-0.35, -0.35], torso: 0.08, head: 0.1, hip: [-0.3, -0.2], knee: [0.5, 0.4], fist: 0.3 })], [7.3, HERO], [8.0, RELAXED]],
@@ -197,7 +205,8 @@ const SHOWS = {
 
   // three layers of plate slam shut, one over the other; he crosses his arms, throws them wide, and the room feels it
   omega: {
-    born: [0.5, 2.0], helm: 2.95, end: 8.0,
+    born: [0.5, 2.0], helm: 2.95,
+    pace: [[0, 0], [1.5, 0.95], [1.7, 1.1], [3, 1.75], [3.2, 1.9], [4.5, 2.55], [4.7, 2.7], [6.1, 3.6], [6.6, 3.95], [8.3, 5], [8.42, 5.1], [10, 6.2], [10.8, 6.9], [12.2, 8]],
     says: [[0, 'THE LAST SUIT'], [0.7, 'ONE'], [1.4, 'TWO'], [2.2, 'THREE'], [2.95, 'CROWNED'], [4.2, 'ALL OF IT'], [5.1, 'THE LAST WORD'], [6.8, 'I AM OMEGA']],
     poses: [[0, BOWED], [0.9, { ...OPEN, head: 0.2, z: [0.5, 0.5] }], [1.15, { ...OPEN, z: [0.55, 0.55], head: 0.2 }], [1.3, { ...OPEN, z: [0.45, 0.45], head: 0.3, torso: 0.1, hip: [-0.12, -0.12], knee: [0.25, 0.25] }], [1.86, { ...OPEN, z: [0.55, 0.55], head: 0.15 }], [2.06, { ...OPEN, z: [0.45, 0.45], head: 0.25, torso: 0.1, hip: [-0.12, -0.12], knee: [0.25, 0.25] }], [2.66, { ...OPEN, z: [0.55, 0.55], head: 0.1 }], [2.86, { ...HERO, head: 0.35, torso: 0.1 }], [3.95, HERO],
       [4.4, pose({ torso: 0.16, head: 0.3, hip: [-0.3, -0.3], knee: [0.5, 0.5], wide: 0.16, fist: 0.98, hands: [[-0.13, 1.36, 0.27], [0.13, 1.30, 0.23]] })], [5.02, pose({ torso: 0.24, head: 0.36, hip: [-0.42, -0.42], knee: [0.72, 0.72], wide: 0.18, fist: 0.98, hands: [[-0.14, 1.32, 0.26], [0.14, 1.26, 0.22]] })],
@@ -218,6 +227,9 @@ const SHOWS = {
     },
   },
 };
+
+/** The sounds that last as long as something in the story does: the first thing they are told is for how long. */
+const LASTING = ['breath', 'fire', 'freeze', 'glitch', 'fall', 'choir', 'charge'];
 
 /** What is heard, made from what the game has. */
 const sounds = (audio) => ({
@@ -240,24 +252,25 @@ export const hasBirth = (id) => id in SHOWS;
 
 /** What the Hangar plays for a suit he has unlocked; the same to it as Vikrant's own (dress.js). `born`: its cradle. */
 export function createBirth(suit, born, audio) {
-  const id = suit.def.id, show = SHOWS[id], stage = createStage(suit, suit.def.colors.glow), { stand, rest } = stander(suit), { root, bank } = suit, { arms, torso, legs, head } = suit.joints;
-  const made = show.make(stage), sfx = sounds(audio), joints = [torso, torso, torso, head, ...arms.flatMap((a) => [a.sh, a.el]), ...legs.flatMap((l) => [l.hip, l.knee])];
-  let last = 0, jolt = 0;
+  const id = suit.def.id, show = SHOWS[id], { story, clock, total } = tempo(show.pace), stage = createStage(suit, suit.def.colors.glow), { stand, rest } = stander(suit), { root, bank } = suit, { arms, torso, legs, head } = suit.joints;
+  const made = show.make({ ...stage, wave: (at, ...how) => stage.wave(clock(at), ...how) }), sfx = sounds(audio), flashes = (show.flash || []).map(([at, k]) => [clock(at), k]), joints = [torso, torso, torso, head, ...arms.flatMap((a) => [a.sh, a.el]), ...legs.flatMap((l) => [l.hip, l.knee])];
+  let last = 0, before = 0, jolt = 0; // on the clock, and in the story
+  for (const name of LASTING) { const play = sfx[name]; sfx[name] = (s, ...how) => play(clock(ctx.t + s) - clock(ctx.t), ...how); }
   const ctx = {
     suit, root, made, sfx, dust: stage.dust, front: 0,
-    once: (at) => last < at && ctx.t >= at, shake: (k) => { jolt = max(jolt, k); },
+    once: (at) => before < at && ctx.t >= at, shake: (k) => { jolt = max(jolt, k); },
     hand: (i) => arms[i].hand.localToWorld(V(0, -0.07, 0)), chest: () => torso.getWorldPosition(V()),
     /** Somewhere on him. */
     body: () => joints[floor(random() * joints.length)].getWorldPosition(V()).add(V(random() - 0.5, (random() - 0.5) * 1.6, random() - 0.5).multiplyScalar(0.3)),
   };
   born.held = true; born.set(0); born.u.bornShell.value = 0;
   return {
-    total: show.end, props: stage.props,
-    head: (t) => (t < show.helm ? 'bare' : null),
-    caption: (t) => show.says.findLast(([at]) => at <= t)[1],
-    shines: (t) => !!show.shines?.(t),
-    update(t) {
-      const dt = max(0, min(0.1, t - last)), [at, long] = show.born;
+    total, props: stage.props,
+    head: (now) => (story(now) < show.helm ? 'bare' : null),
+    caption: (now) => { const t = story(now); return show.says.findLast(([at]) => at <= t)[1]; },
+    shines: (now) => !!show.shines?.(story(now)),
+    update(now) {
+      const t = story(now), dt = max(0, min(0.1, now - last)), [at, long] = show.born;
       ctx.t = t; ctx.front = (t - at) / long;
       const front = ctx.front * (show.slams ? 1 : 1.25) * 1.0;
       born.u.bornAt.value = front < 0 ? -0.001 : front > 3 ? 9 : front;
@@ -267,17 +280,17 @@ export function createBirth(suit, born, audio) {
       root.updateMatrixWorld(true);
       show.step(t, dt, ctx);
       root.updateMatrixWorld(true);
-      stage.update(t, dt, innerHeight * (globalThis.devicePixelRatio || 1));
-      jolt *= Math.exp(-5 * dt); last = t;
+      stage.update(now, dt, innerHeight * (globalThis.devicePixelRatio || 1));
+      jolt *= Math.exp(-5 * dt); last = now; before = t;
     },
-    lights(t) {
-      const flash = (show.flash || []).reduce((n, [at, k]) => n + (t > at ? k * Math.exp(-4.5 * (t - at)) : 0), 0), up = show.light(t);
+    lights(now) {
+      const t = story(now), flash = flashes.reduce((n, [at, k]) => n + (now > at ? k * Math.exp(-4.5 * (now - at)) : 0), 0), up = show.light(t);
       return [up, 0.8 + 0.5 * up + flash + (show.burns?.(t) || 0), up + (show.burns?.(t) || 0) * 0.5];
     },
-    camera(t) {
-      const [a, b, k] = between(show.shots, t), [, az, el, dist, y] = a.map((v, j) => v + (b[j] - v) * k), s = jolt * 0.02;
-      return { az: az + sin(t * 71) * s * 0.6, el: el + sin(t * 93) * s, dist, y: y + sin(t * 83) * s, view: show.view?.(t) };
+    camera(now) {
+      const t = story(now), [a, b, k] = between(show.shots, t), [, az, el, dist, y] = a.map((v, j) => v + (b[j] - v) * k), s = jolt * 0.02;
+      return { az: az + sin(now * 71) * s * 0.6, el: el + sin(now * 93) * s, dist, y: y + sin(now * 83) * s, view: show.view?.(t) };
     },
-    dispose() { rest(); root.position.x = root.position.z = 0; root.visible = true; born.held = false; born.done(); stage.dispose(); },
+    dispose(keep) { rest(); root.position.x = root.position.z = 0; root.visible = true; born.held = false; born.done(); stage.dispose(keep); },
   };
 }

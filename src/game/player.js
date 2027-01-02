@@ -29,6 +29,7 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.yaw = 0; this.pitch = 0;
     this.model = null;
+    this.closet = new Map(); // every suit he has had on, kept: to build one again would hold up the game
     this.alive = true;
     this.time = 0;
     this.shake = 0;
@@ -43,19 +44,26 @@ export class Player {
   setHead(wears) { this.head = wears; this.model?.setHead(wears); }
   setStudio(env) { this.studio = env; this.shine(); }
   setGloss(level) { this.gloss = level; this.shine(); }
-  shine() { if (this.studio && this.model) this.model.reflect(this.studio, this.gloss); }
+  shine() { if (this.studio) for (const model of this.closet.values()) model.reflect(this.studio, this.gloss); }
 
   setSuit(def) {
-    if (this.model) { this.scene.remove(this.model.root); this.model.dispose(); }
+    if (this.model) this.scene.remove(this.model.root);
     this.def = def;
-    this.model = buildSuit(def);
+    this.model = this.fetch(def);
     this.model.setHead(this.head);
-    this.model.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(this.model.root);
-    const model = this.model; // plates arrive later; their shadow then comes from simple stand-ins
-    model.ready.then(() => { model.castWithStandIns(); this.shine(); });
     this.stats = deriveStats(def);
     this.radius = this.stats.radius;
+  }
+
+  /** The model of a suit, out of the closet if it is there. */
+  fetch(def) {
+    let model = this.closet.get(def.id);
+    if (model) return model;
+    this.closet.set(def.id, model = buildSuit(def));
+    model.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    model.ready.then(() => { model.castWithStandIns(); if (this.studio) model.reflect(this.studio, this.gloss); }); // plates arrive later; their shadow then comes from simple stand-ins
+    return model;
   }
 
   reset(pos, yaw = 0) {

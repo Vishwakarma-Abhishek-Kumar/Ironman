@@ -5,7 +5,7 @@ import { AudioSys } from './core/audio.js';
 import { Game } from './game/game.js';
 import { MODES, DIFFICULTY } from './game/modes.js';
 import { MANUAL as KEY_MANUAL, TOUCH_MANUAL } from './game/controls.js';
-import { suitById, headsOf } from './suits/suits.js';
+import { SUITS, suitById, headsOf } from './suits/suits.js';
 import { HangarScene } from './ui/hangar.js';
 import { Hud } from './ui/hud.js';
 import { Gallery, countTo, portrait } from './ui/gallery.js';
@@ -56,6 +56,7 @@ const MANUAL = input.isTouch ? TOUCH_MANUAL : KEY_MANUAL;
 const hud = new Hud();
 const hangar = new HangarScene(renderer);
 hangar.audio = audio;
+hangar.mayPrepare = (birth) => !preparing && /^(menu|hangar|loading)$/.test(state) && (!birth || !warming || state === 'hangar'); // the suits before the city, their suit-ups after it
 const game = new Game(renderer, audio, input, settings);
 game.hud = hud;
 if (import.meta.env.DEV) { // Debug hook, development builds only.
@@ -91,6 +92,7 @@ const PACE_KEY = 'vikrant.pace';
 const recall = () => { try { const [q, level] = JSON.parse(localStorage.getItem(PACE_KEY)); return q === settings.quality ? level : 0; } catch { return 0; } };
 const pace = new Pace(recall());
 let preparing = false; // nothing is drawn while new shaders are built
+let suitsReady = false; // he can change into any suit without a wait
 let warming = null; // behind the menu, the shaders of the city: a promise until they are there
 function keepPace(seconds) {
   if (pace.frame(seconds)) applyPace(true);
@@ -232,6 +234,7 @@ function goMenu() {
   renderModeList(); renderPilot();
   showScreen('menu');
   audio.theme.play();
+  prepareSuits();
 }
 
 // ---------------- Hangar ----------------
@@ -244,15 +247,20 @@ function whenWarm(then) {
   return false;
 }
 function goHangar() {
-  if (!whenWarm(goHangar)) return;
+  if (!suitsReady && !input.isTouch) { // a moment behind the bar, and then every card answers at once
+    state = 'loading'; showScreen('loading');
+    hangar.wearable.then(goHangar);
+    return;
+  }
   document.activeElement?.blur(); // so Enter means "equip", not "press the last button again"
   state = 'hangar';
   hangar.setLayout('hangar');
   hangar.dragEnabled = true;
   showScreen('hangar');
   gallery.enter();
-  hangar.changeSuit(currentSuit, headOf(currentSuit));
+  hangar.changeSuit(currentSuit, headOf(currentSuit), true);
   hangar.playSuitUp();
+  hangar.prepareAll(SUITS);
   renderPilot();
   audio.click();
 }
@@ -292,6 +300,7 @@ function launch() {
   input.reset();
   input.enabled = true;
   showScreen('hud');
+  showPowers();
   game.start(selectedMode.id, selectedMode.hasDifficulty ? selectedDiff : 'veteran', currentSuit);
   input.requestLock();
 }
@@ -331,6 +340,7 @@ game.onFinish = (res) => {
   const { kills, rings, shards, powers, distance, time } = res.raw;
   const run = { id: game.runId, mode: res.modeId, diff: res.diffKey, win: res.win, score: res.score, best: res.best, kills, rings, shards, powers, distance, time, times: res.modeId === 'free' ? 1 : (DIFFICULTY[res.diffKey] || DIFFICULTY.veteran).xp };
   const earned = progress.mission(run), newBest = run.newBest;
+  prepareSuits();
 
   $('rEyebrow').textContent = newBest ? 'NEW PERSONAL BEST' : 'MISSION REPORT';
   $('rTitle').textContent = res.title;
@@ -476,10 +486,22 @@ async function wear(suit) {
   await model.ready;
   if (P.model === model) await renderer.compileAsync(model.root, game.camera, game.scene).catch(() => {});
 }
+/** In flight he changes into any suit that he has unlocked, and keeps it on: see game/wardrobe.js. */
+function setUpWardrobe() {
+  const w = game.wardrobe;
+  w.owned = () => SUITS.filter((s) => progress.owns(s.id));
+  w.headOf = headOf;
+  w.onWear = (suit) => { currentSuit = suit; progress.equip(suit.id); showPowers(); };
+}
+/** His other suits are got ready while nothing moves that it could hold up. */
+function prepareSuits() {
+  if (!warming && game.wardrobe) game.wardrobe.prepareAll(() => /^(menu|results|paused)$/.test(state) && !warming && !preparing).catch((err) => console.error(err));
+}
 /** The touch buttons for the weapons that only Vikrant has. */
 function showPowers() {
   const hero = !!currentSuit.hero;
   $('btnSuit').textContent = currentSuit.power.name.toUpperCase();
+  $('btnWear').hidden = progress.profile.owned.length < 2;
   for (const b of document.querySelectorAll('#powerTray .only-hero')) b.hidden = !hero;
   for (const b of document.querySelectorAll('#powerTray [data-hero]')) { b.dataset.suit ||= b.textContent; b.textContent = hero ? b.dataset.hero : b.dataset.suit; }
 }
@@ -506,12 +528,12 @@ function hangarKey(e) {
 const RISE = { suits: () => (innerWidth < innerHeight ? 0.12 : 0.095), powers: () => (innerWidth < innerHeight ? 0.13 : 0), progress: () => 0 };
 const gallery = new Gallery(progress, {
   look: (suit) => {
-    hangar.changeSuit(suit, headOf(suit));
+    hangar.changeSuit(suit, headOf(suit), gallery.tab === 'suits');
     $('hHood').textContent = `HEAD: ${headOf(suit).toUpperCase()}`;
     $('hFlash').classList.remove('go'); void $('hFlash').offsetWidth; $('hFlash').classList.add('go');
   },
   tab: (tab) => { hangar.targetRise = RISE[tab](); hangar.powers.stop(); },
-  equip: (suit) => { wear(suit); audio.chime(); if (hangar.change) hangar.sparks.burst(suit.colors.glow, 200, 2.4); else hangar.playSuitUp(); toast(`${suit.name} SUIT EQUIPPED`); },
+  equip: (suit) => { wear(suit); audio.chime(); if (hangar.change || hangar.show) hangar.sparks.burst(suit.colors.glow, 200, 2.4); else hangar.playSuitUp(); toast(`${suit.name} SUIT EQUIPPED`); },
   refuse: (suit) => { audio.crash?.(); toast(`${suit.name} UNLOCKS AT LEVEL ${suit.level}`); },
   fly: () => { selectedMode = MODES[0]; launch(); },
   show: () => hangar.showPower(),
@@ -679,6 +701,7 @@ async function boot() {
   await tick();
   try {
     await game.init(progress);
+    setUpWardrobe();
     game.applyQuality();
     applyPace();
     game.resize(innerWidth, innerHeight);
@@ -692,8 +715,10 @@ async function boot() {
     text.textContent = 'FAILED TO START: WEBGL REQUIRED';
     return;
   }
-  warming = game.warmUp().catch((err) => console.error(err)).then(() => {
+  const suits = input.isTouch ? Promise.resolve() : (hangar.prepareAll(SUITS), hangar.wearable.then(() => { suitsReady = true; })); // on a phone not until he opens the gallery
+  warming = suits.then(() => game.warmUp(() => state === 'hangar')).catch((err) => console.error(err)).then(() => {
     warming = null;
+    prepareSuits();
     // while the menu is open: in flight it would be felt. A small device is spared the memory until it asks for them
     if (state === 'menu' && settings.quality !== 'low') game.fetchSkies();
   });

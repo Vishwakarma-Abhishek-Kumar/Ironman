@@ -12,7 +12,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const vite = await createServer({ configFile: 'vite.config.js', cacheDir: path.join(OUT, '.vite'), server: { port: PORT, strictPort: true, hmr: false, watch: null, host: 'localhost' } });
 await vite.listen();
-const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${path.join(OUT, '.chrome')}`, '--no-first-run', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${path.join(OUT, '.chrome')}`, '--no-first-run', '--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
 let page;
 for (let i = 0; i < 80 && !page; i++) { await wait(300); page = await fetch(`http://127.0.0.1:${DEBUG}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page')).catch(() => null); }
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
@@ -41,6 +41,11 @@ http.createServer(async (req, res) => {
     const to = path.join(OUT, url.searchParams.get('to'));
     if (!to.startsWith(OUT + path.sep)) { res.statusCode = 400; return res.end(); }
     fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, await body(req)); return res.end('ok');
+  }
+  if (url.pathname === '/file') { // and back again
+    const from = path.join(OUT, url.searchParams.get('from'));
+    if (!from.startsWith(OUT + path.sep) || !fs.existsSync(from)) { res.statusCode = 404; return res.end(); }
+    return res.end(fs.readFileSync(from));
   }
   if (url.pathname === '/shots.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(fs.readFileSync('tools/reel/shots.js')); }
   if (url.pathname === '/director.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(fs.readFileSync('tools/reel/director.js')); }
